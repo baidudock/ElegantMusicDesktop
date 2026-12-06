@@ -19,8 +19,10 @@
   不适合与旁路功能（播放统计 / AB 循环 / Last.fm）同批交付；
 - 阶段 0 探针已落地并产出真机基线；2026-12-06 追加有音源复跑
   （`docs/stage0-baseline-with-source.json`：`sourceOrigin=file:`、
-  `observedRealPlayback=true`、真实播放 2 曲目 / 154.07s），G3/G4 **部分补齐**，
-  但跨域音源覆盖、可视化使用强度与切歌时序（`mediaResourceTimeline: []`）仍缺，
+  `observedRealPlayback=true`、真实播放 2 曲目 / 154.07s），并用 tmp 观测夹具注入
+  跨域 HTTPS 音源验证探针能正确识别 `https://dl.espressif.com`（`crossOrigin=null` 证 F6），
+  **G3 识别能力已补齐**。但跨域样本为测试条件、非用户真实占比，
+  G4 可视化使用强度与切歌时序（`mediaResourceTimeline: []`）仍缺，
   因此按准入规则**范围收敛维持为「crossfade 优先、均衡器搁置」**，而非全面开工。
 
 本轮交付的是**阶段 1 隔离骨架**：`src/renderer/core/audio-dsp/`（默认关闭、零行为改动、
@@ -63,7 +65,7 @@
 | --- | --- | --- |
 | G1 基线留存 | ✅ | `verify:stage0` 五项 check + 四项零触碰复核全过，`docs/stage0-baseline.json` 已入库；有音源复跑基线 `docs/stage0-baseline-with-source.json` 亦全过 |
 | G2 关闭态零差异 | ✅（自动化部分） | `verify:desktop` 7/7、`verify:isolation` 13/13；人工全量回归待有音源真机补做 |
-| G3 音源分布 | ⚠️ 部分补齐 | 有音源基线实测本地 `file:`、`observedRealPlayback=true`；但单一本地样本、跨域未覆盖 → 按「不满足时」列维持收敛：**只做 crossfade 方案 B，跳过均衡器**（固化为 D5） |
+| G3 音源分布 | ✅ 识别能力补齐 | 本地 `file:`（有音源基线，`observedRealPlayback=true`）+ 跨域 `https`（tmp 夹具注入，五项 check 全过、`crossOrigin=null`）均正确识别 → 判据满足；但跨域是测试样本、占比未知 → 维持收敛：**只做 crossfade 方案 B，跳过均衡器**（D5 不变） |
 | G4 可视化强度 | ⚠️ 部分补齐 | 播放态 `visualizationEnabled=false`、`audioContextCount=0`（本地播放本身不建 AudioContext）；但「用户是否常用」仍未知 → **均衡器继续搁置，不排期方案 E**（D1） |
 | G5 决策拍板 | ✅ | 用户拍板 D3 = 允许改切歌调度，其余按最稳定；D1–D5 全部定稿 |
 
@@ -217,8 +219,8 @@ export function setupAudioDsp() {
 - 不把阶段 0 探针改造成「主动接管探测器」——它保持只读；
 - 不给设置页加开关 UI —— 功能未实现就不该让用户看见入口。
 
-**下一轮（阶段 2）开工前置**：① 本地 `file:` 音源基线已补齐
-（`docs/stage0-baseline-with-source.json`），仍需补跨域 / 网络音源、
-可视化使用强度与切歌时序（`mediaResourceTimeline`）的观测；
-② D3 的独立提交 + 单独回归「AB 循环 / 睡眠定时 / Last.fm / 播放统计」；
-③ 用户确认 crossfade 灰度的音源白名单。在此之前，音频链路保持不动。
+**下一轮（阶段 2）开工前置**：① G3 识别能力已补齐（本地 `file:` 基线 +
+跨域 https 观测），G4 可视化使用强度与切歌时序（`mediaResourceTimeline`）仍缺；
+② D3 切歌调度改动必须独立一次提交 + 单独回归「AB 循环 / 睡眠定时 / Last.fm / 播放统计」；
+③ **用户确认 crossfade 灰度的音源白名单（尚未确认，硬前置）**。
+三条齐备前，音频链路保持不动。

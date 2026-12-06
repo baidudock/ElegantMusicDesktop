@@ -602,6 +602,21 @@ Electron 集成层（窗口真实创建、IPC 真实往返）仍只能靠冒烟�
 - 本轮仅改 `scripts/verify-stage0-probe.js` 与新增基线 JSON，未改 `src/` 任何源码，
   未新增测试 / i18n key；全套回归见当日工作日志。
 
+**G3 跨域音源观测（2026-12-06，补阶段 2 前置①、无功能改动）**：
+
+- 在隔离测试实例用 tmp 夹具把 `window.ad.src` 设为跨域 HTTPS URL
+  （唯一「写」是制造测试条件；探针本身只读、采集逻辑与产品脚本一致），
+  再跑同一套 `COLLECT_ENV` + 只读 `sample()` 取证。
+- 实测：`sourceOrigin=https://dl.espressif.com`（探针正确识别跨域 origin）、
+  `crossOrigin=null`（证 F6 「绝不加 crossOrigin」在跨域音源下成立）、
+  五项 check + 零触碰复核全过、`finalReadable=true`；产物
+  `tmp/stage0-baseline-crossorigin.json`（gitignored，不入库）。
+- **G3 从「部分补齐」升级为「识别能力已补齐」**：本地 `file:` 与跨域 `https`
+  两类 origin 均被正确区分。诚实边界：跨域是单点测试注入、非用户真实占比，
+  `mediaResourceTimeline` 仍空；按最坏情况维持 D5「只做 crossfade、均衡器搁置」。
+- 阶段 2 仍未开工：前置③「用户确认 crossfade 灰度音源白名单」尚未满足，
+  且 D3 切歌调度改动须独立提交 + 单独回归四条旁路功能。在此之前音频链路保持不动。
+
 ---
 
 ## 三、已确认做得好的地方

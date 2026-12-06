@@ -104,6 +104,13 @@ AudioContext 数量、切歌时序），确认 C1/C2 的实际表现后再决定
 - **写基线的隐私约束**：`runtimeMediaEvidence` 只记 `mediaOrigin`（blob:/file:/origin），
   **绝不写完整 `currentSrc`**（含本机绝对路径）。取音源元素用 `window.ad`
   优先、`querySelector("audio")` 兜底 —— DOM 里的 `<audio>` 可能属于卡拉OK等其它功能。
+- **跨域音源观测（2026-12-06，G3）**：用 tmp 夹具把 `window.ad.src` 设为跨域 HTTPS URL
+  （唯一「写」是制造测试条件，探针本身仍只读），再用与 `verify-stage0-probe.js`
+  完全一致的 `COLLECT_ENV` 采集。实测 `sourceOrigin=https://dl.espressif.com`、
+  `crossOrigin=null`（证 F6 不加 crossOrigin）、五项 check 全过。
+  产物 `tmp/stage0-baseline-crossorigin.json`（gitignored，不入库）。
+  **诚实边界**：这是单点测试注入，证明「探针能区分本地/跨域 origin」，
+  不等于「用户真实音源分布/占比」；`mediaResourceTimeline` 仍空，切歌时序基线仍缺。
 - `mediaResourceTimeline` 只是媒体资源加载时序的近似，不等于精确切歌时序；
   拿不到时列 caveat，不编造数据。
 - `audioContextCount` 依赖 CDP WebAudio domain；环境不支持时记 `null` 并列 caveat。

@@ -52,7 +52,7 @@
 | --- | --- | --- | --- |
 | **G1** | 阶段 0 真机基线已留存 | ✅ 满足 | `verify:stage0` 五项 check + 四项零触碰复核全过，基线文件已入库 |
 | **G2** | 关闭态零差异 | ✅ 满足（自动化部分） | `verify:desktop` 7/7、`verify:isolation` 13/13；**人工全量回归待有音源真机补做**，已列入 §六 |
-| **G3** | 音源分布已知 | ⚠️ **部分补齐 → 范围收敛维持** | 有音源基线 `docs/stage0-baseline-with-source.json` 实测本地 `file:` 音源，`observedRealPlayback=true`（真实播放 2 曲目 / 154.07s）；但**只有单一本地样本**，`mediaResourceTimeline: []`、跨域音源未覆盖，仍无法得出占比。按方案 §三「不满足时」列维持收敛：**只做 crossfade 方案 B，跳过均衡器**（D5 不变） |
+| **G3** | 音源分布已知 | ✅ **识别能力已补齐 → 范围收敛维持** | 两类 origin 均已实测正确识别：本地 `file:`（`docs/stage0-baseline-with-source.json`，`observedRealPlayback=true`，2 曲目 / 154.07s）+ 跨域 `https://dl.espressif.com`（tmp 观测夹具注入，五项 check 全过、`crossOrigin=null` 证 F6）。判据「能区分本地/跨域」**满足**；但跨域样本是**测试条件注入**、非用户真实分布，`mediaResourceTimeline: []` 与「跨域占比」仍未知 → 按最坏情况维持收敛：**只做 crossfade 方案 B，跳过均衡器**（D5 不变） |
 | **G4** | 可视化使用强度已知 | ⚠️ **部分补齐 → 范围收敛维持** | 有音源基线下播放中 `visualizationEnabled: false`、`audioContextCount: 0` —— 首次证明「本地播放本身不建 AudioContext」；但「用户是否常用可视化」仍未知。**均衡器继续搁置**，不排期方案 E（D1/D5 不变） |
 | **G5** | 决策点已拍板 | ✅ 满足 | 本文件 §一，D1–D5 全部定稿（方案原文写 D1–D4，本轮把 D5 一并定掉） |
 
@@ -141,7 +141,9 @@ src/renderer/core/audio-dsp/
       （本地 mp3 已由 `docs/stage0-baseline-with-source.json` 覆盖；跨域 / 网络两类仍需人工）
 - [x] 用有音源的真机复跑 `verify:stage0 -- --out docs/stage0-baseline-with-source.json`：
       `sourceOrigin=file:`、`observedRealPlayback=true`（真实播放 2 曲目 / 154.07s），
-      五项 + 四项复核全过；G3/G4 **部分补齐**（跨域音源与可视化使用强度仍未覆盖）
+      五项 + 四项复核全过；G3 识别能力**已补齐**（本地 `file:` + 跨域 https 两类 origin
+      均正确识别、`crossOrigin=null` 证 F6；跨域为 tmp 夹具注入的测试样本，产物不入库）。
+      G4 可视化使用强度与「跨域占比」仍未覆盖。
 - [ ] 可视化窗口开 / 关两种状态下切歌、拖动音量、锁屏媒体键，与加骨架前无差异
 - [ ] 特性开关关闭后，逐项复跑上述用例确认零差异
 
