@@ -94,11 +94,16 @@ AudioContext 数量、切歌时序），确认 C1/C2 的实际表现后再决定
 ## 六、诚实的边界（不谎报通过）
 
 - **本探针验证的是「读数链路通」**：桥挂载、运行时快照合法、播放器 getter 可达、
-  持久化通道通、零音频触碰。它**不验证**「播放两首歌后统计数字增长」——
-  真机冒烟没有音源 / 音频会话，无法自动产生真实播放。
-- 若 IndexedDB 暂无历史结算数据，报告会明确列出 caveat：
-  *「需在有音源的真机人工复跑」*，`observedRealPlayback=false`，但**不因此判失败**
-  （链路本身是通的）。
+  持久化通道通、零音频触碰。2026-12-06 追加有音源复跑后
+  （`docs/stage0-baseline-with-source.json`），`observedRealPlayback=true`、
+  统计快照 2 曲目 / 1 天 / 154.07 秒 —— 「播放后统计数字真实增长」已由本地
+  `file:` 音源自动取证，不再是纯人工确认项；但跨域 / 网络音源场景仍未覆盖。
+- 无历史数据时报告会列 caveat：*「需在有音源的真机人工复跑」*、
+  `observedRealPlayback=false`，但**不因此判失败**（链路本身是通的）。
+  这是无音源环境（如 `docs/stage0-baseline.json`）的正常表现，保留该分支。
+- **写基线的隐私约束**：`runtimeMediaEvidence` 只记 `mediaOrigin`（blob:/file:/origin），
+  **绝不写完整 `currentSrc`**（含本机绝对路径）。取音源元素用 `window.ad`
+  优先、`querySelector("audio")` 兜底 —— DOM 里的 `<audio>` 可能属于卡拉OK等其它功能。
 - `mediaResourceTimeline` 只是媒体资源加载时序的近似，不等于精确切歌时序；
   拿不到时列 caveat，不编造数据。
 - `audioContextCount` 依赖 CDP WebAudio domain；环境不支持时记 `null` 并列 caveat。

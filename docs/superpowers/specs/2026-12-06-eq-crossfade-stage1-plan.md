@@ -17,9 +17,11 @@
   这与「不碰音频链路」在物理上矛盾；
 - 一旦动音频链路，回归面覆盖「所有音源 × 可视化开/关 × 多窗口 × 锁屏媒体键」，
   不适合与旁路功能（播放统计 / AB 循环 / Last.fm）同批交付；
-- 阶段 0 探针已落地并产出真机基线，但 **G3/G4 仍是有音源真机才能补齐的观测缺口**
-  （基线 `sourceOrigin: ""`、`mediaResourceTimeline: []`），因此按准入规则
-  **范围收敛为「crossfade 优先、均衡器搁置」**，而非全面开工。
+- 阶段 0 探针已落地并产出真机基线；2026-12-06 追加有音源复跑
+  （`docs/stage0-baseline-with-source.json`：`sourceOrigin=file:`、
+  `observedRealPlayback=true`、真实播放 2 曲目 / 154.07s），G3/G4 **部分补齐**，
+  但跨域音源覆盖、可视化使用强度与切歌时序（`mediaResourceTimeline: []`）仍缺，
+  因此按准入规则**范围收敛维持为「crossfade 优先、均衡器搁置」**，而非全面开工。
 
 本轮交付的是**阶段 1 隔离骨架**：`src/renderer/core/audio-dsp/`（默认关闭、零行为改动、
 可静态验收），以及 §七 的 D1–D5 拍板结果。它与阶段 0 探针的关系是：
@@ -59,14 +61,15 @@
 
 | # | 结论 | 处理 |
 | --- | --- | --- |
-| G1 基线留存 | ✅ | `verify:stage0` 五项 check + 四项零触碰复核全过，`docs/stage0-baseline.json` 已入库 |
+| G1 基线留存 | ✅ | `verify:stage0` 五项 check + 四项零触碰复核全过，`docs/stage0-baseline.json` 已入库；有音源复跑基线 `docs/stage0-baseline-with-source.json` 亦全过 |
 | G2 关闭态零差异 | ✅（自动化部分） | `verify:desktop` 7/7、`verify:isolation` 13/13；人工全量回归待有音源真机补做 |
-| G3 音源分布 | ⚠️ 观测缺口 | 真机无音源 → 按「不满足时」列收敛：**只做 crossfade 方案 B，跳过均衡器**（固化为 D5） |
-| G4 可视化强度 | ⚠️ 观测缺口 | 基线只说明「未播放」，不说明「用户不常用」→ **均衡器继续搁置，不排期方案 E**（D1） |
+| G3 音源分布 | ⚠️ 部分补齐 | 有音源基线实测本地 `file:`、`observedRealPlayback=true`；但单一本地样本、跨域未覆盖 → 按「不满足时」列维持收敛：**只做 crossfade 方案 B，跳过均衡器**（固化为 D5） |
+| G4 可视化强度 | ⚠️ 部分补齐 | 播放态 `visualizationEnabled=false`、`audioContextCount=0`（本地播放本身不建 AudioContext）；但「用户是否常用」仍未知 → **均衡器继续搁置，不排期方案 E**（D1） |
 | G5 决策拍板 | ✅ | 用户拍板 D3 = 允许改切歌调度，其余按最稳定；D1–D5 全部定稿 |
 
-**判定：Go，但范围收敛为「默认关闭骨架 + crossfade 路线优先、均衡器搁置」。**
-阶段 2 开工前必须补一次有音源的真机基线，否则 D5 只能一直按最坏情况处理。
+**判定：Go，但范围收敛维持为「默认关闭骨架 + crossfade 路线优先、均衡器搁置」。**
+有音源基线已补齐本地 `file:` 样本与真实播放证据，但阶段 2 开工前仍需补
+跨域 / 网络音源与可视化使用强度的观测，否则 D5 继续按最坏情况处理。
 
 ## 四、阶段 1 模块骨架（已落地）
 
@@ -214,6 +217,8 @@ export function setupAudioDsp() {
 - 不把阶段 0 探针改造成「主动接管探测器」——它保持只读；
 - 不给设置页加开关 UI —— 功能未实现就不该让用户看见入口。
 
-**下一轮（阶段 2）开工前置**：① 用有音源的真机复跑 `verify:stage0 -- --out <新基线>`
-补齐 G3/G4；② D3 的独立提交 + 单独回归「AB 循环 / 睡眠定时 / Last.fm / 播放统计」；
+**下一轮（阶段 2）开工前置**：① 本地 `file:` 音源基线已补齐
+（`docs/stage0-baseline-with-source.json`），仍需补跨域 / 网络音源、
+可视化使用强度与切歌时序（`mediaResourceTimeline`）的观测；
+② D3 的独立提交 + 单独回归「AB 循环 / 睡眠定时 / Last.fm / 播放统计」；
 ③ 用户确认 crossfade 灰度的音源白名单。在此之前，音频链路保持不动。

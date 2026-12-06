@@ -1,0 +1,91 @@
+{
+  "capturedAt": "2026-12-06T14:14:24.113Z",
+  "appPath": "tmp/acceptance-app/MusicFree.exe",
+  "debugPort": "9226",
+  "report": {
+    "version": 1,
+    "sampledAt": 1796566464097,
+    "stats": {
+      "valid": true,
+      "version": 1,
+      "trackCount": 2,
+      "dayCount": 1,
+      "updatedAt": 1796561219262,
+      "totalSeconds": 154.07
+    },
+    "player": {
+      "reachable": true,
+      "hasCurrentMusic": true,
+      "currentTime": 53.058501,
+      "duration": 162.228375,
+      "playerState": 0
+    },
+    "env": {
+      "sourceOrigin": "file:",
+      "hasAudioElement": true,
+      "crossOrigin": null,
+      "captureStreamSupported": true,
+      "audioContextCount": 0,
+      "mediaResourceTimeline": [],
+      "visualizationEnabled": false
+    },
+    "hasPersistedHistory": true,
+    "checks": [
+      {
+        "key": "bridgeMounted",
+        "ok": true,
+        "detail": "只读诊断桥已挂在真机 window 上，说明 bootstrap 已执行"
+      },
+      {
+        "key": "statsSnapshotValid",
+        "ok": true,
+        "detail": "播放统计运行时快照合法（v1，2 曲目 / 1 天）"
+      },
+      {
+        "key": "playerReadonlyReachable",
+        "ok": true,
+        "detail": "播放器只读 getter 可达（currentTime=53.058501, duration=162.228375）"
+      },
+      {
+        "key": "persistenceChannelOk",
+        "ok": true,
+        "detail": "IndexedDB userPerferenceDB / playStats 通道可读"
+      },
+      {
+        "key": "zeroAudioTouch",
+        "ok": true,
+        "detail": "探针零音频触碰：未建 AudioContext / 未订阅 / 未写盘 / 未调播放器命令"
+      }
+    ]
+  },
+  "verdict": {
+    "readable": true,
+    "passed": [
+      "bridgeMounted",
+      "statsSnapshotValid",
+      "playerReadonlyReachable",
+      "persistenceChannelOk",
+      "zeroAudioTouch"
+    ],
+    "failed": [],
+    "observedRealPlayback": true,
+    "caveats": [
+      "未捕获到媒体资源加载时序，切歌时序基线暂缺（近似指标）"
+    ]
+  },
+  "runtimeMediaEvidence": {
+    "mediaOrigin": "file:",
+    "readyState": 4,
+    "paused": true,
+    "currentTime": 53.058501,
+    "duration": 162.228375
+  },
+  "zeroAudioTouchEvidence": {
+    "sourceClean": true,
+    "surfaceReadonly": true,
+    "idbUnchanged": true,
+    "audioContextStable": true,
+    "webAudioAvailable": true
+  },
+  "finalReadable": true
+}

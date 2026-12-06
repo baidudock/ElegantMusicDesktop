@@ -176,12 +176,18 @@ async function ensureApp() {
 
 /** CDP 侧只读采集环境基线（不修改 DOM / 不调用 captureStream / 不建 AudioContext） */
 const COLLECT_ENV = `(() => {
-    const audio = document.querySelector("audio");
+    // 应用把真实音频元素暴露为 window.ad（audio-controller.ts），
+    // DOM 里的 <audio> 可能是卡拉OK等功能的其它元素，不能只靠 querySelector。
+    const audio = window.ad instanceof HTMLMediaElement
+        ? window.ad
+        : document.querySelector("audio");
     let sourceOrigin = "";
     if (audio && audio.currentSrc) {
         try {
             const u = new URL(audio.currentSrc, location.href);
-            sourceOrigin = u.protocol === "blob:" ? "blob:" : u.origin;
+            sourceOrigin = u.protocol === "blob:" ? "blob:"
+                : u.protocol === "file:" ? "file:"
+                : u.origin;
         } catch { sourceOrigin = "(unparsable)"; }
     }
     let timeline = [];
@@ -390,6 +396,28 @@ async function main() {
             // JSON.stringify 会把 Infinity 写成 null，在这里显式标注为「时长未知」，
             // 避免基线文件里的 duration:null 被误读成「getter 没读到」。
             const rawDuration = result.report.player.duration;
+            const mediaEvidence = await evaluate(`(() => {
+                const a = window.ad;
+                if (!(a instanceof HTMLMediaElement)) return null;
+                // 隐私：只记 origin / 协议，绝不把完整音源 URL 写进基线文件。
+                // 与 COLLECT_ENV 同源提取逻辑保持一致（设计文档 §五 / PITFALLS A6）。
+                let mediaOrigin = "";
+                if (a.currentSrc) {
+                    try {
+                        const u = new URL(a.currentSrc, location.href);
+                        mediaOrigin = u.protocol === "blob:" ? "blob:"
+                            : u.protocol === "file:" ? "file:"
+                            : u.origin;
+                    } catch { mediaOrigin = "(unparsable)"; }
+                }
+                return {
+                    mediaOrigin,
+                    readyState: a.readyState,
+                    paused: a.paused,
+                    currentTime: a.currentTime,
+                    duration: Number.isFinite(a.duration) ? a.duration : "Infinity",
+                };
+            })()`);
             const baseline = {
                 capturedAt: new Date().toISOString(),
                 appPath: path.relative(repoRoot, appPath).replace(/\\/g, "/"),
@@ -404,6 +432,7 @@ async function main() {
                     },
                 },
                 verdict: result.verdict,
+                runtimeMediaEvidence: mediaEvidence,
                 zeroAudioTouchEvidence: {
                     sourceClean: sourceClean.ok,
                     surfaceReadonly,

@@ -581,6 +581,27 @@ Electron 集成层（窗口真实创建、IPC 真实往返）仍只能靠冒烟�
 产物：`npm run package` + `deploy:portable` 成功，便携版 bundle 已含
 `audioDsp.enabled` / `setupAudioDsp` / `canEnableDsp`。
 
+**有音源真机验收回合（2026-12-06，收尾上轮遗留、无功能改动）**：
+承接上一轮工作树里未提交的探针脚本改动并收尾，未碰任何音频链路 / 播放器代码。
+
+- **修掉探针自身的隐私缺陷**：脚本写基线时采集的 `runtimeMediaEvidence` 原字段
+  `currentSrc` 会把完整本机音源 URL（含绝对路径）写进入库 JSON，违反
+  `AGENTS.md` 隐私治理与设计文档 §五「只记 origin，绝不记完整 URL」。
+  改为 `mediaOrigin`（与 `COLLECT_ENV` 同源提取逻辑一致：blob:/file:/origin），
+  从源头脱敏；重跑后基线 `docs/stage0-baseline-with-source.json` 已核对无绝对路径。
+- **补齐关键观测**：改用 `window.ad`（`audio-controller.ts` 暴露的真实音频元素，
+  DOM 里 `querySelector("audio")` 可能命中卡拉OK等其它元素）取音源，新增 `file:` 协议识别。
+  有音源基线实测：`sourceOrigin=file:`、`observedRealPlayback=true`、
+  统计快照 2 曲目 / 1 天 / 154.07 秒（`hasPersistedHistory=true`），
+  五项 check + 四项零触碰复核全过，AudioContext 0→0、采样前后 IndexedDB 未变。
+  **这把阶段 0「无法观测统计数字随真实播放增长」的 caveat 变为已取证。**
+- **诚实的剩余缺口**：仅单一本地 `file:` 样本，跨域 / 网络音源覆盖、
+  可视化使用强度、切歌时序（`mediaResourceTimeline: []`）仍缺；
+  G3/G4 只算**部分补齐**，D5「只做 crossfade、均衡器搁置」的收敛结论维持不变。
+  探针仍只读，不能证明「接管后会不会静音」，C1/C2 仍需阶段 2/3 受控试点真机验证。
+- 本轮仅改 `scripts/verify-stage0-probe.js` 与新增基线 JSON，未改 `src/` 任何源码，
+  未新增测试 / i18n key；全套回归见当日工作日志。
+
 ---
 
 ## 三、已确认做得好的地方
