@@ -183,6 +183,10 @@
     "sheet_jump": "Double-click to jump to the start / end of the current sheet"
   },
   "music_bar": {
+    "ab_loop": "A-B loop",
+    "ab_loop_hint": "Click to set point A",
+    "ab_loop_armed": "A-B loop · A={{a}}s, click again to set B",
+    "ab_loop_on": "A-B loop · {{a}}s → {{b}}s (click to stop)",
     "open_music_detail_page": "Open Song Details",
     "close_music_detail_page": "Close Song Details",
     "previous_music": "Previous",
@@ -406,7 +410,26 @@
       "network": "Network",
       "backup": "Backup & Restore",
       "visualization": "Visualization",
-      "about": "About BaiduDock"
+      "about": "About BaiduDock",
+      "play_stats": "Listening stats"
+    },
+    "play_stats": {
+      "today": "Today",
+      "week": "This week",
+      "month": "This month",
+      "all": "All time",
+      "play_count": "Plays",
+      "duration": "Listen time",
+      "distinct_tracks": "Songs heard",
+      "active_days": "Active days",
+      "top_tracks": "Most played songs",
+      "top_empty": "No listening history yet - play a few songs first",
+      "rank": "#",
+      "song": "Song",
+      "artist": "Artist",
+      "clear": "Clear stats",
+      "clear_confirm": "Click again to confirm",
+      "privacy_hint": "Stats stay on this device and are never uploaded"
     },
     "normal": {
       "check_update": "Check for updates on startup",
