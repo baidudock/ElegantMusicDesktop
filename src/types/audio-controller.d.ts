@@ -36,6 +36,30 @@ export interface IAudioController {
     // 设置本地增益（唱卡拉OK 的人声推子，不写用户偏好）
     setLocalGain?(gain: number): void;
 
+    // ---- 阶段 2 crossfade（受控，仅本地 file: 双歌；关闭态永不调用）----
+
+    /**
+     * 启动交叉淡化：创建隐藏的第二 <audio>（不设 crossOrigin），
+     * src 指向下一首 file:，音量从 0 开始。返回是否成功创建。
+     * 失败（元素被占用 / 浏览器不支持）必须返回 false，调用方走原切歌路径。
+     */
+    startCrossfade?(nextUrl: string, fadeSeconds: number): boolean;
+
+    /**
+     * 推进两路音量包络：controller 只做「基准音量 × 归一化系数」，
+     * 包络公式由纯模块 decideCrossfadeGains 定义，避免两处重复。
+     */
+    updateCrossfade?(primaryFactor: number, secondaryFactor: number): void;
+
+    /**
+     * 交叉完成：停掉并清空第二元素，主元素音量精确恢复 userVolume × localGain，
+     * 清除交叉抑制标志。返回主元素接续播放的 seek 位置（秒）。
+     */
+    finishCrossfade?(seekOffset: number): void;
+
+    /** 交叉被取消（换源失败 / 下一首非本地）：静默清理，恢复主元素音量，不弹提示 */
+    cancelCrossfade?(): void;
+
     // 跳转
     seekTo(seconds: number): void;
 

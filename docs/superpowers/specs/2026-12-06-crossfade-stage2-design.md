@@ -1,7 +1,7 @@
 # 阶段 2 crossfade 试点设计（方案 B · 真交叉）
 
 > 日期：2026-12-06
-> 状态：**设计已定稿（2026-12-06 三项拍板完成），下一轮实现**。本文是「收敛形态」——
+> 状态：**设计已定稿并实现（2026-12-06）**，实现清单见 §六，落地偏差见 §七。本文是「收敛形态」——
 > 用户已被告知它与最初「两元素完全独立解码的真交叉」字面有出入，并明确接受。
 > 授权：D3 = 允许改 `track-player` 切歌调度；用户追加授权「crossfade 期间允许临时写主元素
 > `volume` 做淡出，结束后精确恢复 `userVolume × localGain`，并改造 `onvolumechange`
@@ -131,3 +131,40 @@
    → `MusicChanged` 保持原时序。
 4. 装配层 `audio-dsp/crossfade/index.ts` + `assembly.test.ts` 机器防线。
 5. 四旁路单测 + 真机回归；全套验证 + 独立提交。
+
+## 七、实现落地记录（2026-12-06，与 §六清单的差异）
+
+实现已完成，以下偏离原清单，均已在代码中注明理由：
+
+1. **纯模块文件名**：新增 `crossfade.pure.ts` + `.test.ts`（22 项），而非并入 `pure.ts`。
+   避免阶段 1 骨架契约（`DSP_GUARDRAILS` 等）与阶段 2 逻辑混淆；`verify:conventions`
+   对新增 pure 模块同样检查零依赖 / 单测配套 / 导出覆盖，全部通过。
+
+2. **接续 seek（设计阶段未覆盖的听感修正）**：原方案「第二元素淡入播下一首前 3 秒，
+   主元素换源后从头播」会导致下一首前 3 秒**重播一遍**。新增 `decideSeekOffset`
+   纯函数：主元素换源后 `playIndex(next, { seekTo: 3 })` 跳到第二元素已播位置，消除重复；
+   下一首时长不足（≤ 3.5s）时退回首帧，宁可极短落差也不重复。`MusicChanged` 仍在
+   `playIndex` 内发出（交叉结束才发），四旁路零改动。
+
+3. **接线位置**：编排逻辑放在 `track-player/index.ts`（它持有 audioController / 队列 /
+   进度），而非 design §六.4 设想的 `audio-dsp/crossfade/index.ts`。原因：`audio-dsp/index.ts`
+   的 `setupAudioDsp()` 在阶段 1 被 `assembly.test.ts` 的 7 项断言锁定为「零副作用、
+   不 import 播放器」，改它需推翻阶段 1 机器防线。保持 `setupAudioDsp()` 不变，
+   crossfade 只作为 track-player 的内部编排，判定逻辑仍集中在 `crossfade.pure.ts`。
+
+4. **可视化活跃状态来源**：用 `AppConfig.getConfig("visualization.enabled")`（默认 false），
+   不改 message-bus / 跨进程。UI 开关已写该配置（`setting-view/routers/Visualization`），
+   主窗口可直接读。
+
+5. **机器防线**：新增 `controller/crossfade-assembly.test.ts`（7 项），用 `registerHooks`
+   stub 重依赖后实例化真实 `AudioController`，验证「关闭态零副作用 / 非 file: 直通 /
+   第二元素无 crossOrigin / 音量精确恢复 / onvolumechange 交叉态不写偏好 / 失败静默取消」。
+   顺带删除 `audio-controller.ts` 中一行未使用的 `import Promise = Dexie.Promise`（TS
+   import-equals 语法无法被 node:test strip-only 加载，删除后行为不变）。
+
+6. **白名单判定集中化**：`maybeStartCrossfade` 统一调用 `canStartCrossfade` 纯函数做
+   准入判定，避免判定逻辑散落在编排代码里。
+
+**验证**：1133 单测全过（原 1104 + 新增 29）、tsc 0 错、conventions 通过、lint 0 error；
+真机 `verify:desktop` / `verify:isolation` 见提交记录。**关闭态逐字等于现状**（开关默认 false，
+`maybeStartCrossfade` 一次配置读取即返回）。

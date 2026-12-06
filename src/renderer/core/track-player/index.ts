@@ -59,6 +59,15 @@ import isLocalMusic from "@renderer/utils/is-local-music";
 import { i18n } from "@/shared/i18n/renderer";
 import { toast } from "react-toastify";
 import {
+    CROSSFADE_SECONDS,
+    canStartCrossfade,
+    decideCrossfadeGains,
+    decideSeekOffset,
+    getFadeProgress,
+    isInFadeWindow,
+} from "@renderer/core/audio-dsp/crossfade.pure.ts";
+import { isAudioDspEnabled } from "@renderer/core/audio-dsp/config.ts";
+import {
     setupMediaSessionHandlers,
     updateMediaSessionPosition,
 } from "@renderer/core/track-player/media-session";
@@ -231,6 +240,23 @@ class TrackPlayer {
     /** 自动切歌拦截钩子；见 AutoNextInterceptor。默认 null */
     private autoNextInterceptor: AutoNextInterceptor | null = null;
 
+    // ---- 阶段 2 crossfade 编排状态（关闭态恒为 null / false，零副作用）----
+
+    /** 已预取的下一首 file: URL；换歌时清空 */
+    private crossfadeNextUrl: string | null = null;
+    /** 预取 URL 对应的队列下标，防止切歌后旧预取套到新歌上 */
+    private crossfadeNextIndex = -1;
+    /** 当前是否处于交叉淡化窗口（第二元素正在淡入） */
+    private crossfadeActive = false;
+    /** 交叉结束后主元素的接续 seek 位置；onEnded 消费后置空 */
+    private crossfadeSeekOffset: number | null = null;
+    /** 预取是否正在进行，防止每帧重复触发异步取源 */
+    private crossfadePrefetching = false;
+    /** 已经尝试过预取的下标（无论成功失败），避免本首歌内每帧重复文件检查 */
+    private crossfadePrefetchTriedIndex = -1;
+    /** 交叉最低余量复用纯模块常量，避免魔法数字 */
+    private static readonly CROSSFADE_SECONDS = CROSSFADE_SECONDS;
+
     constructor() {
         this.indexMap = createIndexMap();
         this.ee = new EventEmitter();
@@ -298,6 +324,10 @@ class TrackPlayer {
         const audioController = new AudioController();
         // 播放结束
         audioController.onEnded = () => {
+            // 阶段 2 crossfade：交叉态结束时先恢复主元素音量、清理第二元素，
+            // 拿到接续 seek 位置（第二元素已替下一首播了几秒，避免重播）。
+            // 非交叉态时 finishCrossfadeForEnded 返回 null，下方逻辑逐字等于现状。
+            const crossfadeSeek = this.finishCrossfadeForEnded();
             this.resetProgress();
 
             switch (this.repeatMode) {
@@ -311,7 +341,13 @@ class TrackPlayer {
                         repeatMode: this.repeatMode,
                     });
                     if (!intercepted) {
-                        this.skipToNext();
+                        if (crossfadeSeek !== null && crossfadeSeek > 0) {
+                            // 交叉接续：直接切到下一首并从已淡入的位置续播。
+                            // playIndex 内部照常 setCurrentMusic → MusicChanged（交叉结束才发）。
+                            this.playIndex(this.currentIndex + 1, { seekTo: crossfadeSeek });
+                        } else {
+                            this.skipToNext();
+                        }
                     }
                     break;
                 }
@@ -326,6 +362,13 @@ class TrackPlayer {
         audioController.onProgressUpdate = ((progress) => {
             this.setProgress(progress);
             this.captureRealDuration(progress.duration);
+            // 阶段 2 crossfade：仅在开关开 + 本地 file: 双歌 + 可视化关时生效。
+            // 先推进已有交叉的包络，再检测是否进入新的交叉窗口（二者互斥）。
+            if (this.crossfadeActive) {
+                this.updateCrossfade(progress);
+            } else {
+                this.maybeStartCrossfade(progress);
+            }
             // 检查歌词
             if (this.lyric?.parser) {
                 const lyricItem = this.lyric.parser.getPosition(progress.currentTime);
@@ -474,6 +517,9 @@ class TrackPlayer {
     }
 
     public async playIndex(index: number, options: IPlayOptions = {}) {
+        // 手动/自动切歌都要取消进行中的交叉（第二元素可能还在淡入），
+        // 静默恢复主元素音量，避免残留半交叉态。交叉态 onEnded 已先 finish，此处为 no-op。
+        this.cancelCrossfade();
         const { refreshSource, restartOnSameMedia = true, seekTo, quality: intendedQuality } = options;
         if (index === -1 && this.musicQueue.length === 0) {
             // 播放列表为空
@@ -754,9 +800,160 @@ class TrackPlayer {
         this.playIndex(this.currentIndex + 1);
     }
 
+    // ---- 阶段 2 crossfade 编排（全在 track-player 内，因为它持有队列/进度/audioController）----
+    // 设计文档 §六；关闭态 / 非本地 file: / 可视化开 → 全部 early return，行为逐字等于现状。
+
+    /**
+     * 播放进度推进时调用：在歌曲结尾 3 秒窗口内检测能否交叉。
+     * 只在「开关开 + 主源与下一首均为已下载 file: + 可视化关」时预取并启动第二元素。
+     * 任何异常都静默直通（绝不因为 crossfade 让播放中断）。
+     */
+    private maybeStartCrossfade(progress: CurrentTime): void {
+        // 关闭态：一次配置读取后立即返回，零副作用
+        if (!isAudioDspEnabled()) {
+            return;
+        }
+        // 已在交叉 / 正在预取 → 返回
+        if (this.crossfadeActive || this.crossfadePrefetching) {
+            return;
+        }
+        const duration = this.lastMeasuredDuration || progress.duration;
+        if (!isInFadeWindow(progress.currentTime, duration, TrackPlayer.CROSSFADE_SECONDS)) {
+            return;
+        }
+        // 队列必须有下一首
+        const nextIndex = (this.currentIndex + 1) % this.musicQueue.length;
+        if (this.musicQueue.length < 2 || nextIndex === this.currentIndex) {
+            return;
+        }
+        const nextMusic = this.musicQueue[nextIndex];
+        const currentUrl = this.audioController.resolvedSourceUrl;
+        const nextUrlReady = !!this.crossfadeNextUrl && this.crossfadeNextIndex === nextIndex;
+        // 白名单统一由纯模块判定（可视化关 / 本地 file: 双歌 / URL 就绪 / 时长足够）
+        const gate = canStartCrossfade({
+            featureEnabled: true, // 本方法开头已确认
+            desktopOnly: true, // 桌面主窗口挂载（D4）
+            visualizationActive: AppConfig.getConfig("visualization.enabled") === true,
+            primaryLocalFile: typeof currentUrl === "string" && currentUrl.startsWith("file:"),
+            nextLocalFile: nextUrlReady, // 预取成功即证明下一首是本地 file:
+            nextUrlReady,
+            duration,
+        });
+        if (!gate.allowed) {
+            // 尚未取到下一首 URL → 尝试预取（每首歌仅一次）
+            if (gate.reason === "next-url-missing" && this.crossfadePrefetchTriedIndex !== nextIndex) {
+                this.crossfadePrefetching = true;
+                this.crossfadePrefetchTriedIndex = nextIndex;
+                void this.prefetchLocalUrl(nextMusic).then((url) => {
+                    this.crossfadePrefetching = false;
+                    if (url && this.isCurrentIndex(nextIndex)) {
+                        this.crossfadeNextUrl = url;
+                        this.crossfadeNextIndex = nextIndex;
+                    }
+                    // 预取完成时若仍在窗口内，下一次 progress 事件会启动交叉
+                });
+            }
+            return;
+        }
+        // gate.allowed 必然意味着 nextUrlReady，但类型层面仍需判空
+        if (this.crossfadeNextUrl) {
+            this.beginCrossfade(this.crossfadeNextUrl, nextMusic.duration);
+        }
+    }
+
+    /** 预取下一首的本地 file: URL：只认已下载且完整的音源，其余返回 null */
+    private async prefetchLocalUrl(musicItem: IMusic.IMusicItem): Promise<string | null> {
+        const downloaded = getInternalData<IMusic.IMusicItemInternalData>(
+            musicItem,
+            "downloadData",
+        );
+        if (!downloaded || downloaded.incomplete) {
+            return null;
+        }
+        try {
+            if (!(await fsUtil.isFile(downloaded.path))) {
+                return null;
+            }
+            const url = fsUtil.addFileScheme(downloaded.path);
+            return typeof url === "string" && url.startsWith("file:") ? url : null;
+        } catch {
+            return null;
+        }
+    }
+
+    /** 启动交叉淡化：第二元素淡入、主元素淡出 */
+    private beginCrossfade(nextUrl: string, nextDuration: number | undefined): void {
+        if (!isAudioDspEnabled()) {
+            return;
+        }
+        const started = this.audioController.startCrossfade?.(nextUrl, TrackPlayer.CROSSFADE_SECONDS);
+        if (!started) {
+            return;
+        }
+        this.crossfadeActive = true;
+        // 记录接续位置：主元素换源后跳到第二元素已播到的位置，避免下一首前 3 秒重播。
+        // 用下一首标称时长；未知（undefined）时 decideSeekOffset 退回首帧 0，安全优先。
+        this.crossfadeSeekOffset = decideSeekOffset(
+            TrackPlayer.CROSSFADE_SECONDS,
+            nextDuration ?? 0,
+        );
+    }
+
+    /** 交叉窗口内每帧推进两路音量包络 */
+    private updateCrossfade(progress: CurrentTime): void {
+        if (!this.crossfadeActive) {
+            return;
+        }
+        const duration = this.lastMeasuredDuration || progress.duration;
+        const p = getFadeProgress(progress.currentTime, duration, TrackPlayer.CROSSFADE_SECONDS);
+        // 包络公式集中在纯模块：传 1×1 得归一化系数，controller 乘自己的基准音量。
+        const gains = decideCrossfadeGains(1, 1, p);
+        this.audioController.updateCrossfade?.(gains.primary, gains.secondary);
+    }
+
+    /** 交叉结束（主元素 onEnded）：清理第二元素、恢复音量，返回接续 seek 位置 */
+    private finishCrossfadeForEnded(): number | null {
+        if (!this.crossfadeActive) {
+            return null;
+        }
+        this.audioController.finishCrossfade?.(this.crossfadeSeekOffset ?? 0);
+        this.crossfadeActive = false;
+        const offset = this.crossfadeSeekOffset;
+        this.crossfadeSeekOffset = null;
+        this.clearCrossfadePrefetch();
+        return offset;
+    }
+
+    /** 换歌 / 取消 / 失败时静默清理交叉态，恢复主元素音量，不弹提示 */
+    private cancelCrossfade(): void {
+        if (!this.crossfadeActive) {
+            this.clearCrossfadePrefetch();
+            return;
+        }
+        this.audioController.cancelCrossfade?.();
+        this.crossfadeActive = false;
+        this.crossfadeSeekOffset = null;
+        this.clearCrossfadePrefetch();
+    }
+
+    private clearCrossfadePrefetch(): void {
+        this.crossfadeNextUrl = null;
+        this.crossfadeNextIndex = -1;
+        this.crossfadePrefetching = false;
+        this.crossfadePrefetchTriedIndex = -1;
+    }
+
+    /** 判断某下标是否仍是当前播放曲目的下一首 */
+    private isCurrentIndex(nextIndex: number): boolean {
+        return (
+            this.currentIndex >= 0 &&
+            nextIndex === (this.currentIndex + 1) % this.musicQueue.length
+        );
+    }
 
     // 重置播放状态
     public reset() {
+        this.cancelCrossfade();
         this.audioController.reset();
         this.setMusicQueue([]);
         this.setCurrentMusic(null);

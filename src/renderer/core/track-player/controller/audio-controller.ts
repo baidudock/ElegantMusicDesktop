@@ -8,7 +8,6 @@ import { isSameMedia } from "@/common/media-util";
 import { PlayerState } from "@/common/constant";
 import ControllerBase from "@renderer/core/track-player/controller/controller-base";
 import { ErrorReason } from "@renderer/core/track-player/enum";
-import Dexie from "dexie";
 import { IAudioController } from "@/types/audio-controller";
 import { resolveMediaUrl } from "@renderer/utils/media-url";
 import {
@@ -21,7 +20,6 @@ import {
     setMediaSessionMetadata,
     setMediaSessionPlaybackState,
 } from "@renderer/core/track-player/media-session";
-import Promise = Dexie.Promise;
 
 
 class AudioController extends ControllerBase implements IAudioController {
@@ -92,6 +90,17 @@ class AudioController extends ControllerBase implements IAudioController {
 
     /** 本地增益：唱卡拉OK 的人声推子，1 表示不调整 */
     private localGain = 1;
+
+    // ---- 阶段 2 crossfade（受控，默认不存在；仅本地 file: 双歌时按命令创建）----
+
+    /** 交叉淡入的第二元素。关闭态 / 非 file: 源下恒为 null */
+    private crossfadeAudio: HTMLAudioElement | null = null;
+    /** 交叉态标志：onvolumechange 据此跳过写回，避免污染用户音量偏好 */
+    private crossfading = false;
+    /** 交叉时的基准音量快照（userVolume × localGain），结束时据此精确恢复 */
+    private crossfadeBaseVolume = 0;
+    /** 交叉总时长，供 updateCrossfade 计算第二元素增益 */
+    private crossfadeSeconds = 0;
 
     get hasSource() {
         return !!this.audio.src;
@@ -199,6 +208,12 @@ class AudioController extends ControllerBase implements IAudioController {
         };
 
         this.audio.onvolumechange = () => {
+            // 阶段 2 crossfade：交叉期间主元素音量被临时改写做淡出，
+            // 这些写入不是用户意图，必须完全跳过写回，否则淡出会把 0 写进音量偏好。
+            // 交叉结束 finishCrossfade 会精确恢复到 userVolume × localGain。
+            if (this.crossfading) {
+                return;
+            }
             // 只有当音量被外部改掉时才当成全局音量变化。
             // 我们自己算出来的最终音量会被忽略，免得把混音增益写进用户偏好
             const expected = this.getEffectiveVolume();
@@ -544,6 +559,117 @@ class AudioController extends ControllerBase implements IAudioController {
             return;
         }
         this.audio.volume = volume;
+    }
+
+    // ---- 阶段 2 crossfade 受控实现 ----
+    // 硬约束（设计文档 §三）：第二元素绝不设 crossOrigin；不接 Web Audio；
+    // 不改 setVolume / setLocalGain 语义；失败一律静默降级为直通。
+
+    /**
+     * 启动交叉：创建隐藏第二元素并加载下一首 file:。
+     * 顺序很关键：先快照基准音量并置 crossfading=true，再动任何 volume，
+     * 这样中途的 volumechange 不会写回用户偏好。
+     */
+    startCrossfade(nextUrl: string, fadeSeconds: number): boolean {
+        // 防御：已有交叉 / 无下一首 URL / 非 file: → 拒绝，调用方走原切歌
+        if (this.crossfading || this.crossfadeAudio) {
+            return false;
+        }
+        if (typeof nextUrl !== "string" || !nextUrl.startsWith("file:")) {
+            return false;
+        }
+        const seconds = Number(fadeSeconds);
+        if (!Number.isFinite(seconds) || seconds <= 0) {
+            return false;
+        }
+        try {
+            const el = new Audio();
+            el.preload = "auto";
+            el.controls = false;
+            el.setAttribute("playsinline", "");
+            el.style.display = "none";
+            // F6：绝不设 crossOrigin
+            this.crossfadeBaseVolume = this.getEffectiveVolume();
+            this.crossfading = true;
+            this.crossfadeSeconds = seconds;
+            el.volume = 0;
+            el.src = nextUrl;
+            this.crossfadeAudio = el;
+            if (typeof document !== "undefined" && document.body) {
+                document.body.appendChild(el);
+            }
+            void el.play().catch(() => {
+                // 自动播放被拒 / 源加载失败：静默取消，交回主元素原路径
+                this.cancelCrossfade();
+            });
+            // 第二元素自身出错也不能污染主播放链路
+            el.onerror = () => this.cancelCrossfade();
+            return true;
+        } catch {
+            this.cancelCrossfade();
+            return false;
+        }
+    }
+
+    /**
+     * 用归一化系数推进两路音量。controller 只做「基准 × 系数」，
+     * 包络公式（含 3 位小数）由纯模块 decideCrossfadeGains 定义。
+     */
+    updateCrossfade(primaryFactor: number, secondaryFactor: number): void {
+        if (!this.crossfading || !this.crossfadeAudio) {
+            return;
+        }
+        const clamp = (n: number) => Math.min(1, Math.max(0, Number(n) || 0));
+        // 主元素淡出、第二元素淡入，基准都是交叉前的 userVolume × localGain
+        this.audio.volume = Math.round(this.crossfadeBaseVolume * clamp(primaryFactor) * 1000) / 1000;
+        this.crossfadeAudio.volume =
+            Math.round(this.crossfadeBaseVolume * clamp(secondaryFactor) * 1000) / 1000;
+    }
+
+    /**
+     * 交叉完成：清理第二元素、恢复主元素音量、清交叉标志。
+     * seekOffset 由调用方（装配层）计算并转给上层 skipToNext，本方法不碰进度。
+     */
+    finishCrossfade(_seekOffset: number): void {
+        this.disposeCrossfadeAudio();
+        // 精确恢复基准值，不用 getEffectiveVolume()——期间用户偏好可能被改，
+        // 但设计文档要求「交叉期结束逐字恢复到交叉开始时的音量」。
+        this.audio.volume = this.crossfadeBaseVolume;
+        this.crossfading = false;
+        this.crossfadeSeconds = 0;
+    }
+
+    /** 取消交叉：静默清理，恢复主元素音量，不弹任何提示 */
+    cancelCrossfade(): void {
+        if (!this.crossfading && !this.crossfadeAudio) {
+            return;
+        }
+        this.disposeCrossfadeAudio();
+        this.audio.volume = this.crossfadeBaseVolume;
+        this.crossfading = false;
+        this.crossfadeSeconds = 0;
+    }
+
+    /** 停掉、摘除、清空第二元素，并撤销其事件回调 */
+    private disposeCrossfadeAudio(): void {
+        if (!this.crossfadeAudio) {
+            return;
+        }
+        const el = this.crossfadeAudio;
+        el.onerror = null;
+        el.pause();
+        el.removeAttribute("src");
+        el.src = "";
+        el.load();
+        if (el.parentNode) {
+            el.parentNode.removeChild(el);
+        }
+        this.crossfadeAudio = null;
+    }
+
+    /** 供装配层只读查询交叉态，避免重复启动 */
+    get isCrossfading(): boolean {
+        return this.crossfading;
     }
 }
 
