@@ -38,6 +38,22 @@ function assert(name, ok, detail) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** 收掉整个 Electron 进程树（只 kill 主进程会留下持锁的渲染 / GPU 孤儿） */
+function killProcessTree(child) {
+    if (!child) {
+        return;
+    }
+    if (process.platform === "win32") {
+        try {
+            execSync(`taskkill /PID ${child.pid} /T /F`, { stdio: "ignore" });
+        } catch {
+            // 进程可能已自行退出，忽略即可
+        }
+    } else {
+        child.kill();
+    }
+}
+
 function getTargets() {
     return new Promise((resolve, reject) => {
         http
@@ -183,14 +199,24 @@ async function main() {
             detached: false,
             stdio: "ignore",
         });
-        // 等它把窗口开出来
+        // 等「主窗口 target」真正注册出来。
+        // 只看端口能否连上是不够的：CDP /json/list 在窗口创建前就会返回成功，
+        // 那时 connect() 找不到 main_window 会直接报「没找到主窗口」。
         for (let i = 0; i < 40; i++) {
             await sleep(1000);
             try {
-                await getTargets();
-                break;
+                const targets = await getTargets();
+                if (
+                    targets.some(
+                        (t) =>
+                            t.type === "page" &&
+                            t.url.includes("main_window"),
+                    )
+                ) {
+                    break;
+                }
             } catch {
-                // 继续等
+                // 端口还没开，继续等
             }
         }
     }
@@ -200,7 +226,7 @@ async function main() {
         conn = await connect();
     } catch (e) {
         console.error(`\n✗ 连不上主窗口：${e.message}`);
-        if (child) child.kill();
+        killProcessTree(child);
         process.exit(1);
     }
 
@@ -318,23 +344,7 @@ async function main() {
         }
     } finally {
         ws.close();
-        if (child) {
-            // Electron 是多进程：只 kill 主进程会留下渲染 / GPU 孤儿进程，
-            // 它们继续持有单实例锁却不监听 CDP —— 下一次运行新实例撞锁
-            // 直接 exit(0)，旧孤儿又没端口，表现就是偶发 ECONNREFUSED。
-            // Windows 上用 taskkill /T 连整棵进程树一起收掉。
-            if (process.platform === "win32") {
-                try {
-                    execSync(`taskkill /PID ${child.pid} /T /F`, {
-                        stdio: "ignore",
-                    });
-                } catch {
-                    // 进程可能已经自行退出，忽略即可
-                }
-            } else {
-                child.kill();
-            }
-        }
+        killProcessTree(child);
     }
 
     const failed = results.filter((r) => !r.ok);
