@@ -391,11 +391,11 @@ Electron 集成层（窗口真实创建、IPC 真实往返）仍只能靠冒烟�
 本轮补的四个 pure 模块都是**已接入真实代码**的（不是死代码），
 判定逻辑的修改会真实影响行为。
 
-> **当前总数注记（2026-12-06 上午，四次更新）**：以上是 P3 阶段的历史快照（798 项 / 68 个测试文件）。
+> **当前总数注记（2026-12-06，五次更新）**：以上是 P3 阶段的历史快照（798 项 / 68 个测试文件）。
 > 其后 P1 三项功能（托盘歌词开关、睡眠定时、歌单随机子集）、#51 补测、
-> 「54 个 pure 模块导出覆盖补强」、Last.fm scrobble，以及本轮
-> **播放统计 + AB 循环**陆续合入，目前 `npm test` 为
-> **1025 项 / 82 个测试文件**，pure 模块 57 个。
+> 「54 个 pure 模块导出覆盖补强」、Last.fm scrobble、**播放统计 + AB 循环**，
+> 以及本轮 **阶段 0 只读探针 + AB 精确微调** 陆续合入，目前 `npm test` 为
+> **1073 项 / 84 个测试文件**，pure 模块 58 个。
 > 上表各阶段数字保留原值以反映当时的增量，不代表当前基线。
 
 **54 个 pure 模块导出覆盖补强（2026-12-05 晚）**：逐个审计发现 54 个 `pure.ts`
@@ -504,6 +504,50 @@ Electron 集成层（窗口真实创建、IPC 真实往返）仍只能靠冒烟�
 就往下走，此时主窗口 target 可能尚未注册 → 误报「没找到主窗口」。
 改为等 `main_window` page target 出现（与 `connect()` 判定一致），
 并把失败分支的 `child.kill()` 统一为进程树清理。修后连续两次 7/7。
+
+**阶段 0 只读探针 + AB 精确微调 + 均衡器/crossfade 阶段 1 方案（2026-12-06，+48 项测试）**：
+三项都严守「不碰音频链路」（`AGENTS.md:120`），`track-player/index.ts` 一行未改。
+
+- **阶段 0 只读探针**（`core/stage0-probe/`，28 项）：把播放统计设计文档 §九 里
+  「统计数字需人工真机确认」的缺口，变成**可自动跑的真机取证**。设计见
+  `specs/2026-12-06-stage0-readonly-probe-design.md`。分层为 `pure.ts`（快照摘要 /
+  五项 check / 可读性判定 / 文本化，20 项）、`index.ts`（只读诊断桥）、
+  `assembly.test.ts`（`registerHooks` 加载真实 index.ts，断言零订阅 / 零写盘 /
+  `forbiddenCalls` 空 / 源码无音频关键词，8 项）。桥默认零订阅、零写入、零音频节点，
+  只挂一个 `Object.freeze` 的只读对象到 globalThis，prod 路径与现状逐字一致。
+  真机脚本 `scripts/verify-stage0-probe.js`（`npm run verify:stage0`）连 `main_window`，
+  采音源 origin / 可视化开关 / captureStream 能力 / AudioContext 数 / 媒体资源时序，
+  并做**四项运行时零触碰复核**：源码静态、桥表面只读、采样前后 IndexedDB 未变、
+  AudioContext 数量稳定。真机结果：**五项 check 全过 + 四项复核全过 →
+  「播放统计真能读 ✓」**，基线留存 `docs/stage0-baseline.json`。
+  **修掉一个探针自身的真实缺陷**：首次真机跑出 `progress.duration = Infinity`
+  （启动未加载音源元数据的正常状态），判据误把「时长未知」判成 getter 不可达；
+  改为只拒绝 NaN，并把该情形列入 caveats。
+  **诚实边界**：探针验证的是「读数链路通」，不验证「播放两首歌后数字增长」；
+  无历史数据时明确列 caveat、不谎报通过。
+- **AB 精确微调（首版即支持）**（`core/ab-loop/`，+20 项）：推翻原设计 §九
+  「首版不支持精确微调」的边界。`pure.ts` 新增 `parsePointInput`（支持
+  `83.4` / `1:23.4` / `0:01:23.4` / `s` 后缀、最多 3 段、三位小数截断）、
+  `setPoint` / `nudgePoint`（looping 态钳制到「刚好合法」不丢循环态）、
+  `rangeSpan` / `formatPointPrecise` / 步长常量。装配层新增
+  `nudgeAbLoopPoint` / `setAbLoopPoint` / `setAbLoopPointToCurrent`，**都只改 Store**，
+  唯一播放器动作仍是 `seekTo(a)`；`assembly.test.ts` 已把三个新动作纳入
+  `forbiddenCalls` 机器防线。UI 为右键打开的 `AbLoopTuner` 弹窗（左键循环切换不变），
+  含 A/B 精确输入、±0.1/±1 步长按钮、取当前进度、区间长度、三态文案；三语各 +13 key。
+- **均衡器 / crossfade**：**仍然只出方案、不实现、不插音频链路**。新增
+  `specs/2026-12-06-eq-crossfade-stage1-plan.md`（阶段 1 准入 G1–G5、模块骨架、
+  7 条硬规则、方案 B→A+D 落地顺序、回滚监控、D1–D5 决策点、§九 明确不做清单），
+  并把原隔离方案阶段 0 标记为已完成、替换结尾建议。**澄清一个重要边界**：
+  阶段 0 探针只读观测现状，不接管元素、不建 AudioContext，因此能确认「现状长什么样」，
+  **不能**确认「接管后会不会静音」——C1/C2 真表现仍需阶段 2/3 受控试点真机验证，
+  别把基线过度解读成接管可行性结论。
+
+**本轮校验**：`npm test` **1073 项全过**（1025 + 48）、`tsc --noEmit` 0 错、
+`eslint ./src` 0 error（247 warnings 与基线一致）、`verify:conventions` 通过
+（i18n 634 key / pure 模块 58 个 / 导出覆盖 0 缺口）；
+真机：`verify:desktop` **7/7**、`verify:isolation` **13/13**、
+`verify:stage0` **五项 check + 四项零触碰复核全过**；
+产物：`npm run package` + `deploy:portable` 成功，便携版 bundle 与三语资源已同步。
 
 ---
 

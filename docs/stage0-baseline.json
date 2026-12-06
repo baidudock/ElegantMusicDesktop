@@ -1,0 +1,86 @@
+{
+  "capturedAt": "2026-12-06T04:46:09.563Z",
+  "appPath": "release/portable/MusicFree.exe",
+  "debugPort": "9225",
+  "report": {
+    "version": 1,
+    "sampledAt": 1796532369469,
+    "stats": {
+      "valid": true,
+      "version": 1,
+      "trackCount": 0,
+      "dayCount": 0,
+      "updatedAt": 0,
+      "totalSeconds": 0
+    },
+    "player": {
+      "reachable": true,
+      "hasCurrentMusic": true,
+      "currentTime": 0,
+      "duration": "Infinity（音源元数据未加载，时长未知）",
+      "playerState": 0
+    },
+    "env": {
+      "sourceOrigin": "",
+      "hasAudioElement": true,
+      "crossOrigin": null,
+      "captureStreamSupported": true,
+      "audioContextCount": 0,
+      "mediaResourceTimeline": [],
+      "visualizationEnabled": false
+    },
+    "hasPersistedHistory": false,
+    "checks": [
+      {
+        "key": "bridgeMounted",
+        "ok": true,
+        "detail": "只读诊断桥已挂在真机 window 上，说明 bootstrap 已执行"
+      },
+      {
+        "key": "statsSnapshotValid",
+        "ok": true,
+        "detail": "播放统计运行时快照合法（v1，0 曲目 / 0 天）"
+      },
+      {
+        "key": "playerReadonlyReachable",
+        "ok": true,
+        "detail": "播放器只读 getter 可达（currentTime=0, duration=Infinity，时长未知）"
+      },
+      {
+        "key": "persistenceChannelOk",
+        "ok": true,
+        "detail": "IndexedDB userPerferenceDB / playStats 通道可读"
+      },
+      {
+        "key": "zeroAudioTouch",
+        "ok": true,
+        "detail": "探针零音频触碰：未建 AudioContext / 未订阅 / 未写盘 / 未调播放器命令"
+      }
+    ]
+  },
+  "verdict": {
+    "readable": true,
+    "passed": [
+      "bridgeMounted",
+      "statsSnapshotValid",
+      "playerReadonlyReachable",
+      "persistenceChannelOk",
+      "zeroAudioTouch"
+    ],
+    "failed": [],
+    "observedRealPlayback": false,
+    "caveats": [
+      "IndexedDB 暂无历史播放数据：真机未产生过切歌结算，无法观测「数值随真实播放增长」，需在有音源的真机人工复跑",
+      "未捕获到媒体资源加载时序，切歌时序基线暂缺（近似指标）",
+      "播放器 duration 非有限数（真机启动未加载音源元数据时的正常状态）；读数链路不受影响，但 AB 循环等区间逻辑仍需加载音源后人工复验"
+    ]
+  },
+  "zeroAudioTouchEvidence": {
+    "sourceClean": true,
+    "surfaceReadonly": true,
+    "idbUnchanged": true,
+    "audioContextStable": true,
+    "webAudioAvailable": true
+  },
+  "finalReadable": true
+}

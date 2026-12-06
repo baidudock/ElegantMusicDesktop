@@ -267,6 +267,48 @@ describe("AB 循环真实装配层", () => {
         assert.equal(mod.getAbLoopState().phase, "off");
     });
 
+    it("精确微调新动作只改 Store，全程零播放器命令", () => {
+        resetWiring();
+        setProgress(10);
+        mod.cycleAbLoop(); // armedA，A=10
+        setProgress(40);
+        mod.cycleAbLoop(); // looping，A=10 B=40
+
+        mod.nudgeAbLoopPoint("a", 0.1);
+        assert.equal(mod.getAbLoopState().a, 10.1);
+        mod.nudgeAbLoopPoint("b", -1);
+        assert.equal(mod.getAbLoopState().b, 39);
+        mod.setAbLoopPoint("a", 12.345);
+        assert.equal(mod.getAbLoopState().a, 12.345);
+        assert.equal(mod.getAbLoopState().phase, "looping");
+        assert.deepEqual(state.seeks, [], "精确设定不触发 seekTo");
+        assert.deepEqual(state.forbiddenCalls, [], "全程无播放器命令");
+    });
+
+    it("取当前进度只读取 getter，不调用播放器命令", () => {
+        resetWiring();
+        setProgress(12.5);
+        mod.setAbLoopPointToCurrent("a");
+        assert.equal(mod.getAbLoopState().phase, "armedA");
+        assert.equal(mod.getAbLoopState().a, 12.5);
+        setProgress(45.25);
+        mod.setAbLoopPointToCurrent("b");
+        assert.equal(mod.getAbLoopState().phase, "looping");
+        assert.equal(mod.getAbLoopState().b, 45.25);
+        assert.deepEqual(state.seeks, []);
+        assert.deepEqual(state.forbiddenCalls, []);
+    });
+
+    it("off 态微调 A 无效、微调 B 无效（与 pure 契约一致）", () => {
+        resetWiring();
+        setProgress(20);
+        mod.nudgeAbLoopPoint("a", 1);
+        mod.setAbLoopPoint("b", 30);
+        assert.equal(mod.getAbLoopState().phase, "off");
+        assert.deepEqual(state.seeks, []);
+        assert.deepEqual(state.forbiddenCalls, []);
+    });
+
     it("teardown 解绑所有订阅且可重复调用", () => {
         resetWiring();
         mod.teardownAbLoop();

@@ -23,6 +23,7 @@
     "verify:conventions": "node scripts/verify-conventions.js",
     "verify:desktop": "node scripts/verify-desktop-smoke.js",
     "verify:isolation": "node scripts/verify-window-isolation.js",
+    "verify:stage0": "node scripts/verify-stage0-probe.js",
     "verify:web-deploy": "node scripts/verify-web-deploy-layout.js",
     "verify:web-deploy:prod": "node scripts/verify-web-deploy-layout.js --prod-deps",
     "verify:web-deploy:build": "node scripts/verify-web-deploy-build.js",

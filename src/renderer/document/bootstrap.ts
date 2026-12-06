@@ -24,6 +24,7 @@ import { setupSleepTimer } from "@renderer/core/sleep-timer";
 import { setupLastFmScrobbler } from "@renderer/core/lastfm-scrobbler";
 import { setupPlayStats } from "@renderer/core/play-stats";
 import { setupAbLoop } from "@renderer/core/ab-loop";
+import { installStage0Probe } from "@renderer/core/stage0-probe";
 
 setAutoFreeze(false);
 
@@ -54,6 +55,9 @@ export default async function () {
     setupPlayStats();
     // AB 片段循环：只订阅进度事件 + 公开 seekTo 命令，不碰音频链路
     setupAbLoop();
+    // 阶段 0 只读探针：只挂一个只读诊断桥，默认零订阅 / 零写入 / 零音频触碰。
+    // 供 CDP 真机脚本按需采样，验证播放统计链路与音频环境基线（见 stage0 设计文档）。
+    installStage0Probe();
     localMusic.setupLocalMusic();
     await Downloader.setupDownloader();
     setupRecentlyPlaylist();

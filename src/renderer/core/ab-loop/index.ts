@@ -21,7 +21,10 @@ import {
     advancePhase,
     emptyAbLoopState,
     markLooped,
+    nudgePoint,
+    setPoint,
     shouldSeekBack,
+    type AbLoopPointKey,
     type IAbLoopState,
 } from "./pure.ts";
 
@@ -80,6 +83,38 @@ export function cycleAbLoop() {
             progress.duration,
         ),
     );
+}
+
+/** 精确微调：按步长调整 A 或 B，只改 Store，不调用任何播放器命令 */
+export function nudgeAbLoopPoint(which: AbLoopPointKey, delta: number) {
+    const progress = trackPlayer.progress;
+    abLoopStore.setValue(
+        nudgePoint(
+            abLoopStore.getValue(),
+            which,
+            delta,
+            progress.duration,
+        ),
+    );
+}
+
+/** 精确设定：把 A 或 B 设为指定秒数，只改 Store */
+export function setAbLoopPoint(which: AbLoopPointKey, seconds: number) {
+    const progress = trackPlayer.progress;
+    abLoopStore.setValue(
+        setPoint(
+            abLoopStore.getValue(),
+            which,
+            seconds,
+            progress.duration,
+        ),
+    );
+}
+
+/** 把 A 或 B 设为当前播放进度，只改 Store */
+export function setAbLoopPointToCurrent(which: AbLoopPointKey) {
+    const progress = trackPlayer.progress;
+    setAbLoopPoint(which, progress.currentTime);
 }
 
 /** 主动清空（切歌会自动清空，这里供其它入口调用） */

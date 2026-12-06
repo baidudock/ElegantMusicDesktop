@@ -2,16 +2,24 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+    AB_LOOP_COARSE_STEP,
     AB_LOOP_COOLDOWN_MS,
     AB_LOOP_END_MARGIN,
+    AB_LOOP_FINE_STEP,
     AB_LOOP_MIN_SPAN,
+    AB_LOOP_NUDGE_STEPS,
     AB_LOOP_TOLERANCE,
     advancePhase,
     clampPoint,
     emptyAbLoopState,
     formatPoint,
+    formatPointPrecise,
     markLooped,
     normalizeRange,
+    nudgePoint,
+    parsePointInput,
+    rangeSpan,
+    setPoint,
     shouldSeekBack,
     type AbLoopPhase,
     type IAbLoopRange,
@@ -28,6 +36,12 @@ describe("常量契约", () => {
         assert.equal(AB_LOOP_COOLDOWN_MS, 400);
         assert.equal(AB_LOOP_MIN_SPAN, 0.5);
         assert.equal(AB_LOOP_END_MARGIN, 1);
+    });
+
+    it("精确微调步长与按钮步进", () => {
+        assert.equal(AB_LOOP_FINE_STEP, 0.1);
+        assert.equal(AB_LOOP_COARSE_STEP, 1);
+        assert.deepEqual([...AB_LOOP_NUDGE_STEPS], [-1, -0.1, 0.1, 1]);
     });
 });
 
@@ -195,5 +209,165 @@ describe("formatPoint", () => {
         assert.equal(formatPoint(-1), "0.0");
         assert.equal(formatPoint(NaN), "0.0");
         assert.equal(formatPoint(Infinity), "0.0");
+    });
+});
+
+describe("parsePointInput（精确微调输入解析）", () => {
+    it("纯秒数（含小数 / s 后缀 / 前后空白）", () => {
+        assert.equal(parsePointInput("83.4"), 83.4);
+        assert.equal(parsePointInput(" 12 "), 12);
+        assert.equal(parsePointInput("45.678s"), 45.678);
+        assert.equal(parsePointInput("0"), 0);
+    });
+
+    it("mm:ss 与 hh:mm:ss", () => {
+        assert.equal(parsePointInput("1:23.4"), 83.4);
+        assert.equal(parsePointInput("0:01:23.4"), 83.4);
+        assert.equal(parsePointInput("2:00"), 120);
+    });
+
+    it("三位小数截断，不引入浮点脏值", () => {
+        assert.equal(parsePointInput("1.23456"), 1.235);
+    });
+
+    it("非法输入一律返回 null", () => {
+        for (const bad of [
+            "",
+            "   ",
+            "abc",
+            "-1",
+            "1:",
+            ":2",
+            "1:2:3:4",
+            "1.2.3",
+            "Infinity",
+            "NaN",
+            null,
+            undefined,
+            12,
+            {},
+        ]) {
+            assert.equal(parsePointInput(bad), null, `应拒绝：${String(bad)}`);
+        }
+    });
+});
+
+describe("setPoint（精确设定 A / B）", () => {
+    it("off 设 A 进入 armedA；off 设 B 无效", () => {
+        const off = emptyAbLoopState();
+        assert.deepEqual(setPoint(off, "a", 12.3, 200), {
+            phase: "armedA",
+            a: 12.3,
+            b: 0,
+            lastLoopAt: 0,
+        });
+        assert.deepEqual(setPoint(off, "b", 45, 200), off);
+    });
+
+    it("armedA 设 A 更新；设 B 合法进入 looping，非法停留 armedA", () => {
+        const armed: IAbLoopState = {
+            phase: "armedA",
+            a: 10,
+            b: 0,
+            lastLoopAt: 0,
+        };
+        assert.deepEqual(setPoint(armed, "a", 20, 200), {
+            phase: "armedA",
+            a: 20,
+            b: 0,
+            lastLoopAt: 0,
+        });
+        assert.deepEqual(setPoint(armed, "b", 45, 200), {
+            phase: "looping",
+            a: 10,
+            b: 45,
+            lastLoopAt: 0,
+        });
+        assert.deepEqual(setPoint(armed, "b", 5, 200), armed, "B <= A 被丢弃");
+    });
+
+    it("looping 设点钳制到刚好合法，不丢循环态", () => {
+        const state = looping(10, 45);
+        // A 调到 B 之后 → 钳到 45 - 0.5 = 44.5，仍合法
+        const movedA = setPoint(state, "a", 60, 200);
+        assert.equal(movedA.phase, "looping");
+        assert.equal(movedA.a, 44.5);
+        assert.equal(movedA.b, 45);
+        // B 调到 A 之前 → 钳到 10 + 0.5 = 10.5
+        const movedB = setPoint(state, "b", 2, 200);
+        assert.equal(movedB.phase, "looping");
+        assert.equal(movedB.a, 10);
+        assert.equal(movedB.b, 10.5);
+    });
+
+    it("设定值按 duration 钳到 END_MARGIN 之内", () => {
+        const state = looping(10, 45);
+        assert.equal(setPoint(state, "b", 999, 200).b, 199);
+        assert.equal(setPoint(state, "a", -5, 200).a, 0);
+    });
+
+    it("任何改动都重置 lastLoopAt", () => {
+        const state = looping(10, 45, 8888);
+        assert.equal(setPoint(state, "a", 12, 200).lastLoopAt, 0);
+        assert.equal(setPoint(state, "b", 50, 200).lastLoopAt, 0);
+        assert.equal(state.lastLoopAt, 8888, "不改入参");
+    });
+
+    it("duration 非法时不设上界且不抛错", () => {
+        const state = looping(10, 45);
+        assert.equal(setPoint(state, "b", 500, NaN).b, 500);
+    });
+});
+
+describe("nudgePoint（步长微调）", () => {
+    it("off 无点可调、armedA 无 B 可调", () => {
+        const off = emptyAbLoopState();
+        assert.deepEqual(nudgePoint(off, "a", 0.1, 200), off);
+        const armed: IAbLoopState = {
+            phase: "armedA",
+            a: 10,
+            b: 0,
+            lastLoopAt: 0,
+        };
+        assert.deepEqual(nudgePoint(armed, "b", 0.1, 200), armed);
+    });
+
+    it("looping 按 0.1 步长微调并消除浮点误差", () => {
+        const state = looping(10, 45);
+        assert.equal(nudgePoint(state, "a", 0.1, 200).a, 10.1);
+        assert.equal(nudgePoint(state, "b", -0.1, 200).b, 44.9);
+        assert.equal(nudgePoint(state, "a", -1, 200).a, 9);
+    });
+
+    it("累计 10 次 0.1 不产生 10.99999 脏值", () => {
+        let state = looping(10, 45);
+        for (let i = 0; i < 10; i += 1) {
+            state = nudgePoint(state, "a", 0.1, 200);
+        }
+        assert.equal(state.a, 11);
+    });
+
+    it("微调越界时被钳制，且非法 delta 安全忽略", () => {
+        const state = looping(10, 45);
+        assert.equal(nudgePoint(state, "a", -100, 200).a, 0);
+        assert.equal(nudgePoint(state, "b", 1000, 200).b, 199);
+        assert.deepEqual(nudgePoint(state, "a", NaN, 200), state);
+    });
+});
+
+describe("rangeSpan / formatPointPrecise", () => {
+    it("rangeSpan：非 looping 为 0，looping 为 B-A", () => {
+        assert.equal(rangeSpan(emptyAbLoopState()), 0);
+        assert.equal(rangeSpan(looping(10, 45.25)), 35.25);
+        assert.equal(rangeSpan(looping(45, 10)), 0, "非法区间按 0");
+    });
+
+    it("formatPointPrecise：默认 2 位，可指定 0-3 位，非法按 0", () => {
+        assert.equal(formatPointPrecise(12.345), "12.35");
+        assert.equal(formatPointPrecise(12.345, 3), "12.345");
+        assert.equal(formatPointPrecise(12.345, 0), "12");
+        assert.equal(formatPointPrecise(12.345, 9), "12.345", "最多 3 位");
+        assert.equal(formatPointPrecise(NaN), "0.00");
+        assert.equal(formatPointPrecise(-1), "0.00");
     });
 });

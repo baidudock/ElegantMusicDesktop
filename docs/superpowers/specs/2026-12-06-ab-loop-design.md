@@ -69,21 +69,23 @@ off ──点击(记录 A = 当前进度)──► armedA ──点击(记录 B 
 
 参照 `SleepTimerBtn` 的循环切换（`MusicBar/widgets/Extra/index.tsx`）：
 
-- 新增 `AbLoopBtn`，单击依次 `off → armedA → looping → off`。
+- 新增 `AbLoopBtn`，**左键**依次 `off → armedA → looping → off`（首版交互不变）。
+- **右键**打开精确微调弹窗 `AbLoopTuner`（首版即支持，见 §十）。
 - `looping` 时按钮高亮（`highlight`），与睡眠定时 / 桌面歌词一致。
 - `title` 显示当前状态与 A/B 秒数（如 `AB 循环 · 12.3s → 45.6s`），
-  未启用时显示 `AB 循环（点击设置 A 点）`。
-- 不新增弹窗 / 路由，保持最小改动；精度以点击瞬间的 `trackPlayer.progress.currentTime` 为准
-  （主流播放器的 AB 循环交互即是如此）。
+  未启用时显示 `AB 循环（点击设置 A 点）`，并追加「右键打开精确微调」入口提示。
+- 点击取点的精度以点击瞬间的 `trackPlayer.progress.currentTime` 为准
+  （主流播放器的 AB 循环交互即是如此）；需要更精确时用右键微调面板。
 
 ## 六、分层与零音频静态验收
 
 | 层 | 文件 | 职责 |
 | --- | --- | --- |
-| 纯逻辑 | `src/renderer/core/ab-loop/pure.ts` | 状态机、钳制、区间校验、跳回判定（含冷却） |
+| 纯逻辑 | `src/renderer/core/ab-loop/pure.ts` | 状态机、钳制、区间校验、跳回判定（含冷却）、精确输入解析、步长微调 |
 | 单测 | `pure.test.ts` | 每个具名值导出直接断言 |
-| 装配 | `index.ts` | 订阅 `ProgressChanged` / `MusicChanged`、调 `seekTo`、`Store` 暴露 `useAbLoop()`、`cycleAbLoop()` / `clearAbLoop()` |
-| **装配验收** | `assembly.test.ts` | `registerHooks` 加载**真实 `index.ts`**，断言①只注册 2 个事件 ②`forbiddenCalls` 为空 ③驱动 `off→A→B→跳回` 完整链路 |
+| 装配 | `index.ts` | 订阅 `ProgressChanged` / `MusicChanged`、调 `seekTo`、`Store` 暴露 `useAbLoop()`、`cycleAbLoop()` / `nudgeAbLoopPoint()` / `setAbLoopPoint()` / `setAbLoopPointToCurrent()` / `clearAbLoop()` |
+| **装配验收** | `assembly.test.ts` | `registerHooks` 加载**真实 `index.ts`**，断言①只注册 2 个事件 ②`forbiddenCalls` 为空 ③驱动 `off→A→B→跳回` 与精确微调链路 |
+| UI | `Modal/templates/AbLoopTuner/` | 精确微调弹窗（右键打开） |
 | 挂载 | `bootstrap.ts` | `setupAbLoop()` 幂等 |
 
 `assembly.test.ts` 是「不碰音频链路」的机器防线：把黑名单里的调用做成 mock，
@@ -103,15 +105,60 @@ off ──点击(记录 A = 当前进度)──► armedA ──点击(记录 B 
 
 | 层次 | 手段 | 期望 |
 | --- | --- | --- |
-| 纯逻辑 | `node:test` | 状态机三态、A≥B、B 贴尾、区间过短、冷却、切歌重置全有断言 |
-| 装配 | `assembly.test.ts` | 真实 `index.ts` 接线正确、`forbiddenCalls` 为空、链路可驱动 |
+| 纯逻辑 | `node:test` | 状态机三态、A≥B、B 贴尾、区间过短、冷却、切歌重置、输入解析、步长微调、区间长度全有断言 |
+| 装配 | `assembly.test.ts` | 真实 `index.ts` 接线正确、`forbiddenCalls` 为空、循环与微调链路均可驱动 |
 | 静态 | `tsc` / `eslint ./src` / `verify:conventions` | 0 错、三语 key 一致 |
 | 真机 | `verify:desktop` / `verify:isolation` | 7/7、13/13 |
-| **人工** | 播放一首歌 → 点一次设 A → 播几秒点第二次设 B → 观察是否跳回 A → 再点关闭 | 需在有桌面会话时确认，自动化冒烟不覆盖进度条交互 |
+| **人工** | 播放一首歌 → 点一次设 A → 播几秒点第二次设 B → 观察是否跳回 A → 再点关闭；右键微调面板逐项验证 | 需在有桌面会话时确认，自动化冒烟不覆盖进度条与弹窗交互 |
 
 ## 九、已知边界
 
-- 首版**不支持**手动输入精确秒数 / 拖动微调 A、B，只能按点击瞬间取点。
-- A/B 不持久化、不跨歌曲保留。
+- A/B 不持久化、不跨歌曲保留（与睡眠定时一致）。
 - `seekTo` 精度受音源与浏览器限制；部分流媒体 seek 有缓冲延迟，可能听到短暂卡顿。
 - 不处理「A/B 点落在歌词/章节」这类语义，纯时间点。
+- 微调面板的 duration 取 `trackPlayer.progress.duration` 的即时值；元数据未就绪时
+  duration 可能为 0，此时 `clampPoint` 不设上界，用户仍可输入，但跳回行为以实际音源为准。
+- 网页版与桌面版共用渲染层，微调弹窗两端都可用；但 `contextmenu` 在网页端可能被
+  浏览器默认菜单干扰（组件已 `preventDefault`）。
+
+## 十、精确微调（首版即支持）
+
+原设计把「手动输入精确秒数 / 拖动微调」列为首版不做，本轮按需求**推翻该边界**，
+在首版补齐。入口：`AbLoopBtn` 右键 → `showModal("AbLoopTuner")`；左键循环切换语义不变。
+
+### 纯逻辑（`pure.ts` 新增，全部可测）
+
+| 导出 | 口径 |
+| --- | --- |
+| `AB_LOOP_FINE_STEP = 0.1` / `AB_LOOP_COARSE_STEP = 1` | 微调步长（秒） |
+| `AB_LOOP_NUDGE_STEPS` | 面板按钮步进 `[-1, -0.1, 0.1, 1]` |
+| `parsePointInput(raw)` | 解析 `"83.4"` / `"1:23.4"` / `"0:01:23.4"` / `"45.678s"`；最多 3 段；空 / 负数 / 非数字 / 非字符串一律 `null`；三位小数截断 |
+| `setPoint(state, which, seconds, duration)` | 精确设定 A 或 B。off 设 A→armedA（设 B 无效）；armedA 设 B 合法→looping；looping 调单点**钳制到「刚好合法」**，不因一次微调丢掉循环态；任何改动重置 `lastLoopAt` |
+| `nudgePoint(state, which, delta, duration)` | 在当前值上按步长微调；off 无点可调、armedA 无 B 可调；`round3` 消除 0.1 累加浮点误差 |
+| `rangeSpan(state)` | 区间长度（秒），非 looping 为 0 |
+| `formatPointPrecise(seconds, digits=2)` | 面板用高精度展示（0–3 位），tooltip 仍用一位小数的 `formatPoint` |
+
+### 弹窗交互
+
+- A / B 各一个输入框：回车或失焦应用 `parsePointInput` → `setAbLoopPoint`；
+  非法输入高亮并提示，不改动状态。
+- 每行四个步长按钮 `−1 / −0.1 / +0.1 / +1` → `nudgeAbLoopPoint`；
+  off 态 A 行、armedA 态 B 行的微调按钮置灰（与 pure 契约一致）。
+- 「取当前进度」→ `setAbLoopPointToCurrent`，只读 `trackPlayer.progress.currentTime`。
+- 顶部显示状态 / 区间长度 / 时长；底部「清除」「关闭」。
+- 输入框由 `useAbLoop()` 驱动：外部状态变化（微调 / 取当前 / 切歌清空）时同步，
+  用户正在输入不写 Store 因此不会被覆盖。
+
+### 「不碰音频链路」如何保持
+
+新增的 `nudgeAbLoopPoint` / `setAbLoopPoint` / `setAbLoopPointToCurrent`
+**都只改 Store**，唯一播放器动作仍是装配层 `ProgressChanged` 里的 `seekTo(a)`。
+`assembly.test.ts` 已把这些新动作纳入 `forbiddenCalls` 机器防线：
+驱动微调 / 取当前进度后 `seeks` 必须为空、`forbiddenCalls` 必须为空。
+弹窗组件只 import `core/ab-loop` 的 Store 动作与 `pure.ts`，不引用
+`audioController` / `AudioContext` / `captureStream` / `crossOrigin`。
+
+### i18n
+
+三语各新增 13 个 `music_bar.ab_loop_*` key（标题、右键入口、提示、A/B 标签、
+取当前、区间、时长、输入占位、非法输入、三态文案），`verify:conventions` 校验一致。
