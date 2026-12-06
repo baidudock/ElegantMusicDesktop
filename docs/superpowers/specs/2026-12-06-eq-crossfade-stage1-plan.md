@@ -21,9 +21,22 @@
   （`docs/stage0-baseline-with-source.json`：`sourceOrigin=file:`、
   `observedRealPlayback=true`、真实播放 2 曲目 / 154.07s），并用 tmp 观测夹具注入
   跨域 HTTPS 音源验证探针能正确识别 `https://dl.espressif.com`（`crossOrigin=null` 证 F6），
-  **G3 识别能力已补齐**。但跨域样本为测试条件、非用户真实占比，
-  G4 可视化使用强度与切歌时序（`mediaResourceTimeline: []`）仍缺，
-  因此按准入规则**范围收敛维持为「crossfade 优先、均衡器搁置」**，而非全面开工。
+  **G3 识别能力已补齐**。
+- 2026-12-07 补观测（`docs/stage0-baseline-g4-and-origin.json`）：
+  ① **G3 真实分布** —— 真实便携版 22 首采样，`file:` 10 首（下载缓存）+
+  `http://127.0.0.1:<port>` 12 首（本地转发服务，**同源**）+ **跨域 CDN 0 首**；
+  用户真实播放统计 36 首全部来自 5 个在线平台。
+  ② **切歌时序已补** —— 元素级媒体事件（`mediaResourceTimeline` 用 Resource Timing
+  采不到 `file:`，属采集方式与本地音源不匹配，非 bug）：
+  本地 ~54ms、同源转发 247–1091ms。
+  ③ **G4 缺口性质查清** —— 三态实测（关 / 改配置 / 真开窗口）显示
+  `alive` AudioContext **恒为 1**：`startVisualizationService()` 在主窗口 bootstrap 中
+  无条件启动、元素 `playing` 即 attach，分析链路在「可视化关闭」时已存在；
+  故 `audioContextCount` 不能区分可视化开/关，「使用强度」本质是**长期行为统计**，
+  需埋点而非单次基线。
+
+  即便 ① ② 已补，③ 这一条仍足以支撑**范围收敛维持为「crossfade 优先、均衡器搁置」**：
+  阶段 3 的准入卡点不是数据缺失，而是**观测维度不对**（需时间序列而非快照）。
 
 本轮交付的是**阶段 1 隔离骨架**：`src/renderer/core/audio-dsp/`（默认关闭、零行为改动、
 可静态验收），以及 §七 的 D1–D5 拍板结果。它与阶段 0 探针的关系是：
@@ -65,13 +78,15 @@
 | --- | --- | --- |
 | G1 基线留存 | ✅ | `verify:stage0` 五项 check + 四项零触碰复核全过，`docs/stage0-baseline.json` 已入库；有音源复跑基线 `docs/stage0-baseline-with-source.json` 亦全过 |
 | G2 关闭态零差异 | ✅（自动化部分） | `verify:desktop` 7/7、`verify:isolation` 13/13；人工全量回归待有音源真机补做 |
-| G3 音源分布 | ✅ 识别能力补齐 | 本地 `file:`（有音源基线，`observedRealPlayback=true`）+ 跨域 `https`（tmp 夹具注入，五项 check 全过、`crossOrigin=null`）均正确识别 → 判据满足；但跨域是测试样本、占比未知 → 维持收敛：**只做 crossfade 方案 B，跳过均衡器**（D5 不变） |
-| G4 可视化强度 | ⚠️ 部分补齐 | 播放态 `visualizationEnabled=false`、`audioContextCount=0`（本地播放本身不建 AudioContext）；但「用户是否常用」仍未知 → **均衡器继续搁置，不排期方案 E**（D1） |
+| G3 音源分布 | ✅ 识别能力补齐 + 真实分布已观测（置信度中） | 本地 `file:`（有音源基线，`observedRealPlayback=true`）+ 跨域 `https`（tmp 夹具注入，`crossOrigin=null`）均正确识别 → 判据满足。**2026-12-07 真实分布**：22 首采样 `file:` 10 / 同源转发 12 / **跨域 CDN 0**（`docs/stage0-baseline-g4-and-origin.json`）；用户真实统计 36 首全在线平台。样本 22 首 / 周期 1 天，「未下载且无请求头」的真跨域组合未采到 → 维持收敛：**只做 crossfade 方案 B，跳过均衡器**（D5 不变） |
+| G4 可视化强度 | ⚠️ **仍缺（缺口性质已查清）** | 三态实测（关 / 改配置 / 真开窗口）：`alive` AudioContext **恒为 1** —— `startVisualizationService()` 无条件启动、元素 `playing` 即 attach，分析链路在「可视化关闭」时已存在；`audioContextCount` 因此**不能**区分可视化开/关。「使用强度」是**长期行为统计**（打开频率 × 时长），需埋点而非单次基线 → **均衡器继续搁置，不排期方案 E**（D1） |
 | G5 决策拍板 | ✅ | 用户拍板 D3 = 允许改切歌调度，其余按最稳定；D1–D5 全部定稿 |
 
 **判定：Go，但范围收敛维持为「默认关闭骨架 + crossfade 路线优先、均衡器搁置」。**
-有音源基线已补齐本地 `file:` 样本与真实播放证据，但阶段 2 开工前仍需补
-跨域 / 网络音源与可视化使用强度的观测，否则 D5 继续按最坏情况处理。
+有音源基线已补齐本地 `file:` 样本与真实播放证据；2026-12-07 又补了 G3 真实分布与切歌时序。
+但 G4 这一条**不是「再采一次就能补上」** —— 它要的是时间序列而非快照，
+单次基线永远答不了「用户多常用可视化」。换言之，阶段 3 的准入卡点已从
+「数据缺失」转为「观测维度不对」，需要先决定**是否值得为它加埋点**。
 
 ## 四、阶段 1 模块骨架（已落地）
 

@@ -643,6 +643,39 @@ Electron 集成层（窗口真实创建、IPC 真实往返）仍只能靠冒烟�
 - 回归：1137 单测全过、tsc 0 错、conventions 通过、lint 0 error；
   真机 `verify:desktop` 7/7、`verify:isolation` 13/13、`verify:stage0` 五项 + 四项全过。
 
+**G3 真实分布 + 切歌时序 + G4 三态观测（2026-12-07，补阶段 3 均衡器准入依据）**：
+
+产物 `docs/stage0-baseline-g4-and-origin.json`（只含聚合统计与 origin，
+不含歌名 / 曲目 ID / 完整音源 URL / 本机绝对路径）。
+
+- **G3 真实分布**：真实便携版逐行双击播放 22 首，采集 `audio.currentSrc` 的 origin 分类 ——
+  `file:` 10 首（**下载缓存命中**，`fetchMediaSource` 的 `preferLocal` 默认 true）+
+  `http://127.0.0.1:<port>` 12 首（**本地转发服务改写 → 同源**）+ **跨域 CDN 0 首**。
+  机制澄清：只有「既未下载、又无请求头」的源才保持 CDN 直链（真跨域）。
+  这推翻了此前「假设跨域占多数」的保守前提 —— 但**不构成放开 D5 的理由**：
+  样本 22 首 / 统计周期 1 天，真跨域组合恰好未被采到。
+- **用户真实播放统计**（只读聚合）：36 首 / 24 次 / 5093 秒，
+  全部来自 5 个在线插件平台（完整版搜索 / 酷狗 / 哔哩哔哩 / QQ / kuwo），无「本地」条目。
+  注意 platform 是插件名、不等于 origin 类型 —— 同一插件的源可能被转发服务改写为同源。
+- **切歌时序已补**（元素级媒体事件，只读挂监听，不改 src / 不调命令）：
+  事件链 `emptied → waiting → loadstart → durationchange → loadedmetadata →
+  loadeddata → canplay → playing → canplaythrough`；
+  本地 `file:` 换源 ~54ms，同源转发 247–1091ms（波动大，含取源等待）。
+  附带查明：`mediaResourceTimeline` 用 Resource Timing 采不到 `file:`，
+  本地音源下恒空是**采集方式与音源类型不匹配**，不是 bug；
+  故不改阶段 0 探针（须保持零触碰），改用独立元素级观测夹具。
+- **G4 缺口性质查清**（三态实测：可视化关 / 改配置 / 真开窗口）：
+  `alive` AudioContext **恒为 1** —— `startVisualizationService()` 在主窗口 bootstrap 中
+  **无条件启动**、音频元素 `playing` 即 attach，分析链路在「可视化关闭」时已经存在。
+  因此 `audioContextCount` **不能**区分可视化开/关；
+  「使用强度」（打开频率 × 时长）本质是**长期行为统计**，需埋点而非单次基线。
+  附带发现：**手改配置文件无法开启可视化**（主进程在窗口不存在时会把配置回写 false），
+  必须走 UI 触发主进程建窗口。
+- **准入结论**：均衡器继续搁置（D1/D5 不变）。但卡点性质已改变 ——
+  从「数据缺失」转为「**观测维度不对**」：阶段 3 需要的是时间序列，不是快照。
+  顺带给阶段 3 一条硬约束：若做需要在新源就绪前介入的均衡器（如预挂载），
+  必须按在线源最坏情况（~1.1s）设计，不能按本地源（~54ms）。
+
 ---
 
 ## 三、已确认做得好的地方

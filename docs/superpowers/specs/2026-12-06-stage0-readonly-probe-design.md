@@ -88,7 +88,7 @@ AudioContext 数量、切歌时序），确认 C1/C2 的实际表现后再决定
 | `captureStreamSupported` | `typeof HTMLMediaElement.prototype.captureStream` | 只判能力，**不调用**（不触碰 F3 采集链） |
 | `visualizationEnabled` | `AppConfig.getConfig("visualization.enabled")` | 只读配置 |
 | `audioContextCount` | CDP WebAudio domain 事件计数 | 不可用则记 `null` 并列入 caveats |
-| `mediaResourceTimeline` | `performance.getEntriesByType("resource")` 里媒体条目的 startTime | 只记相对毫秒数，不记 URL；**切歌时序的近似指标**（诚实标注） |
+| `mediaResourceTimeline` | `performance.getEntriesByType("resource")` 里媒体条目的 startTime | 只记相对毫秒数，不记 URL；**切歌时序的近似指标**（诚实标注）。**2026-12-07 查明**：Resource Timing 只记录网络资源，`file:` 不产生条目 → 本地音源下恒为空是**采集方式与音源类型不匹配**，不是 bug。切歌时序改由独立的元素级事件观测夹具采集（不改本探针，保持零触碰） |
 | `hasPersistedHistory` | IndexedDB 是否有真实结算数据 | 只记「有/无」，不记曲目明细 |
 
 ## 六、诚实的边界（不谎报通过）
@@ -111,6 +111,19 @@ AudioContext 数量、切歌时序），确认 C1/C2 的实际表现后再决定
   产物 `tmp/stage0-baseline-crossorigin.json`（gitignored，不入库）。
   **诚实边界**：这是单点测试注入，证明「探针能区分本地/跨域 origin」，
   不等于「用户真实音源分布/占比」；`mediaResourceTimeline` 仍空，切歌时序基线仍缺。
+- **2026-12-07 追加观测**（`docs/stage0-baseline-g4-and-origin.json`）：
+  - **G3 真实分布**：真实便携版逐行播放 22 首 → `file:` 10 首（下载缓存命中）+
+    `http://127.0.0.1:<port>` 12 首（本地转发服务改写，**同源**）+ **跨域 CDN 0 首**。
+    用户真实播放统计：36 首 / 24 次 / 5093s，全部来自 5 个在线插件平台。
+    诚实边界：样本 22 首、周期 1 天；「未下载且无请求头」的真跨域组合未被采到。
+  - **切歌时序已补**（元素级媒体事件，只读挂监听）：
+    事件链 `emptied → waiting → loadstart → durationchange → loadedmetadata →
+    loadeddata → canplay → playing → canplaythrough`；
+    本地 `file:` 换源 ~54ms，同源转发 247–1091ms（波动大，含取源等待）。
+  - **G4 缺口性质查清**：三态实测显示 `alive` AudioContext **恒为 1** ——
+    `startVisualizationService()` 在主窗口 bootstrap 中无条件启动、元素 `playing` 即 attach，
+    分析链路在「可视化关闭」时已存在；`audioContextCount` 因此不能区分可视化开/关。
+    「使用强度」属长期行为统计，需埋点而非单次基线。
 - `mediaResourceTimeline` 只是媒体资源加载时序的近似，不等于精确切歌时序；
   拿不到时列 caveat，不编造数据。
 - `audioContextCount` 依赖 CDP WebAudio domain；环境不支持时记 `null` 并列 caveat。

@@ -1,0 +1,167 @@
+{
+  "capturedAt": "2026-12-07T00:20:00+08:00",
+  "purpose": "G4（可视化使用强度）与跨域占比观测 —— 阶段 3 均衡器开工准入依据",
+  "appPath": "tmp/acceptance-app/MusicFree.exe",
+  "debugPort": "9226",
+  "privacyNote": "只含聚合统计与 origin，不含歌名 / 曲目 ID / 完整音源 URL / 本机绝对路径",
+
+  "g4VisualizationStates": {
+    "note": "同一隔离实例（tmp/acceptance-app，独立 userData）内三态采样。每态都播种本地音乐目录并播放，触发 playing 事件 → 分析链路 attach。",
+    "states": [
+      {
+        "label": "visualization-off",
+        "visualizationEnabledByAppConfig": false,
+        "visualizationWindowCreated": false,
+        "audioContextCreated": 1,
+        "audioContextAlive": 1,
+        "captureStreamSupported": true,
+        "crossOrigin": null,
+        "sourceOrigin": "file:",
+        "audioElementsWithSrc": 1,
+        "probeVerdict": {
+          "readable": true,
+          "passedCount": 5,
+          "failedCount": 0,
+          "observedRealPlayback": true
+        }
+      },
+      {
+        "label": "visualization-config-on",
+        "visualizationEnabledByAppConfig": false,
+        "visualizationWindowCreated": false,
+        "audioContextCreated": 2,
+        "audioContextAlive": 1,
+        "captureStreamSupported": true,
+        "crossOrigin": null,
+        "sourceOrigin": "file:",
+        "audioElementsWithSrc": 1,
+        "comment": "手改配置文件开启后，装配层读到的仍是 false —— 主进程在可视化窗口不存在时会把配置回写为 false。仅改配置文件无法开启可视化。"
+      },
+      {
+        "label": "visualization-window-open",
+        "visualizationEnabledByAppConfig": true,
+        "visualizationWindowCreated": true,
+        "visualizationTargetTitle": "BaiduDock（古楼亭） 可视化",
+        "audioContextCreated": 3,
+        "audioContextAlive": 1,
+        "captureStreamSupported": true,
+        "crossOrigin": null,
+        "sourceOrigin": "file:",
+        "audioElementsWithSrc": 1,
+        "comment": "点播放条可视化按钮 → 主进程创建独立窗口 → 配置被回写为 true。CDP 可见独立 target（index.html / 标题含「可视化」）。"
+      }
+    ],
+    "conclusion": [
+      "分析链路在「可视化关闭」时就已经建立：startVisualizationService() 在主窗口 bootstrap 中无条件启动，音频元素 playing 即 attach，AudioContext 因此已存在。",
+      "三态的 alive AudioContext 恒为 1 —— audioContextCount 反映的是「分析链路是否存在」，不能用来区分「可视化窗口是否打开」。",
+      "可视化窗口是桌面版的独立 BrowserWindow，主窗口负责采集（attach + 产生帧），可视化窗口只消费帧；因此 AudioContext 建在主窗口。",
+      "G4 判据「可视化使用强度已知」无法用单次采样满足：使用强度 = 打开频率 × 时长，需要长期埋点。本次只给出了「当前这一刻的分析链路状态」。"
+    ]
+  },
+
+  "sourceOriginDistribution": {
+    "note": "真实便携版（release/portable）上逐行双击播放 22 首，采集 audio.currentSrc 的 origin 分类。",
+    "sampleSize": 22,
+    "byKind": {
+      "local-file": 10,
+      "local-forwarder": 12,
+      "cross-origin-cdn": 0
+    },
+    "byOrigin": {
+      "file:": 10,
+      "http://127.0.0.1:<random-port>": 12
+    },
+    "byOriginNote": "转发服务端口是子进程上报的随机值，每次启动会变；此处按形态记录，不把端口当稳定契约。",
+    "mechanism": [
+      "fetchMediaSource 的 preferLocal 默认 true —— 已下载完整的歌优先走本地 file:（下载缓存命中）。",
+      "带请求头的音源由 resolveMediaUrl 改写成本地转发服务地址 http://127.0.0.1:<port>/... → 与主窗口同源。",
+      "只有既未下载、又无请求头的源才会保持 CDN 直链（跨域）。本次 22 首采样中此类为 0。",
+      "转发服务端口是子进程上报的随机端口，每次启动会变；此处只记录形态，不把端口当稳定契约。"
+    ]
+  },
+
+  "userRealPlayStats": {
+    "note": "用户真实播放统计（只读聚合，不含歌名/ID）。来源：userPerferenceDB / playStats。",
+    "dayCount": 1,
+    "trackCount": 36,
+    "totalPlays": 24,
+    "totalSeconds": 5093.1,
+    "byPlatform": {
+      "完整版搜索": { "tracks": 15, "plays": 9, "seconds": 1896.64 },
+      "酷狗音乐": { "tracks": 14, "plays": 13, "seconds": 2395.72 },
+      "哔哩哔哩音乐": { "tracks": 4, "plays": 2, "seconds": 768.51 },
+      "QQ音乐": { "tracks": 2, "plays": 0, "seconds": 24.52 },
+      "kuwo": { "tracks": 1, "plays": 0, "seconds": 7.71 }
+    },
+    "comment": "全部来自在线音乐平台，无「本地」平台条目。注意：platform 是插件名，不等于 origin 类型 —— 同一插件的源可能被转发服务改写为同源。"
+  },
+
+  "crossOriginRatioVerdict": {
+    "verdict": "在本次采样条件下，跨域 CDN 占比为 0（22/22 全部为本地 file: 或同源转发）",
+    "confidence": "中",
+    "reasons": [
+      "样本量为 22 首、统计周期为 1 天，不足以代表长期分布。",
+      "采样歌单为「我喜欢的音乐」，用户未下载的歌未进入样本 —— 未下载 + 无请求头的组合（真跨域）恰好未被覆盖。",
+      "转发服务对带请求头的源一视同仁地改写为同源；只有极少数不返回请求头的插件源才真跨域。"
+    ],
+    "implication": "D5「假设跨域占多数」的保守前提在本次观测下不再成立 —— 均衡器方案 A（CORS 静音风险）的实际暴露面比预估小得多。但这不构成放开 D5 的理由：样本覆盖率不足，且真跨域源（无请求头的插件）确实存在，只是未采到。"
+  },
+
+  "mediaResourceTimeline": {
+    "value": [],
+    "status": "仍缺",
+    "rootCause": "performance.getEntriesByType('resource') 只记录网络资源。file: 走本地文件协议，不进 Resource Timing；被转发服务改写的源也是 http://127.0.0.1，仍可能因命中磁盘缓存而不产生条目。",
+    "consequence": "切歌时序的近似指标无法用 Resource Timing 采集。替代方案：在音频元素上监听 loadstart / loadedmetadata / canplay / playing 事件并记录相对时间戳 —— 这是元素级时序，不依赖 Resource Timing。",
+    "decision": "不改阶段 0 只读探针的采集方式（它必须保持零触碰）。切歌时序改由独立的观测夹具采集，产物另存。"
+  },
+
+  "switchTiming": {
+    "note": "元素级媒体事件时序（只读观测：只挂事件监听器读时间戳，不改 src、不调命令）。真实便携版上逐次「下一首」采集。",
+    "eventChain": [
+      "emptied",
+      "waiting",
+      "loadstart",
+      "durationchange",
+      "loadedmetadata",
+      "loadeddata",
+      "canplay",
+      "playing",
+      "canplaythrough"
+    ],
+    "bySourceKind": {
+      "local-file": {
+        "sampleCount": 4,
+        "phaseAvgMs": {
+          "emptied->waiting": 9,
+          "waiting->loadstart": 2,
+          "loadstart->durationchange": 34,
+          "durationchange->loadedmetadata": 1,
+          "loadedmetadata->loadeddata": 15,
+          "loadeddata->canplay": 0,
+          "canplay->playing": 1
+        },
+        "totalSwitchMs": 54,
+        "comment": "换源几乎无延迟，事件序列高度一致（4/4 次相位几乎相同）。"
+      },
+      "local-forwarder": {
+        "sampleCount": 4,
+        "phaseAvgMs": {
+          "emptied->waiting": 1594,
+          "waiting->loadstart": 0,
+          "loadstart->durationchange": 119,
+          "durationchange->loadedmetadata": 1,
+          "loadedmetadata->loadeddata": 15,
+          "loadeddata->canplay": 0,
+          "canplay->playing": 1
+        },
+        "totalSwitchMs": {
+          "min": 247,
+          "max": 1091,
+          "note": "波动大，受网络与转发服务首字节延迟影响"
+        },
+        "comment": "emptied→waiting 段占绝大部分耗时（平均 1594ms，file: 仅 9ms）—— 这段是取源等待，不是解码等待。"
+      }
+    },
+    "implication": "切歌时序存在两个量级：本地源 ~54ms，同源转发源 247–1091ms。阶段 3 若做需要在新源就绪前介入的均衡器（如预挂载），必须按「在线源」的最坏情况（~1.1s）设计，不能按本地源。"
+  }
+}
