@@ -391,11 +391,11 @@ Electron 集成层（窗口真实创建、IPC 真实往返）仍只能靠冒烟�
 本轮补的四个 pure 模块都是**已接入真实代码**的（不是死代码），
 判定逻辑的修改会真实影响行为。
 
-> **当前总数注记（2026-12-06，五次更新）**：以上是 P3 阶段的历史快照（798 项 / 68 个测试文件）。
+> **当前总数注记（2026-12-06，六次更新）**：以上是 P3 阶段的历史快照（798 项 / 68 个测试文件）。
 > 其后 P1 三项功能（托盘歌词开关、睡眠定时、歌单随机子集）、#51 补测、
-> 「54 个 pure 模块导出覆盖补强」、Last.fm scrobble、**播放统计 + AB 循环**，
-> 以及本轮 **阶段 0 只读探针 + AB 精确微调** 陆续合入，目前 `npm test` 为
-> **1073 项 / 84 个测试文件**，pure 模块 58 个。
+> 「54 个 pure 模块导出覆盖补强」、Last.fm scrobble、**播放统计 + AB 循环**、
+> **阶段 0 只读探针 + AB 精确微调**，以及本轮 **阶段 1 隔离骨架** 陆续合入，
+> 目前 `npm test` 为 **1104 项 / 87 个测试文件**，pure 模块 59 个。
 > 上表各阶段数字保留原值以反映当时的增量，不代表当前基线。
 
 **54 个 pure 模块导出覆盖补强（2026-12-05 晚）**：逐个审计发现 54 个 `pure.ts`
@@ -549,6 +549,38 @@ Electron 集成层（窗口真实创建、IPC 真实往返）仍只能靠冒烟�
 `verify:stage0` **五项 check + 四项零触碰复核全过**；
 产物：`npm run package` + `deploy:portable` 成功，便携版 bundle 与三语资源已同步。
 
+**D1–D5 拍板与阶段 1 隔离骨架（2026-12-06，+31 项测试）**：
+用户指令 `D3 先按允许改切歌调度来，D1–D5 你按最稳定`。
+
+- **决策定稿**：`src/renderer/core/audio-dsp/README.md` 逐条锁定
+  D1 接受可视化互斥 / D2 AppConfig 默认 `false` 且 prod 无 UI 入口 /
+  D3 允许改切歌调度（**只在阶段 2 生效**，严格限定切歌时序钩子、独立提交、
+  单独回归四条旁路功能）/ D4 仅桌面 / D5 只做 crossfade、均衡器搁置。
+  并复核 G1–G5：G3/G4 因真机无音源（基线 `sourceOrigin: ""`）是观测缺口，
+  按方案准入规则属**范围收敛**而非硬阻塞。
+- **阶段 1 骨架已落地**（`core/audio-dsp/`：pure / capability / ownership /
+  config / index + 三类单测 31 项）：默认关闭时 `setupAudioDsp()` 立即 return，
+  零订阅 / 零节点 / 零写盘 / 零播放器命令；开关打开也只算一次纯函数决策、
+  恒为 `passthrough`（保守占位环境），**开关打开 ≠ 功能启用**。
+  `assembly.test.ts` 用 `registerHooks` 加载真实 `index.ts` 做机器防线，
+  并静态扫描目录内非测试源码不含音频链路动作关键词、不 import 音频控制器 / 播放器 / 可视化。
+- **边界**：`track-player` / `audio-controller.ts` / 可视化采集**一行未改**，
+  不建第二个 `<audio>`、不创建 AudioContext、不接 BiquadFilter；
+  AppConfig 只加一个默认 `false` 的 key（**无设置页 UI、无 i18n key**）——
+  因 `IAppConfig` 全 key 可选，旧配置缺 key 时读取兜底 `false`，**无需 schema 迁移**。
+- **文档**：`eq-crossfade-stage1-plan.md` 与 `audio-dsp-isolation-plan.md`
+  状态从「只出方案」更新为「阶段 1 已落地」，保留演进痕迹。
+
+**本轮校验**：`npm test` **1104 项全过**（1073 + 31）、`tsc --noEmit` 0 错、
+`eslint ./src` 0 error（247 warnings 与基线一致）、`verify:conventions` 通过
+（i18n 634 key / pure 模块 59 个 / 87 个测试文件 / 导出覆盖 0 缺口）；
+真机：`verify:desktop` **7/7**、`verify:isolation` **13/13**、
+`verify:stage0` **五项 check + 四项零触碰复核全过**，且关闭态
+`audioContextCount` **0 → 0 与上轮基线一致**（`docs/stage0-baseline.json` 复跑后
+除时间戳外无字段变化）——这是「加骨架前后零差异」的真机证据；
+产物：`npm run package` + `deploy:portable` 成功，便携版 bundle 已含
+`audioDsp.enabled` / `setupAudioDsp` / `canEnableDsp`。
+
 ---
 
 ## 三、已确认做得好的地方
@@ -576,7 +608,7 @@ Electron 集成层（窗口真实创建、IPC 真实往返）仍只能靠冒烟�
 | P2 | 长生命周期监听器 dispose 契约 | 中 | 消除潜在累积 | ✅ 已完成 2026-12-05 |
 | P2 | 评估 contextIsolation 可行性 | 大 | 根本性安全提升 | ✅ 已评估并显式化 2026-12-05（结论：**已实际生效，无需迁移**；改为收敛残余权限面，见评估文档） |
 | P3 | 高风险模块补测试 | 中 | 长期质量 | ✅ 部分完成 2026-12-05（四个零覆盖模块已补，Electron 集成层未覆盖） |
-| P3 | 均衡器 / crossfade 等音频 DSP | 大 | 音效能力 | 方案已出 2026-12-06（`specs/2026-12-06-audio-dsp-isolation-plan.md`），**本轮不实现**；与「不碰音频链路」物理冲突，按阶段 0→4 独立交付并逐阶段真机回归 |
+| P3 | 均衡器 / crossfade 等音频 DSP | 大 | 音效能力 | 阶段 0 只读探针 + 阶段 1 默认关闭骨架已落地（2026-12-06），D1–D5 已拍板；**DSP 本体仍不实现**，与「不碰音频链路」物理冲突，按阶段 0→4 独立交付并逐阶段真机回归 |
 
 ---
 

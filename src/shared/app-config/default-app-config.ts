@@ -17,6 +17,7 @@ const _defaultAppConfig: IAppConfig =  {
     "lastfm.username": "",
     "sleepTimer.mode": "off",
     "sleepTimer.durationMinutes": 30,
+    "audioDsp.enabled": false,
     "normal.taskbarThumb": "window",
     "normal.alwaysOnTop": false,
     "normal.closeBehavior": "minimize",

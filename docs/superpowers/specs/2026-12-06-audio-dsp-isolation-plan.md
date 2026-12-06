@@ -2,10 +2,11 @@
 
 > 日期：2026-12-06（阶段 0 状态更新：同日）
 > 约束来源：`AGENTS.md:120`「绝不动播放器音频路径」
-> 状态：**均衡器 / crossfade 仍不实现、不插音频链路**；
-> 阶段 0 只读探针已于本轮落地，详见
-> `2026-12-06-stage0-readonly-probe-design.md`；
-> 阶段 1 实施方案见 `2026-12-06-eq-crossfade-stage1-plan.md`
+> 状态：**均衡器 / crossfade 本体仍不实现、不插音频链路**；
+> 阶段 0 只读探针已落地，详见 `2026-12-06-stage0-readonly-probe-design.md`；
+> 阶段 1「默认关闭骨架」已落地（零行为改动），D1–D5 定稿见
+> `src/renderer/core/audio-dsp/README.md`；阶段 1 方案见
+> `2026-12-06-eq-crossfade-stage1-plan.md`
 
 ## 一、结论先行
 
@@ -86,7 +87,7 @@
 | 阶段 | 交付 | 是否改行为 | 验收重点 | 状态 |
 | --- | --- | --- | --- | --- |
 | **0 只读探针** | 只读诊断桥 + 真机脚本：音源 origin、可视化开关、captureStream 能力、AudioContext 数量、媒体资源时序；顺带坐实「播放统计真能读」 | **否**（只观测） | 拿到真机基线；五项 check + 四项零触碰复核 | **本轮已落地**（`verify:stage0`，见 stage0 设计文档） |
-| **1 开关与探测骨架** | `audio-dsp` 模块 + 特性开关 + `canEnableDsp` + 接管登记，默认关闭 | 否 | 关闭态与现状零差异：`verify:desktop` 7/7、`verify:isolation` 13/13、人工全量回归 | 未开始；方案见 `eq-crossfade-stage1-plan.md` |
+| **1 开关与探测骨架** | `audio-dsp` 模块 + 特性开关 + `canEnableDsp` + 接管登记，默认关闭 | 否 | 关闭态与现状零差异：`verify:desktop` 7/7、`verify:isolation` 13/13、人工全量回归 | **已落地**（默认关闭、无 UI 入口；开启态也只算决策）。D1–D5 定稿见 `audio-dsp/README.md` |
 | **2 crossfade 试点（方案 B）** | 独立第二元素 + 复制音量模型；仅本地/同源音源、可视化关闭时可启用 | 是（受限） | 衔接无断层/无爆音、跨域音源自动直通、AB 循环与睡眠定时共存、音量拖动同步 | 未开始 |
 | **3 均衡器试点（方案 A + D）** | BiquadFilter 链、可视化互斥、默认关闭 | 是（受限） | 频谱（可视化关闭态除外）、音量模型不漂移、跨域降级、seek 后无爆音 | 未开始 |
 | **4 可视化共存（方案 E，可选）** | 采集统一到 Web Audio AnalyserNode，解除互斥 | 是（大） | 桌面 / 网页 / iOS 三端频谱、多窗口、性能 | 未开始 |
@@ -144,18 +145,25 @@
 
 ---
 
-## 十一、阶段 0 完成后的下一轮建议（2026-12-06 更新）
+## 十一、阶段 1 完成后的下一轮建议（2026-12-06 二次更新）
 
-阶段 0 只读探针已落地并可用 `npm run verify:stage0` 复跑，真机基线由它产出。
-**下一轮不要直接开工写代码**，按顺序做三件事：
+阶段 0 只读探针、阶段 1 默认关闭骨架均已落地；D1–D5 已拍板
+（**D3 = 允许改切歌调度**，其余按最稳定：接受可视化互斥 / AppConfig 默认关闭且无 UI /
+仅桌面 / 均衡器搁置），完整理由与 D3 红线见 `src/renderer/core/audio-dsp/README.md`。
 
-1. 跑一次 `npm run verify:stage0 -- --out <基线文件>`，把 `sourceOrigin` /
-   `visualizationEnabled` / `captureStreamSupported` / `audioContextCount` 的
-   真机结果留存，据此回答 `eq-crossfade-stage1-plan.md` §三 的 G3 / G4。
-2. 把该方案 §七 的 **D1–D5 决策点拍板**（尤其是 D3：crossfade 是否允许改
-   `track-player` 切歌调度 —— 改调度不等于改音频链路，但必须由用户明确确认）。
-3. 只有 G1–G5 全满足，才进入阶段 1（默认关闭的开关与探测骨架），
-   且阶段 1 仍不改播放行为。
+G1/G2/G5 满足，**G3/G4 仍是有音源真机才能补齐的观测缺口**
+（基线 `sourceOrigin: ""`、`mediaResourceTimeline: []`），因此范围已收敛为
+「crossfade 方案 B 优先、均衡器搁置」。
 
-在此之前，均衡器 / crossfade 保持「**不实现、不插音频链路**」，
+**下一轮仍不要直接改音频链路**，按顺序：
+
+1. 用有音源的真机复跑 `npm run verify:stage0 -- --out <新基线>`，补齐
+   `sourceOrigin` / 可视化使用强度，据此回答 `eq-crossfade-stage1-plan.md` §三 的 G3 / G4。
+2. 阶段 2 若开工，D3 授权的切歌调度改动**必须独立一次提交**，并单独回归
+   「AB 循环 / 睡眠定时 / Last.fm / 播放统计」四个旁路功能；改动范围严格限定为
+   切歌时序钩子，不碰 `<audio>` 属性、F1 音量模型与可视化采集。
+3. 阶段 2（crossfade 方案 B）与阶段 3（均衡器方案 A+D）各自独立真机回归，
+   不与旁路功能同批；阶段 4 方案 E 继续作为可选大变更单独排期。
+
+在此之前，均衡器 / crossfade **本体**保持「**不实现、不插音频链路**」，
 避免把音频链路回归混进旁路功能批次。

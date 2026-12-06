@@ -45,6 +45,9 @@ interface _IAppConfig {
     /** 睡眠定时「指定时长」的分钟数，1–600 */
     "sleepTimer.durationMinutes": number;
 
+    /** 均衡器 / crossfade 隔离骨架总开关（阶段 1 默认关闭、无设置页 UI 入口；打开也不会启用任何 DSP） */
+    "audioDsp.enabled": boolean;
+
     /** [darwin only] 显示状态栏歌词 */
     "lyric.enableStatusBarLyric": boolean;
     /** 显示桌面歌词 */

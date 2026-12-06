@@ -1,10 +1,10 @@
 {
-  "capturedAt": "2026-12-06T04:46:09.563Z",
+  "capturedAt": "2026-12-06T05:46:23.894Z",
   "appPath": "release/portable/MusicFree.exe",
   "debugPort": "9225",
   "report": {
     "version": 1,
-    "sampledAt": 1796532369469,
+    "sampledAt": 1796535983852,
     "stats": {
       "valid": true,
       "version": 1,
