@@ -1,0 +1,133 @@
+# 阶段 2 crossfade 试点设计（方案 B · 真交叉）
+
+> 日期：2026-12-06
+> 状态：**设计已定稿（2026-12-06 三项拍板完成），下一轮实现**。本文是「收敛形态」——
+> 用户已被告知它与最初「两元素完全独立解码的真交叉」字面有出入，并明确接受。
+> 授权：D3 = 允许改 `track-player` 切歌调度；用户追加授权「crossfade 期间允许临时写主元素
+> `volume` 做淡出，结束后精确恢复 `userVolume × localGain`，并改造 `onvolumechange`
+> 避免写回用户偏好」。这是全项目最高硬约束 `AGENTS.md:120`「绝不动音频路径」的**唯一例外**。
+> 上游：`2026-12-06-eq-crossfade-stage1-plan.md` §五、`2026-12-06-audio-dsp-isolation-plan.md` §四。
+
+## 零、本轮已拍板的参数（2026-12-06）
+
+| 项 | 决定 | 来源 |
+| --- | --- | --- |
+| 灰度白名单 | **仅本地 `file:` 音源 + 可视化关闭时启用**，其余（跨域 / 网络 / blob）自动直通 | 用户拍板 |
+| 交叉形态 | **真 crossfade**：主元素淡出 + 第二元素淡入，两路 volume 线性交错 | 用户拍板（开例外） |
+| 主元素淡出 | 允许临时写主元素 `volume`；交叉结束精确恢复 `userVolume × localGain`；期间 `onvolumechange` 不得写回用户偏好 | 用户追加授权 |
+| 开关形态 | 保持 D2：`audioDsp.enabled` 默认 `false`、prod 无 UI、无 i18n key；**crossfade 复用同一开关**，不新增 key | 用户拍板 |
+| 入口 | 仅桌面主窗口；网页版不挂载（D4） | D4 既定 |
+| 提交纪律 | 独立一次提交，单独回归「AB 循环 / 睡眠定时 / Last.fm / 播放统计」四条旁路 | D3 红线 |
+
+## 一、为什么必须先评审再写
+
+通读 `track-player/index.ts`（1500 行）、`audio-controller.ts`（550 行）后，发现方案 B 原文
+「新建第二个 `<audio>` 预加载下一首、交叉点两元素 volume 线性交错」在现有架构里有三个
+**结构性障碍**，不是「小心实现」能绕过的。本节把它们列成待决策项，而不是带着假设开工。
+
+### 障碍 1：`MusicChanged` 时序两难（最关键）
+
+四个旁路全部订阅 `trackPlayer.on(MusicChanged / ProgressChanged / StateChanged)`：
+
+| 旁路 | 订阅 | 若 `MusicChanged` 提前发（淡入开始时） | 若 `MusicChanged` 滞后发（淡入结束后） |
+| --- | --- | --- | --- |
+| play-stats | MusicChanged / StateChanged / ProgressChanged | 提前把下一首计为「已播放」，统计数字虚高 | 淡入 N 秒期间统计仍记在旧歌上，时长归属错 |
+| lastfm-scrobbler | MusicChanged / StateChanged / ProgressChanged | 提前 scrobble 下一首，且旧歌可能不够时长判定 | 同上错位 |
+| ab-loop | MusicChanged / ProgressChanged | 提前清空 A/B 点 | 淡入期间 A/B 跳回作用于旧歌的第二元素，时序错乱 |
+| sleep-timer | `setAutoNextInterceptor`（切歌时判定） | 队列结束判定依赖 `currentIndex`，交叉会改变推进时机 | 同左 |
+
+**待决策 1**：crossfade 期间，`MusicChanged` 在哪个时刻发？三个候选：
+- (a) 淡入开始就发（用户看到新歌名，但统计/scrobble 需配套改造才能不提前计）；
+- (b) 交叉结束、旧元素彻底停下才发（四个旁路零改动，但淡入期间界面是旧歌名）；
+- (c) 引入新的 `CrossfadeStarted` 事件，旁路各自决定是否响应（最灵活，但要改四个旁路）。
+
+### 障碍 2：`onvolumechange` 与 `checkStall` 耦合
+
+- `audio-controller.ts:201-210` 的 `onvolumechange`：任何「非预期值」都被当成用户调音量写回
+  `userVolume` 偏好。crossfade 写主元素 volume 做淡出，若不设抑制标志，会污染用户音量。
+- `audio-controller.ts:234-256` 的 `checkStall`：8 秒进度不推进就报 `onStalled` → 换源。
+  交叉期间主元素音量降到 0、进度仍推进，不会误报；但**第二元素**的 stall 监控、以及
+  `onended` 到底以哪个元素为准，需要重新定义「这一首什么时候算结束」。
+- `audio-controller.ts:146-150` 的 `onerror`：第二元素加载失败必须静默降级为直通，不能弹
+  「播放失败」提示。
+
+**待决策 2**：交叉期间以哪个元素为「当前播放源」驱动 progress/ended？候选：
+- (a) 全程以主元素为准，第二元素只做音量淡入、到点接管 src（第二元素其实不独立解码，等于半交叉）；
+- (b) 以第二元素为准切换到新歌后，把它的进度事件接到上层（真交叉，但要重接 progress 管线）。
+
+### 障碍 3：切歌链路的多个既有职责
+
+`playIndex()`（476-604 行）与 `setTrack()`（1465 行）串起：音源救援、试听片段检测、
+完整版替换、换源计数、媒体会话元数据、歌词刷新、进度持久化。crossfade 若绕过 `playIndex`
+直接设第二元素 src，会跳过这些职责；若复用 `playIndex`，又会在淡入开始前就改 `currentMusic`
+（回到障碍 1）。
+
+**待决策 3**：第二元素的音源如何取得？候选：
+- (a) 复用 `fetchMediaSource` 预取下一首 URL（会触发插件调用，可能慢/失败，需超时降级）；
+- (b) 只预取已知本地文件（白名单本就限 `file:`，下一首若非本地则整段直通，最简单）。
+
+## 二、建议方案（供评审，非最终）
+
+综合「白名单仅本地 file:」这一拍板，**建议采用大幅收敛的实现**，把风险压到可控：
+
+1. **交叉范围**：仅当「当前歌 `file:` && 下一首也是 `file:` && 可视化关 && 开关开」时启用。
+   任一不满足 → 整段走原 `playIndex`，行为逐字不变。
+2. **第二元素**：在 `audio-controller` 内新增一个隐藏 `<audio>`（`crossfadeAudio`），
+   只 `src = 下一首 file:`、不加 `crossOrigin`、`volume` 从 0 淡入。复用现有
+   `resolveMediaUrl`（file: 直通）。
+3. **`MusicChanged` 时机**：采用障碍 1 的 (b)——交叉结束才发。四个旁路零改动，
+   淡入期间界面显示旧歌名 N 秒（N 默认 3~5 秒，可配）。这是「统计正确性」优先于
+   「界面即时性」的取舍。
+4. **主元素淡出**：交叉开始时置 `crossfading=true`，`onvolumechange` 在该标志下跳过写回；
+   交叉结束 `audio.volume = userVolume × localGain` 精确恢复，再清标志。
+5. **失败安全**：第二元素 `onerror` / 预取超时 → 立即取消交叉、恢复主元素音量、走原切歌路径，
+   不弹提示、不留半交叉态。
+6. **纯模块**：`src/renderer/core/audio-dsp/crossfade.pure.ts` 做零依赖判定
+   （白名单 / 增益包络 / 时长窗口 / 状态机）+ 同名单测；装配层做 DOM/Cdp 副作用。
+7. **机器防线**：`assembly.test.ts` 增加断言——关闭态 `crossfadeAudio` 不存在或未设 src；
+   非 `file:` 源永不创建第二元素；交叉结束音量精确恢复；`onvolumechange` 在交叉态不写偏好。
+
+## 三、明确的边界（无论采用哪个方案都成立）
+
+- 不建第二个 `<audio>` 之外的音频节点；不 `createMediaElementSource`；不接 `BiquadFilter`；
+  不改可视化 `captureStream` 采集链。
+- 第二元素绝不设 `crossOrigin`（F6）。
+- 音量最终值恒为 `userVolume × localGain`，交叉只是临时包络，结束后逐字恢复。
+- 跨域 / blob / 网络音源：整段直通，不进入交叉逻辑。
+- 均衡器继续搁置（D5 不变）。
+- 完成后四条旁路必须单独回归；任一不过即回滚本次提交。
+
+## 四、验证清单（实现后）
+
+| 层 | 手段 | 期望 |
+| --- | --- | --- |
+| 纯逻辑 | `node:test` | 判定 / 包络 / 状态机全契约 |
+| 装配 | `assembly.test.ts` | 关闭态零副作用、音量恢复、非 file 直通 |
+| 静态 | tsc / eslint / conventions | 0 错、i18n 不变（本功能无 UI） |
+| 旁路 | 四模块各自的单测 + 真机 | AB / 睡眠 / Last.fm / 播放统计不回归 |
+| 真机 | CDP：本地 file: 两首歌交叉 vs 直接切 | 无爆音、无静音间隙、音量一致 |
+| 回滚 | 开关置 false | 行为与现状逐字一致 |
+
+## 五、拍板结果（2026-12-06，全部确认）
+
+| # | 决策 | 用户选择 |
+| --- | --- | --- |
+| 1 | `MusicChanged` 时机 | **交叉结束才发**（§二 方案 (b)）——四个旁路零改动，统计不提前计数，代价是淡入期间界面仍显示旧歌名 3 秒 |
+| 2 | 交叉形态 | **收敛实现**（§二 方案 (a)）——进度全程主元素驱动，第二元素只淡入音量；用户已明确接受它与「完全真交叉」的出入 |
+| 3 | 交叉时长 N | **固定 3 秒**，不新增配置键（保持 D2「无 UI、无新 key」） |
+| 4 | 整体收敛 | 接受「仅本地 file: 双歌交叉、第二元素不独立解码」的建议方案 |
+
+**定稿边界**：这是「淡入淡出交叉」，不是两路独立解码的严格 crossfade。
+实现必须保证：关闭态逐字等于现状；非 `file:` / 可视化开 / 下一首非本地 → 整段直通；
+交叉结束 `audio.volume` 精确恢复 `userVolume × localGain`；四旁路零改动并单独回归。
+
+## 六、实现清单（下一轮）
+
+1. `src/renderer/core/audio-dsp/crossfade.pure.ts` + `.test.ts`：白名单判定 / 增益包络 / 状态机
+   （零依赖）。
+2. `audio-controller.ts` 增 `crossfadeAudio` 第二元素 + 受控 `startCrossfade` / `finishCrossfade` /
+   `cancelCrossfade`，`onvolumechange` 加交叉态抑制，不改 `setVolume`/`setLocalGain` 语义。
+3. `track-player/index.ts` 在 `onEnded` 前的进度窗口里判定是否交叉；交叉结束才走原 `skipToNext`
+   → `MusicChanged` 保持原时序。
+4. 装配层 `audio-dsp/crossfade/index.ts` + `assembly.test.ts` 机器防线。
+5. 四旁路单测 + 真机回归；全套验证 + 独立提交。
