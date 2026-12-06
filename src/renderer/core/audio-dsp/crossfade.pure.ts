@@ -81,6 +81,10 @@ export function canStartCrossfade(input: ICrossfadeGateInput): ICrossfadeGate {
         return { allowed: false, reason: "next-not-local" };
     }
     if (input.nextUrlReady !== true) {
+        // 注意：本 reason 必须在 nextLocalFile 判定之后。
+        // 两者是独立事实（是否已下载完整 / 异步预取是否返回），
+        // 若装配层把它们绑定成同值，命中的是 next-not-local，
+        // 预取分支将永不触发，交叉也永远不会开始。
         return { allowed: false, reason: "next-url-missing" };
     }
     const duration = Number(input.duration);
@@ -170,6 +174,28 @@ export function decideSeekOffset(fadeSeconds: number, nextDuration: number): num
         return 0;
     }
     return f;
+}
+
+/**
+ * 接续位置的最终判定（以第二元素**实际播放进度**为准）。
+ *
+ * 为什么不用 decideSeekOffset 的标称时长推算：
+ * 本地音乐项（parseLocalMusicItem）根本不写 duration 字段，
+ * 标称时长恒为 undefined → decideSeekOffset 退回首帧 0 →
+ * 主元素从头重播下一首前几秒，交叉淡化的听感优势被完全抵消。
+ * 第二元素的 currentTime 是唯一可靠来源：它确实把那段内容播出去了。
+ *
+ * 边界：
+ * - 进度非法 / 为 0 → 退回首帧（宁可极短静音，也不重复内容）
+ * - 进度超过下一首实际时长 → 交给上层按标称时长做上限裁剪
+ */
+export function decideContinuationOffset(secondaryPosition: number): number {
+    const p = Number(secondaryPosition);
+    if (!Number.isFinite(p) || p <= 0) {
+        return 0;
+    }
+    // 保留 3 位小数，与音量包络同一精度口径
+    return Math.round(p * 1000) / 1000;
 }
 
 /** dev 日志短码；prod 不记音源信息 */

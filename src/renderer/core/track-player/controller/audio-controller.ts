@@ -671,6 +671,22 @@ class AudioController extends ControllerBase implements IAudioController {
     get isCrossfading(): boolean {
         return this.crossfading;
     }
+
+    /**
+     * 第二元素已实际播出的秒数（只读）。
+     *
+     * 接续位置要用这个值，而不是「下一首标称时长 - 交叉时长」：
+     * 本地音乐项没有 duration 字段（parseLocalMusicItem 不写它），
+     * 按标称时长推算会得到 0，导致主元素从头重播下一首前几秒。
+     * 第二元素的实际播放进度是唯一可靠来源。
+     */
+    get crossfadeSecondaryPosition(): number {
+        if (!this.crossfadeAudio) {
+            return 0;
+        }
+        const t = Number(this.crossfadeAudio.currentTime);
+        return Number.isFinite(t) && t > 0 ? t : 0;
+    }
 }
 
 export default AudioController;

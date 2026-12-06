@@ -61,6 +61,7 @@ import { toast } from "react-toastify";
 import {
     CROSSFADE_SECONDS,
     canStartCrossfade,
+    decideContinuationOffset,
     decideCrossfadeGains,
     decideSeekOffset,
     getFadeProgress,
@@ -829,13 +830,21 @@ class TrackPlayer {
         const nextMusic = this.musicQueue[nextIndex];
         const currentUrl = this.audioController.resolvedSourceUrl;
         const nextUrlReady = !!this.crossfadeNextUrl && this.crossfadeNextIndex === nextIndex;
+        // 「下一首是本地已下载文件」与「下一首 URL 已就绪」是两个独立事实：
+        // 前者可由内部数据同步判定（是否已下载完整），后者要等异步预取返回。
+        // 二者若绑定同值，纯模块会先命中 next-not-local，预取分支将永不触发。
+        const nextDownloaded = getInternalData<IMusic.IMusicItemInternalData>(
+            nextMusic,
+            "downloadData",
+        );
+        const nextLocalFile = !!nextDownloaded && !nextDownloaded.incomplete;
         // 白名单统一由纯模块判定（可视化关 / 本地 file: 双歌 / URL 就绪 / 时长足够）
         const gate = canStartCrossfade({
             featureEnabled: true, // 本方法开头已确认
             desktopOnly: true, // 桌面主窗口挂载（D4）
             visualizationActive: AppConfig.getConfig("visualization.enabled") === true,
             primaryLocalFile: typeof currentUrl === "string" && currentUrl.startsWith("file:"),
-            nextLocalFile: nextUrlReady, // 预取成功即证明下一首是本地 file:
+            nextLocalFile,
             nextUrlReady,
             duration,
         });
@@ -891,8 +900,9 @@ class TrackPlayer {
             return;
         }
         this.crossfadeActive = true;
-        // 记录接续位置：主元素换源后跳到第二元素已播到的位置，避免下一首前 3 秒重播。
-        // 用下一首标称时长；未知（undefined）时 decideSeekOffset 退回首帧 0，安全优先。
+        // 接续位置在交叉结束时按第二元素的**实际播放进度**确定（见 finishCrossfadeForEnded）。
+        // 这里只留一个「标称时长上限」参考：下一首标称时长已知且短于交叉时长时，
+        // 接续位置要裁剪到它以内，避免 seek 越过下一首末尾。
         this.crossfadeSeekOffset = decideSeekOffset(
             TrackPlayer.CROSSFADE_SECONDS,
             nextDuration ?? 0,
@@ -916,12 +926,19 @@ class TrackPlayer {
         if (!this.crossfadeActive) {
             return null;
         }
-        this.audioController.finishCrossfade?.(this.crossfadeSeekOffset ?? 0);
+        // 接续位置 = 第二元素**实际播到的秒数**（唯一可靠来源）。
+        // 本地音乐项没有 duration 字段，用标称时长推算会得到 0，
+        // 主元素就会从头重播下一首前几秒，交叉淡化的听感优势被完全抵消。
+        const secondaryPosition = this.audioController.crossfadeSecondaryPosition ?? 0;
+        const actualOffset = decideContinuationOffset(secondaryPosition);
+        // 标称时长上限裁剪：下一首已知时长且比实际进度短时，接续位置不能越过它的末尾。
+        const cap = this.crossfadeSeekOffset ?? 0;
+        const offset = cap > 0 ? Math.min(actualOffset, cap) : actualOffset;
+        this.audioController.finishCrossfade?.(offset);
         this.crossfadeActive = false;
-        const offset = this.crossfadeSeekOffset;
         this.crossfadeSeekOffset = null;
         this.clearCrossfadePrefetch();
-        return offset;
+        return offset > 0 ? offset : null;
     }
 
     /** 换歌 / 取消 / 失败时静默清理交叉态，恢复主元素音量，不弹提示 */

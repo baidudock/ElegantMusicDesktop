@@ -60,6 +60,12 @@ export interface IAudioController {
     /** 交叉被取消（换源失败 / 下一首非本地）：静默清理，恢复主元素音量，不弹提示 */
     cancelCrossfade?(): void;
 
+    /**
+     * 第二元素已实际播出的秒数（只读）。
+     * 接续位置以它为准 —— 下一首的标称时长可能不存在（本地音乐项没有 duration）。
+     */
+    readonly crossfadeSecondaryPosition?: number;
+
     // 跳转
     seekTo(seconds: number): void;
 

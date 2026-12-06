@@ -1,25 +1,30 @@
-# audio-dsp —— 均衡器 / crossfade 隔离骨架（阶段 1）
+# audio-dsp —— 均衡器 / crossfade 隔离骨架（阶段 1）+ crossfade 实现（阶段 2）
 
 > 定稿日期：2026-12-06
 > 用户指令：`D3 先按允许改切歌调度来，D1–D5 你按最稳定`
 > 上游文档：
 > - `docs/superpowers/specs/2026-12-06-audio-dsp-isolation-plan.md`（冲突矩阵与 7 条硬规则）
 > - `docs/superpowers/specs/2026-12-06-eq-crossfade-stage1-plan.md`（阶段 1 方案与 D1–D5）
+> - `docs/superpowers/specs/2026-12-06-crossfade-stage2-design.md`（**阶段 2 设计与启用态验收**）
 > - `docs/superpowers/specs/2026-12-06-stage0-readonly-probe-design.md`（阶段 0 真机基线）
 > 硬约束：`AGENTS.md:120`「绝不动播放器音频路径」
 
 ## 零、状态声明（先读这一段）
 
-**阶段 1 只是骨架就位，不是均衡器 / crossfade 的实现。**
+**当前状态：阶段 1 骨架 + 阶段 2 crossfade 实现均已落地，均衡器仍搁置。**
 
 - 特性开关 `audioDsp.enabled` 默认 `false`，**无设置页 UI 入口**；
-- `setupAudioDsp()` 在关闭态**立即 return**：不订阅事件、不创建音频节点、不写盘、
+- **关闭态**：`setupAudioDsp()` 立即 return，不订阅事件、不创建音频节点、不写盘、
   不调用任何播放器命令、不 import `audio-controller` / `track-player` / 可视化模块；
-- 开关即使被手工打开，阶段 1 也**只做一次只读能力探测并返回决策**，不执行任何 DSP 行为；
-- `track-player/index.ts`、`audio-controller.ts`、`visualization/*` **本阶段一行未改**；
-  用户放宽的 D3（允许改切歌调度）**只在阶段 2 生效**，见 §二。
+  crossfade 接线同样在关闭态零副作用（真机验证：关闭时 DOM 里不出现第二 `<audio>`）；
+- **开启态**：crossfade 按白名单生效 —— 仅「本地 `file:` 双歌 + 可视化关闭 + 桌面主窗口」
+  才交叉，其余一律直通。启用态真机验收结论见
+  `docs/superpowers/specs/2026-12-06-crossfade-stage2-design.md` §八；
+- **均衡器（方案 A/E）仍未实现**，按 D1/D5 搁置。
 
-验收目标不是「效果对不对」，而是**「开关关着时，应用和没加这个模块时完全一样」**。
+> 验收目标分两层：①「开关关着时，应用和没加这个模块时完全一样」（已验证）；
+> ②「开关打开时，交叉淡化真的发生且数值正确」（2026-12-06 深夜补做，
+> 过程中查出并修复两个致命 bug，详见设计文档 §八）。
 
 ---
 
@@ -146,17 +151,26 @@ src/renderer/core/audio-dsp/
       G4 可视化使用强度与「跨域占比」仍未覆盖。
 - [ ] 可视化窗口开 / 关两种状态下切歌、拖动音量、锁屏媒体键，与加骨架前无差异
 - [ ] 特性开关关闭后，逐项复跑上述用例确认零差异
+- [x] **crossfade 启用态真机验收（2026-12-06 深夜）**：6 项全过 ——
+      第二元素出现 / 主元素淡出 / 第二元素淡入 / 交叉后清理 / 从接续位置续播 /
+      关闭态零副作用。量化证据见设计文档 §八。
+      过程中查出并修复两个致命 bug（预取死锁、接续位置恒 0），详见设计文档 §八.2。
 
 ---
 
 ## 七、本阶段明确不做（防止误读）
 
-- 不建第二个 `<audio>` 元素、不创建 `AudioContext`、不接 `BiquadFilter`；
-- 不改 `audio-controller.ts` / `track-player/index.ts` 的切歌调度（D3 授权留给阶段 2）；
-- 不改可视化采集链路（`captureStream` / `AnalyserNode`）；
-- 不给设置页加开关 UI、不加 i18n key —— 功能未实现就不该让用户看见入口；
-- 不把阶段 0 探针改造成「主动接管探测器」，它保持只读；
-- 不把「允许改切歌调度」提前兑现成任何代码改动。
+**阶段 1（骨架）当时明确不做的** —— 其中「建第二个 `<audio>`」「改切歌调度」
+已在阶段 2 按 D3 授权兑现：
 
-**下一轮（阶段 2）开工前置**：① 有音源真机基线补齐 G3/G4；② D3 的独立提交与四条旁路功能回归；
-③ 用户确认 crossfade 灰度的音源白名单。在此之前，音频链路保持不动。
+- ~~不建第二个 `<audio>` 元素~~ → **阶段 2 已做**（仅本地 `file:` 双歌交叉）；
+- ~~不改 `audio-controller.ts` / `track-player/index.ts` 的切歌调度~~ → **阶段 2 已做**
+  （D3 授权范围内，用户追加授权交叉期临时写主元素 `volume` 并精确恢复）；
+- 不创建 `AudioContext`、不接 `BiquadFilter`（**至今未做**，阶段 3 均衡器再说）；
+- 不改可视化采集链路（`captureStream` / `AnalyserNode`）；
+- 不给设置页加开关 UI、不加 i18n key —— 灰度期靠手工改配置；
+- 不把阶段 0 探针改造成「主动接管探测器」，它保持只读。
+
+**下一轮（阶段 3 均衡器）前置**：① G4 可视化使用强度观测补齐；
+② 阶段 2 的启用态听感主观评价（人工耳朵确认无爆音/无音量台阶）；
+③ 跨域占比与切歌时序基线（`mediaResourceTimeline`）。在此之前，均衡器继续搁置（D5）。

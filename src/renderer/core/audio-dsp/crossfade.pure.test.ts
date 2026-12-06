@@ -11,6 +11,7 @@ import {
     CROSSFADE_MIN_DURATION,
     CROSSFADE_SECONDS,
     canStartCrossfade,
+    decideContinuationOffset,
     decideCrossfadeGains,
     decideSeekOffset,
     formatCrossfadeGate,
@@ -79,6 +80,17 @@ describe("canStartCrossfade 白名单", () => {
                 duration: 1,
             }).reason,
             "feature-disabled",
+        );
+    });
+
+    it("下一首是本地文件但 URL 未就绪 → 必须报 next-url-missing（回归防护）", () => {
+        // 回归：装配层曾把 nextLocalFile 与 nextUrlReady 绑定成同值，
+        // 导致这里命中 next-not-local，预取分支永不触发，交叉永远不启动。
+        // 「是否已下载完整」与「异步预取是否返回」是两个独立事实，
+        // 必须能分别表达，否则预取 → 启动的链路会死锁。
+        assert.equal(
+            canStartCrossfade({ ...eligible, nextLocalFile: true, nextUrlReady: false }).reason,
+            "next-url-missing",
         );
     });
 });
@@ -173,6 +185,26 @@ describe("decideSeekOffset", () => {
         assert.equal(decideSeekOffset(NaN, 180), 0);
         assert.equal(decideSeekOffset(3, 0), 0);
         assert.equal(decideSeekOffset(0, 180), 0);
+    });
+});
+
+describe("decideContinuationOffset（按第二元素实际播放进度接续）", () => {
+    it("以第二元素实际播到的秒数为接续位置", () => {
+        // 回归：曾按「下一首标称时长」推算，而本地音乐项没有 duration 字段，
+        // 恒得 0 → 主元素从头重播下一首前几秒，交叉淡化的听感优势被抵消。
+        assert.equal(decideContinuationOffset(2.446), 2.446);
+    });
+
+    it("保留 3 位小数，与音量包络同一精度口径", () => {
+        assert.equal(decideContinuationOffset(2.446023), 2.446);
+        assert.equal(decideContinuationOffset(1.0005), 1.001);
+    });
+
+    it("进度非法 / 为 0 时退回首帧（宁可极短静音也不重复内容）", () => {
+        assert.equal(decideContinuationOffset(0), 0);
+        assert.equal(decideContinuationOffset(NaN), 0);
+        assert.equal(decideContinuationOffset(-1), 0);
+        assert.equal(decideContinuationOffset(undefined as any), 0);
     });
 });
 
