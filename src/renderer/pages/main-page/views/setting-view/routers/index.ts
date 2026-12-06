@@ -9,6 +9,7 @@ import PlayMusic from "./PlayMusic";
 import Plugin from "./Plugin";
 import ShortCut from "./ShortCut";
 import Visualization from "./Visualization";
+import PlayStats from "./PlayStats";
 
 export default [
     {
@@ -46,6 +47,10 @@ export default [
     {
         id: "visualization",
         component: Visualization,
+    },
+    {
+        id: "playStats",
+        component: PlayStats,
     },
     {
         id: "about",

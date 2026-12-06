@@ -24,6 +24,8 @@ import {
     getSleepTimerTitle,
     useSleepTimer,
 } from "@renderer/core/sleep-timer";
+import { cycleAbLoop, useAbLoop } from "@renderer/core/ab-loop";
+import { formatPoint } from "@renderer/core/ab-loop/pure";
 
 export default function Extra() {
     const repeatMode = useRepeatMode();
@@ -44,6 +46,7 @@ export default function Extra() {
              */}
             <VisualizationBtn></VisualizationBtn>
             <SleepTimerBtn></SleepTimerBtn>
+            <AbLoopBtn></AbLoopBtn>
             <div
                 className="extra-btn"
                 data-role="repeat"
@@ -397,6 +400,45 @@ function SleepTimerBtn() {
             }}
         >
             <SvgAsset iconName="clock" title={t("music_bar.sleep_timer")}></SvgAsset>
+        </div>
+    );
+}
+
+/**
+ * AB 片段循环：单击依次 off → 设 A → 设 B 循环 → off。
+ * 只用播放器公开 seekTo，不碰音频链路（见 core/ab-loop 设计文档）。
+ */
+function AbLoopBtn() {
+    const { t } = useTranslation();
+    const ab = useAbLoop();
+    const active = ab.phase === "looping";
+
+    let title: string;
+    if (ab.phase === "looping") {
+        title = t("music_bar.ab_loop_on", {
+            a: formatPoint(ab.a),
+            b: formatPoint(ab.b),
+        });
+    } else if (ab.phase === "armedA") {
+        title = t("music_bar.ab_loop_armed", { a: formatPoint(ab.a) });
+    } else {
+        title = `${t("music_bar.ab_loop")} · ${t("music_bar.ab_loop_hint")}`;
+    }
+
+    return (
+        <div
+            className={classNames({
+                "extra-btn": true,
+                highlight: active || ab.phase === "armedA",
+            })}
+            data-role="ab-loop"
+            role="button"
+            title={title}
+            onClick={() => {
+                cycleAbLoop();
+            }}
+        >
+            <SvgAsset iconName="repeat-song-1" title={title}></SvgAsset>
         </div>
     );
 }

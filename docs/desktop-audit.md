@@ -391,10 +391,11 @@ Electron 集成层（窗口真实创建、IPC 真实往返）仍只能靠冒烟�
 本轮补的四个 pure 模块都是**已接入真实代码**的（不是死代码），
 判定逻辑的修改会真实影响行为。
 
-> **当前总数注记（2026-12-06 凌晨，三次更新）**：以上是 P3 阶段的历史快照（798 项 / 68 个测试文件）。
+> **当前总数注记（2026-12-06 上午，四次更新）**：以上是 P3 阶段的历史快照（798 项 / 68 个测试文件）。
 > 其后 P1 三项功能（托盘歌词开关、睡眠定时、歌单随机子集）、#51 补测、
-> 「54 个 pure 模块导出覆盖补强」，以及 Last.fm scrobble 功能陆续合入，
-> 目前 `npm test` 为 **940 项 / 77 个测试文件**，pure 模块 55 个。
+> 「54 个 pure 模块导出覆盖补强」、Last.fm scrobble，以及本轮
+> **播放统计 + AB 循环**陆续合入，目前 `npm test` 为
+> **1025 项 / 82 个测试文件**，pure 模块 57 个。
 > 上表各阶段数字保留原值以反映当时的增量，不代表当前基线。
 
 **54 个 pure 模块导出覆盖补强（2026-12-05 晚）**：逐个审计发现 54 个 `pure.ts`
@@ -466,6 +467,44 @@ Electron 集成层（窗口真实创建、IPC 真实往返）仍只能靠冒烟�
 `npm run package` + `deploy:portable` 成功、`verify:desktop` 7/7、
 `verify:isolation` 13/13、隐私与凭据扫描 clean。
 
+**播放统计 + AB 循环 + 音频 DSP 隔离方案（2026-12-06 上午，+85 项测试）**：
+三项都严守「不碰音频链路」（`AGENTS.md:120`），`track-player/index.ts` 一行未改。
+
+- **播放统计**（`core/play-stats/`，54 项）：只订阅三个公开播放事件，
+  按「有效增量 `0 < delta <= 2`」累计（自动过滤 seek、AB 跳回、暂停、切歌归零），
+  切歌 / 定时 flush / 页面隐藏结算，按曲目 + 按本地日期聚合，落
+  `getUserPreferenceIDB("playStats")`。分 `pure.ts`（判定/聚合/概览/Top 榜，31 项）、
+  `runtime.ts`（可注入编排，17 项）、`assembly.test.ts`（`registerHooks` 加载真实
+  `index.ts`，断言零音频触碰 + 事件→聚合→写盘链路，6 项）。
+  **修掉一个真实缺陷**：定时 flush 原本只写旧数据会丢正在听的秒数；
+  改为「先结算再写盘」，并把计数判定与本次增量解耦
+  （`countPlay` / `countedSeconds` + `countedForCurrent`），保证一首歌分段 flush
+  既不漏计也不重复 +1。设置页新增 `playStats` 分区展示概览 + Top 10 + 两步确认清空。
+- **AB 循环**（`core/ab-loop/`，31 项）：唯一播放器动作是公开命令
+  `trackPlayer.seekTo(a)`（底层只设 `audio.currentTime`）。`pure.ts`（状态机
+  off→armedA→looping→off、区间钳制、到 B 检测容差、400ms 冷却防重复 seek、切歌重置，24 项）
+  + `assembly.test.ts`（7 项，静态扫描 + 运行时 `forbiddenCalls` 双重断言
+  「除 seekTo 外无任何播放器命令 / 音频链路调用」，并驱动完整跳回链路）。
+  播放栏新增 `AbLoopBtn`，沿用睡眠定时的循环切换交互。
+- **均衡器 / crossfade**：**只出隔离方案、不实现**
+  （`specs/2026-12-06-audio-dsp-isolation-plan.md`）。结论是二者与「不碰音频链路」
+  **物理上矛盾**——必须介入音频信号；方案给出冲突矩阵（captureStream 互斥、
+  CORS/跨域音源、音量模型、单一所有权）、A–E 方案对比、7 条隔离边界、
+  阶段 0→4 路线与逐阶段真机验收清单。默认关闭时与现状逐字一致是零回归前提。
+
+**本轮校验**：`npm test` **1025 项全过**（940 + 85）、`tsc --noEmit` 0 错、
+`eslint ./src` 0 error（247 warnings 与基线一致）、`verify:conventions` 通过
+（i18n 621 key / pure 模块 57 个 / 导出覆盖 0 缺口）、隐私扫描 clean；
+真机：连续两次 `verify:desktop` **7/7**（`scrollTop=7384/7384` 完全到位）、
+`verify:isolation` **13/13**；产物 `main_window` bundle 含
+`settings.play_stats.today` / `music_bar.ab_loop_on` / `playStats`，
+三语资源各含新 key。
+
+**顺带修掉真机脚本一个真实缺陷**：`verify:desktop` 自启动后只等「CDP 端口能连上」
+就往下走，此时主窗口 target 可能尚未注册 → 误报「没找到主窗口」。
+改为等 `main_window` page target 出现（与 `connect()` 判定一致），
+并把失败分支的 `child.kill()` 统一为进程树清理。修后连续两次 7/7。
+
 ---
 
 ## 三、已确认做得好的地方
@@ -493,6 +532,7 @@ Electron 集成层（窗口真实创建、IPC 真实往返）仍只能靠冒烟�
 | P2 | 长生命周期监听器 dispose 契约 | 中 | 消除潜在累积 | ✅ 已完成 2026-12-05 |
 | P2 | 评估 contextIsolation 可行性 | 大 | 根本性安全提升 | ✅ 已评估并显式化 2026-12-05（结论：**已实际生效，无需迁移**；改为收敛残余权限面，见评估文档） |
 | P3 | 高风险模块补测试 | 中 | 长期质量 | ✅ 部分完成 2026-12-05（四个零覆盖模块已补，Electron 集成层未覆盖） |
+| P3 | 均衡器 / crossfade 等音频 DSP | 大 | 音效能力 | 方案已出 2026-12-06（`specs/2026-12-06-audio-dsp-isolation-plan.md`），**本轮不实现**；与「不碰音频链路」物理冲突，按阶段 0→4 独立交付并逐阶段真机回归 |
 
 ---
 

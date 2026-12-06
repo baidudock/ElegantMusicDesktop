@@ -38,5 +38,20 @@ declare namespace IUserPreference {
     searchHistory: string[];
     /** 插件数据 */
     pluginMeta: Record<string, IPlugin.IPluginMeta>;
+    /** 播放统计（听歌记录），见 core/play-stats/pure.ts */
+    playStats: {
+      version: number;
+      updatedAt: number;
+      tracks: Record<string, {
+        platform: string;
+        id: string;
+        title: string;
+        artist: string;
+        playCount: number;
+        totalSeconds: number;
+        lastPlayedAt: number;
+      }>;
+      days: Record<string, { playCount: number; totalSeconds: number }>;
+    };
   }
 }

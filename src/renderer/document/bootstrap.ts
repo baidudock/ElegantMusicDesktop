@@ -22,6 +22,8 @@ import { setupCommandAndEvents } from "./commands";
 import { applyWindowTitle } from "@renderer/core/window-title";
 import { setupSleepTimer } from "@renderer/core/sleep-timer";
 import { setupLastFmScrobbler } from "@renderer/core/lastfm-scrobbler";
+import { setupPlayStats } from "@renderer/core/play-stats";
+import { setupAbLoop } from "@renderer/core/ab-loop";
 
 setAutoFreeze(false);
 
@@ -48,6 +50,10 @@ export default async function () {
     setupSleepTimer();
     // Last.fm scrobble：只旁路订阅播放器事件，不碰音频链路（默认关闭）
     setupLastFmScrobbler();
+    // 播放统计：只旁路订阅播放器事件，聚合结果落本地 IndexedDB
+    setupPlayStats();
+    // AB 片段循环：只订阅进度事件 + 公开 seekTo 命令，不碰音频链路
+    setupAbLoop();
     localMusic.setupLocalMusic();
     await Downloader.setupDownloader();
     setupRecentlyPlaylist();

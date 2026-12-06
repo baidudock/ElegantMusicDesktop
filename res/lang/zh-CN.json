@@ -183,6 +183,10 @@
     "sheet_jump": "双击定位到当前歌单的开头 / 结尾（双击切换）"
   },
   "music_bar": {
+    "ab_loop": "AB 片段循环",
+    "ab_loop_hint": "点击设置 A 点",
+    "ab_loop_armed": "AB 循环 · A={{a}}s，再点设置 B 点",
+    "ab_loop_on": "AB 循环 · {{a}}s → {{b}}s（点击关闭）",
     "open_music_detail_page": "打开歌曲详情页",
     "close_music_detail_page": "关闭歌曲详情页",
     "previous_music": "上一首",
@@ -406,7 +410,26 @@
       "network": "网络",
       "backup": "备份与恢复",
       "visualization": "可视化",
-      "about": "关于 BaiduDock（古楼亭）"
+      "about": "关于 BaiduDock（古楼亭）",
+      "play_stats": "播放统计"
+    },
+    "play_stats": {
+      "today": "今日",
+      "week": "本周",
+      "month": "本月",
+      "all": "累计",
+      "play_count": "播放次数",
+      "duration": "播放时长",
+      "distinct_tracks": "听过的歌曲",
+      "active_days": "活跃天数",
+      "top_tracks": "最常听的歌曲",
+      "top_empty": "还没有播放记录，先去听几首歌吧",
+      "rank": "#",
+      "song": "歌曲",
+      "artist": "歌手",
+      "clear": "清空统计",
+      "clear_confirm": "再点一次确认清空",
+      "privacy_hint": "统计仅保存在本机，不会上传"
     },
     "normal": {
       "check_update": "应用启动时检测软件版本更新",

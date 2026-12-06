@@ -1,0 +1,102 @@
+.setting-view--play-stats-container {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+  .play-stats-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+    gap: 12px;
+  }
+
+  .play-stats-card {
+    padding: 12px 14px;
+    border-radius: 8px;
+    // 半透明灰：明暗主题下都继承当前文字色，不硬编码底色
+    background: rgba(127, 127, 127, 0.09);
+  }
+
+  .play-stats-card-label {
+    font-size: 12px;
+    opacity: 0.7;
+  }
+
+  .play-stats-card-value {
+    margin-top: 6px;
+    font-size: 22px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .play-stats-card-sub {
+    margin-top: 4px;
+    font-size: 12px;
+    opacity: 0.65;
+  }
+
+  .play-stats-section-title {
+    font-size: 14px;
+    font-weight: 600;
+    margin-top: 4px;
+  }
+
+  .play-stats-empty {
+    padding: 20px 0;
+    font-size: 13px;
+    opacity: 0.6;
+  }
+
+  .play-stats-table {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .play-stats-row {
+    display: grid;
+    grid-template-columns: 40px minmax(120px, 2fr) minmax(90px, 1fr) 90px 100px;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 4px;
+    font-size: 13px;
+
+    &:nth-child(even) {
+      background: rgba(127, 127, 127, 0.06);
+    }
+
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .play-stats-row--head {
+    font-size: 12px;
+    opacity: 0.65;
+    font-weight: 600;
+    background: none !important;
+  }
+
+  .play-stats-cell-song {
+    font-weight: 500;
+  }
+
+  .play-stats-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 4px;
+  }
+
+  .play-stats-privacy {
+    font-size: 12px;
+    opacity: 0.6;
+  }
+
+  .play-stats-clear {
+    flex-shrink: 0;
+  }
+}
