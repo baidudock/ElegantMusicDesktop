@@ -5,7 +5,7 @@
 
 ; 显示名用新品牌
 #define MyAppName "BaiduDock"
-#define MyAppVersion "1.0.0-beta.8"
+#define MyAppVersion "1.0.0-beta.9"
 #define MyAppPublisher "acientemple"
 #define MyAppURL "https://github.com/baidudock/ElegantMusicFreeDesktop"
 ; exe 名保持 MusicFree：更新器资产命名与覆盖安装都依赖它
@@ -13,7 +13,7 @@
 ; 安装目录保持旧值：改名会让新装落到别处，与既有安装版并存
 #define MyAppInstallDir "MusicFree"
 #ifndef PayloadTag
-  #define PayloadTag "mf-v1.0.0-beta.8"
+  #define PayloadTag "mf-v1.0.0-beta.9"
 #endif
 #ifndef PayloadName
   #define PayloadName "MusicFree-payload.7z"
@@ -103,7 +103,7 @@ begin
   DownloadPage.Clear;
   DownloadPage.SetText(CustomMessage('DownloadTitle'), CustomMessage('DownloadDesc'));
   DownloadPage.Add(PayloadURL, 'payload.7z',
-    'c147837c6b52b26728602c6d425fcb1969185c414e92b215364774a47283b448');
+    '8c738d5b3217a47e2cbf5805235801b1216c0a211b8c5f2ace574175c2ba397b');
   DownloadPage.Show;
   try
     try
