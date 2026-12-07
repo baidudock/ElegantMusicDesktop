@@ -65,9 +65,26 @@ export function parseDigest(digest?: string | null): IDigestSpec | null {
  * 有合法摘要才允许自动安装 —— 没有摘要就不能保证下载到的东西
  * 就是发版人发的东西，这种情况宁可让用户去下载页手动更新，
  * 也不能「静默跳过校验」地装上。
+ *
+ * 入参**同时接受两种形态**：
+ * - `sha256:12a44887...` —— GitHub API 的原始 digest 字段格式；
+ * - `12a44887...` —— 候选对象里 `assetDigest` 的存储形态（裸十六进制，
+ *   前缀已在 `parseDigest` 里剥掉）。
+ *
+ * 两种都判成 block 会出事：候选里存的是裸哈希，只认带前缀的格式会让
+ * 「有完整 SHA256 的发布」也被判成没有摘要 → 自动更新被无谓降级为
+ * 「请手动下载」。这里必须同时认这两种形态。
  */
 export function resolveVerifyMode(digest?: string | null): VerifyMode {
-    return parseDigest(digest) ? "enforce" : "block";
+    const raw = (digest ?? "").trim();
+    if (!raw) {
+        return "block";
+    }
+    // 带算法前缀的走严格解析；裸十六进制走等价的宽松判定
+    if (raw.includes(":")) {
+        return parseDigest(raw) ? "enforce" : "block";
+    }
+    return SHA256_HEX_PATTERN.test(raw.toLowerCase()) ? "enforce" : "block";
 }
 
 /**

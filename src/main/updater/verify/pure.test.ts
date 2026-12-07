@@ -63,6 +63,24 @@ describe("校验闸门", () => {
         assert.equal(resolveVerifyMode(""), "block");
         assert.equal(resolveVerifyMode("sha256:bad"), "block");
     });
+
+    it("裸十六进制摘要（assetDigest 的存储形态）也进入强制校验", () => {
+        // 这是 beta.7 引入 P0 完整性校验时漏掉的接口对齐：
+        // 候选对象里 assetDigest 存的是剥掉前缀的裸哈希，
+        // 若这里只认 "sha256:xxx"，有完整摘要的发布也会被判成没有摘要，
+        // 自动更新被无谓降级成「请手动下载」。
+        const hex = "12a44887f31d7203aba1e8bdf9b44882a5b6084d6ecca1b5ab51f7db851dafd6";
+        assert.equal(resolveVerifyMode(hex), "enforce");
+        assert.equal(resolveVerifyMode(hex.toUpperCase()), "enforce");
+    });
+
+    it("裸十六进制形态下非法值仍阻断", () => {
+        assert.equal(resolveVerifyMode("abcd"), "block");
+        assert.equal(resolveVerifyMode("z".repeat(64)), "block");
+        assert.equal(resolveVerifyMode("   "), "block");
+        // 非 sha256 的算法前缀不得放行
+        assert.equal(resolveVerifyMode("md5:" + "a".repeat(32)), "block");
+    });
 });
 
 describe("摘要比对", () => {
