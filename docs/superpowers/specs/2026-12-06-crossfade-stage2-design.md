@@ -251,7 +251,9 @@ canStartCrossfade({
   顺带修掉夹具缺陷：原有两份测试 mp3 的 SHA256 完全相同（同一文件），
   交叉前后内容一致时无法判断「重复起播」—— 已补入内容不同的
   `track-b.wav`（陈以鸿吟诵《水调歌头》），与 mp3（王更生演唱版）构成可辨别的对。
-  补做方式：`node tmp/crossfade-live-listen.js`（`--no-cross` 为关闭态对照）。
+  补做方式：`npm run verify:crossfade-audio`（`--no-cross` 为关闭态对照），
+  录音留在 `tmp/audio-lab/out/` 可随时回放；早期现场播放脚本为
+  `node tmp/crossfade-live-listen.js`。
 
 - **2026-12-07 晚：人耳验收改为「录音取证」，并查出两个真实缺陷。**
   思路转换：不靠「守着听」，而是把**系统实际送出的声音**录下来
@@ -285,7 +287,47 @@ canStartCrossfade({
   **未覆盖项因此收窄**：人耳三项中「重复起播」已由指纹解码**客观排除**
   （接续后内容位置 4→5→6→7 持续前进，未回退到 0）；
   「爆音」客观判定**通过**（最大样本跳变 0.0667 < 正弦理论上限 0.1642）；
-  「台阶感」**判为存在缺陷**（见缺陷 1）。
+  「台阶感」当时**判为存在缺陷**（见缺陷 1）——
+  **2026-12-07 深夜已修复，录音判据转为通过**（详见下一段）。
+
+  **2026-12-07 深夜：缺陷 1 已修复。**
+
+  修法分三层，全部局限在编排层 / 窗口配置，**不动音频路径与音量模型**
+  （AGENTS.md 红线 4；`MusicChanged` 时序、四旁路零改动）：
+
+  1. **包络推进与 `ontimeupdate` 解耦**：新增 `advanceCrossfadeEnvelope()`，
+     用只读的 `mediaElement.currentTime`（实测 16.6ms 连续更新）算实时包络；
+     `beginCrossfade` 成功后立即推进一次并启动 `setInterval(16ms)` 高频循环，
+     `onProgressUpdate` 保留一次低频兜底；交叉结束 / 取消严格 `clearInterval`
+     （dispose 契约）。`updateCrossfade` 加「3 位小数取值未变则不写」避免 60fps 写入风暴。
+  2. **不用 `requestAnimationFrame`**：实测 Electron 窗口不可见时 rAF **完全暂停**
+     （CDP 探针 0 帧；开焦点模拟后才有 242 帧 / 16.6ms），
+     而「最小化窗口继续听歌」正是最常见场景。因此主窗口 `webPreferences` 加
+     `backgroundThrottling: false`，并改用 `setInterval`
+     —— 包络是**时间驱动**，不是画面驱动。
+  3. **消除启动瞬态**：预取下一首是异步的，拿到 URL 时 3 秒窗口常已走掉一截；
+     若仍按固定 3 秒归一化，「立即推进」会把 p 直接跳到 0.1–0.2
+     （主元素音量突降，另一种台阶）。改为按 `min(3, 启动时的实际剩余时间)` 归一化，
+     启动时 p=0、ended 时 p=1，两头都平滑；接续位置仍以第二元素实际进度为准。
+
+  纯模块把契约固化：`CROSSFADE_MAX_ENVELOPE_STEP = 0.02`、
+  `crossfadeEnvelopeStep()`（16ms → 0.0053，265ms → 0.088）、
+  `decideCrossfadeGainsAt()`（时间 → 进度 → 增益一步）与配套单测。
+
+  **录音判据也一并修正**（原来被缺陷 2 污染）：旧的「整体 RMS 包络中值滤波后最大跳变」
+  会把交接静音后的「声音恢复」算成台阶（修复前后都报 43–44%，与包络本身无关）。
+  改为统计**淡出窗口内 A 带（440Hz）包络的跳变帧数**（相邻归一化帧差 > 0.02），
+  窗口严格限于 `[fadeStart, fadeEnd]`，不含交接静音。判据矩阵仍全对：
+  理想 0 帧全过、注入台阶 8 帧被抓、四类注入各被对应判据命中。
+
+  **验证（两次独立复现一致）**：跳变帧 **31 → 0**，最大帧差 0.1012 → 0.0148 / 0.015，
+  中位帧差 ≈ 0.0065；「无音量台阶 / 无爆音 / 无从头重播」三项通过，
+  `verify:crossfade-audio` **7/8**；`verify:crossfade` 12/12、
+  `verify:visualization-two-state` 21/21、`verify:release-chain` 12/12 无回归；
+  tsc 0 错、1203 单测、conventions、eslint 0 error。
+
+  **仍未修复**：缺陷 2（交接 70–80ms 静音）本轮未选，`无断层` 仍判不通过；
+  这是 `verify:crossfade-audio` 唯一的不通过项，属已知遗留，不是回归。
 - **非本地音源的交叉**（白名单已限定只对本地 `file:` 生效，跨域按设计直通）。
 - ~~**可视化开启时的互斥**（C1）：本轮只验证了「可视化关闭」路径~~ →
   **2026-12-07 已补齐**（`tmp/verify-visualization-two-state.js`，整体 21/21、两次独立复现一致）：

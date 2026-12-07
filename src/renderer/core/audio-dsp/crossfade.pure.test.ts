@@ -8,11 +8,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+    CROSSFADE_MAX_ENVELOPE_STEP,
     CROSSFADE_MIN_DURATION,
     CROSSFADE_SECONDS,
     canStartCrossfade,
+    crossfadeEnvelopeStep,
     decideContinuationOffset,
     decideCrossfadeGains,
+    decideCrossfadeGainsAt,
     decideSeekOffset,
     formatCrossfadeGate,
     getFadeProgress,
@@ -218,5 +221,101 @@ describe("formatCrossfadeGate", () => {
             formatCrossfadeGate({ allowed: false, reason: "cross-origin" as any }),
             "[crossfade] passthrough (cross-origin)",
         );
+    });
+});
+
+describe("包络连续性契约（B19：包络必须高频推进）", () => {
+    it("阈值 0.02 是 rAF(~16ms) 与 ontimeupdate(~265ms) 的分界", () => {
+        assert.equal(CROSSFADE_MAX_ENVELOPE_STEP, 0.02);
+        assert.ok(crossfadeEnvelopeStep(16) < CROSSFADE_MAX_ENVELOPE_STEP);
+        assert.ok(crossfadeEnvelopeStep(265) > CROSSFADE_MAX_ENVELOPE_STEP);
+    });
+
+    it("crossfadeEnvelopeStep：间隔越大步进越大，非法输入归 0，越界钳到 1", () => {
+        assert.ok(Math.abs(crossfadeEnvelopeStep(16, 3) - 16 / 3000) < 1e-9);
+        assert.ok(Math.abs(crossfadeEnvelopeStep(265, 3) - 265 / 3000) < 1e-9);
+        assert.equal(crossfadeEnvelopeStep(-1), 0);
+        assert.equal(crossfadeEnvelopeStep(Number.NaN), 0);
+        assert.equal(crossfadeEnvelopeStep(16, 0), 0);
+        assert.equal(crossfadeEnvelopeStep(99999, 3), 1);
+    });
+
+    it("rAF(~16ms) 采样：相邻增益步进全部低于阈值，包络连续", () => {
+        const duration = 30;
+        const stepS = 0.016;
+        let prev = decideCrossfadeGainsAt(duration - CROSSFADE_SECONDS, duration);
+        let maxStep = 0;
+        for (
+            let t = duration - CROSSFADE_SECONDS + stepS;
+            t <= duration;
+            t += stepS
+        ) {
+            const cur = decideCrossfadeGainsAt(t, duration);
+            maxStep = Math.max(maxStep, Math.abs(cur.secondary - prev.secondary));
+            prev = cur;
+        }
+        assert.ok(maxStep > 0);
+        assert.ok(
+            maxStep <= CROSSFADE_MAX_ENVELOPE_STEP,
+            `rAF 采样最大步进 ${maxStep} 不应超过 ${CROSSFADE_MAX_ENVELOPE_STEP}`,
+        );
+    });
+
+    it("ontimeupdate(~265ms) 采样：步进远超阈值，正是 B19 的台阶", () => {
+        const duration = 30;
+        const stepS = 0.265;
+        let prev = decideCrossfadeGainsAt(duration - CROSSFADE_SECONDS, duration);
+        let maxStep = 0;
+        for (
+            let t = duration - CROSSFADE_SECONDS + stepS;
+            t <= duration;
+            t += stepS
+        ) {
+            const cur = decideCrossfadeGainsAt(t, duration);
+            maxStep = Math.max(maxStep, Math.abs(cur.secondary - prev.secondary));
+            prev = cur;
+        }
+        assert.ok(
+            maxStep > CROSSFADE_MAX_ENVELOPE_STEP,
+            `ontimeupdate 采样最大步进 ${maxStep} 应被判为台阶`,
+        );
+    });
+
+    it("decideCrossfadeGainsAt 与分步调用等价，窗口外钳到两端点", () => {
+        const d = 30;
+        assert.deepEqual(
+            decideCrossfadeGainsAt(28.5, d, 3),
+            decideCrossfadeGains(1, 1, getFadeProgress(28.5, d, 3)),
+        );
+        assert.deepEqual(decideCrossfadeGainsAt(0, d, 3), {
+            primary: 1,
+            secondary: 0,
+        });
+        assert.deepEqual(decideCrossfadeGainsAt(30, d, 3), {
+            primary: 0,
+            secondary: 1,
+        });
+    });
+
+    it("fadeSeconds 按实际剩余时间缩短时，包络仍从 0 平滑到 1（无启动瞬态）", () => {
+        const d = 30;
+        // 预取是异步的：拿到下一首 URL 时窗口常已走掉一截，剩余 2.4 秒
+        const start = 27.6;
+        const fade = d - start;
+        assert.deepEqual(decideCrossfadeGainsAt(start, d, fade), {
+            primary: 1,
+            secondary: 0,
+        });
+        assert.deepEqual(decideCrossfadeGainsAt(d, d, fade), {
+            primary: 0,
+            secondary: 1,
+        });
+        assert.deepEqual(decideCrossfadeGainsAt(start + fade / 2, d, fade), {
+            primary: 0.5,
+            secondary: 0.5,
+        });
+        // 反证：若仍按固定 3 秒归一化，启动瞬间 p 直接跳到 0.2
+        // （主元素音量从 1 突降，这就是另一种台阶）
+        assert.equal(decideCrossfadeGainsAt(start, d, 3).secondary, 0.2);
     });
 });

@@ -286,9 +286,9 @@ function startRecording(outWav, device, seconds) {
 
         const v = analysis.verdicts || {};
         assert("录音里有声音", !analysis.error, analysis.error || "");
-        assert("无音量台阶（包络平滑）", v.noVolumeStep === true,
-            `最大跳变=${analysis.stepPeakJump}（电平的 ${Math.round((analysis.stepPeakJumpRatio || 0) * 100)}%，阈值 12%）` +
-            ` @${analysis.stepPeakAt}s`);
+        assert("无音量台阶（淡出包络连续）", v.noVolumeStep === true,
+            `淡出窗口 ${analysis.envelopeFrameCount} 帧中跳变帧=${analysis.envelopeJumpFrames}（阈值 3）` +
+            ` 中位帧差=${analysis.envelopeMedianDiff} 最大帧差=${analysis.envelopeMaxDiff}`);
         assert("无爆音（样本跳变未超正弦上限）", v.noClick === true,
             `最大跳变=${analysis.maxSampleJump} 理论上限=${analysis.theoreticalSineJump}`);
         assert("无断层（有声区内部无静音间隙）", v.noDropout === true,

@@ -159,6 +159,56 @@ export function decideCrossfadeGains(
 }
 
 /**
+ * 包络相邻两次推进之间允许的最大增益步进（归一化，0–1）。
+ *
+ * 「音量台阶感」不是公式问题，是**推进频率**问题（PITFALLS B19）：
+ * 3 秒线性淡入淡出下，
+ *   - `requestAnimationFrame`（~16ms）→ 步进 ≈ 0.0053，人耳听不出台阶；
+ *   - `HTMLMediaElement.ontimeupdate`（实测 250–268ms）→ 步进 ≈ 0.088，
+ *     3 秒窗口只剩约 12 级台阶，每级保持 90–260ms，明显可闻。
+ * 取 0.02（相当于 60ms 采样间隔）作分界：留足 rAF 抖动余量，
+ * 又能把 `ontimeupdate` 的稀疏推进明确判为不合格。
+ *
+ * 这个常量把「包络必须高频推进」从口头约定变成可断言的契约。
+ */
+export const CROSSFADE_MAX_ENVELOPE_STEP = 0.02;
+
+/**
+ * 给定相邻两次包络推进的时间间隔（毫秒），返回两路归一化增益的最大步进。
+ * 纯复算：不读时间源、不订阅事件，间隔由调用方注入。
+ */
+export function crossfadeEnvelopeStep(
+    intervalMs: number,
+    fadeSeconds: number = CROSSFADE_SECONDS,
+): number {
+    const ms = Number(intervalMs);
+    const f = Number(fadeSeconds);
+    if (!Number.isFinite(ms) || ms < 0 || !Number.isFinite(f) || f <= 0) {
+        return 0;
+    }
+    return clampGain(ms / 1000 / f);
+}
+
+/**
+ * 交叉窗口内某时刻的**连续**包络求值：把
+ * 「实时播放位置 → 归一化进度 → 两路增益」合成一步，供装配层高频循环调用。
+ *
+ * 时间仍由调用方注入，pure 不读时钟、不订阅事件；返回的是归一化系数
+ * （base = 1），controller 再乘自己的 `userVolume × localGain`。
+ */
+export function decideCrossfadeGainsAt(
+    currentTime: number,
+    duration: number,
+    fadeSeconds: number = CROSSFADE_SECONDS,
+): IGainEnvelope {
+    return decideCrossfadeGains(
+        1,
+        1,
+        getFadeProgress(currentTime, duration, fadeSeconds),
+    );
+}
+
+/**
  * 交叉结束后主元素接续播放的起始位置（秒）。
  * 第二元素已播完 fadeSeconds，主元素必须从同一位置接上，否则下一首开头重复。
  * 下一首时长不足以跳过时退回首帧 0 —— 宁可听感上有极短落差，也不重播内容。

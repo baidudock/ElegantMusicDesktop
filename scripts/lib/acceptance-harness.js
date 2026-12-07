@@ -141,7 +141,11 @@ function prepareEnvironment(args, workName, options = {}) {
     fs.mkdirSync(userDataDir, { recursive: true });
     const configPath = path.join(userDataDir, "config.json");
     if (!fs.existsSync(configPath)) {
-        fs.writeFileSync(configPath, "{}\n", "utf8");
+        // 必须带 $schema-version：主进程 migrateOldVersionConfig() 把
+        // 没有该字段的配置判定为「旧格式」并整份重建（按旧嵌套结构取值），
+        // 我们写入的扁平键（audioDsp.enabled / network.proxy.* 等）会被丢弃，
+        // 表现为「第一轮验收开关根本没打开」。详见 PITFALLS B20。
+        fs.writeFileSync(configPath, '{\n    "$schema-version": 1\n}\n', "utf8");
     }
 
     let audioDir = null;
@@ -321,6 +325,11 @@ async function connect(port) {
 function writeConfig(configPath, mutator) {
     const raw = JSON.parse(fs.readFileSync(configPath, "utf8"));
     mutator(raw);
+    // 兜底：任何调用方从 {} 起手也要声明新格式，否则应用启动时会把
+    // 这份配置当旧版迁移、丢掉扁平键（PITFALLS B20）。
+    if (raw["$schema-version"] === undefined) {
+        raw["$schema-version"] = 1;
+    }
     fs.writeFileSync(configPath, JSON.stringify(raw, undefined, 4), "utf8");
 }
 

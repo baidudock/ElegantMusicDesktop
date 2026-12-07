@@ -19,13 +19,14 @@
   render   渲染「理想交叉」参考 WAV，并可**注入已知缺陷**做反向对照
 
 判据口径（为什么要这样定）：
-  · 音量台阶 = 包络的**不连续**，不是「两路之和恒定」。
-    线性幅度交叉对两路不相关信号会有约 -3 dB 的中间凹陷（功率和在中点最小），
-    这是交叉本身的固有特性、不是缺陷，所以判据不能是「恒定」，
-    而应是「平滑」：用滑动线性回归的残差衡量有没有突变。
+  · 音量台阶 = 淡出窗口内 **A 带（440Hz）包络的跳变帧数**。
+    A 带幅度正比于主元素音量；线性淡出时每 10ms 均匀下降约 0.0033，
+    若只在 ontimeupdate（265ms）推进，就会「长时间持平 + 一次跳 0.088」。
+    不用「两路之和恒定」（线性交叉固有 -3dB 凹陷），也不用整体 RMS 包络
+    （会被交接静音的恢复跳变污染）。窗口严格限于淡出区间。
   · 爆音 = 样本级跳变超过正弦理论上限。
-  · 断层 = 交叉窗口内总电平塌到远低于正常值。
-  · 重复起播 = 接续后指纹槽位序列回退（而不是继续往前走）。
+  · 断层 = 有声区**内部**的静音间隙（排除开头正常的留白）。
+  · 重复起播 = 接续后指纹解出的**绝对内容位置**回退（而不是继续往前走）。
 
 用法：
   python scripts/audio-lab.py gen --out tmp/audio-lab/audio
@@ -507,19 +508,43 @@ def analyze_capture(wav_path, fade_seconds=3.0):
         prev = s["contentPos"]
     result["positionRegressions"] = regress
 
-    # --- 台阶：包络不连续 ---
+    # --- 台阶：淡出窗口内 A 带包络的「跳变帧数」 ---
     #
-    # 口径演进（都是被实测数据纠正的）：
+    # 口径演进（每一次都是被实测数据纠正的）：
     #  ① 「两路之和恒定」——错。线性幅度交叉对不相关信号有固有的 -3 dB 中点凹陷，
     #     那是交叉本身的特点，不是缺陷。
-    #  ② 「滑动线性回归残差」——也错。指纹槽位每 0.5s 换一次频率，
-    #     录音里带 ~40ms 周期的电平涟漪，回归残差把它当突变（实测理想参考都误报）。
-    #  ③ 现在用「中值滤波后的相邻最大跳变」：
-    #     中值滤波吃掉涟漪，留下真正的突变（台阶 / 静音跳变）。
-    # 实测标定（电平百分比）：
-    #     理想无缺陷 1.0% / 注入重播 1.0% / 注入爆音 1.0% / 对照连续音 7.9%
-    #     注入台阶 16.4% / 注入断层 50.0% / 真实录音 31.1%
-    # 取阈值 12%：高于理想参考与对照组，低于所有注入缺陷。
+    #  ② 「滑动线性回归残差」——错。指纹槽位每 0.5s 换频率，录音带 ~40ms 周期
+    #     电平涟漪，回归残差把它当突变（连理想参考都误报）。
+    #  ③ 「整体 RMS 包络中值滤波后的最大跳变」——仍不对：交接处的静音间隙
+    #     （缺陷 2）会让电平掉到 0 再跳回来，这个「静音后恢复」落在
+    #     [fade_start-0.3, fade_end+0.3] 里被算成台阶。实测修复前后都因此报
+    #     43–44%，与包络本身无关 —— 判据被另一个缺陷污染了。
+    #  ④ 现在直接测 **A 带（440Hz）包络在淡出窗口内的相邻帧差**：
+    #     A 带幅度 ∝ 主元素音量，线性淡出时每 10ms 应均匀下降约 0.0033；
+    #     若只在 ontimeupdate（265ms）推进，就表现为「长时间持平 + 一次跳 0.088」。
+    #     统计归一化后 d > 0.02 的跳变帧数：
+    #       理想参考 0 / 注入台阶 8 / 修复前真实录音 31 / 修复后期望 0
+    #     阈值取 3。窗口严格限于 [fade_start, fade_end]，不含交接静音。
+    fade_seg = [
+        (t, av / a_base)
+        for t, av in zip(a_times, a_amps)
+        if fade_start <= t <= fade_end
+    ]
+    fade_vals = [v for _, v in fade_seg]
+    diffs = [
+        abs(fade_vals[i] - fade_vals[i - 1])
+        for i in range(1, len(fade_vals))
+    ]
+    jump_frames = sum(1 for d in diffs if d > 0.02)
+    sorted_diffs = sorted(diffs)
+    median_diff = sorted_diffs[len(sorted_diffs) // 2] if sorted_diffs else 0.0
+    result["envelopeJumpFrames"] = jump_frames
+    result["envelopeFrameCount"] = len(fade_vals)
+    result["envelopeMaxDiff"] = round(max(diffs), 4) if diffs else 0.0
+    result["envelopeMedianDiff"] = round(median_diff, 4)
+    result["stepVerdict"] = jump_frames <= 3
+
+    # 保留旧指标作为诊断信息（不再参与判定），便于回放时对照
     seg = [
         (t, v) for t, v in env
         if fade_start - 0.3 <= t <= fade_end + 0.3
@@ -539,7 +564,6 @@ def analyze_capture(wav_path, fade_seconds=3.0):
     result["stepPeakJumpRatio"] = round(peak_jump / lvl, 4) if lvl > 0 else 0.0
     result["stepPeakAt"] = peak_at
     result["stepLevel"] = round(lvl, 5)
-    result["stepVerdict"] = peak_jump <= 0.12 * lvl
 
     # --- 爆音：样本级跳变 vs 正弦理论上限 ---
     #

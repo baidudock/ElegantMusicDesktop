@@ -150,6 +150,11 @@ class WindowManager implements IWindowManager {
                 webSecurity: false,
                 sandbox: false,
                 webviewTag: true,
+                // 媒体播放器在窗口最小化 / 隐藏时仍在播歌，crossfade 的 3 秒
+                // 包络按墙钟用定时器推进。Chromium 默认对后台窗口暂停 rAF、
+                // 并把 timer 节流到 ≥1s，会让包络退化成几级台阶（PITFALLS B19）。
+                // 关掉后台节流，保证隐藏窗口里包络依然连续。
+                backgroundThrottling: false,
             },
             frame: false,
             alwaysOnTop: !!AppConfig.getConfig("normal.alwaysOnTop"),

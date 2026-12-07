@@ -621,9 +621,18 @@ class AudioController extends ControllerBase implements IAudioController {
         }
         const clamp = (n: number) => Math.min(1, Math.max(0, Number(n) || 0));
         // 主元素淡出、第二元素淡入，基准都是交叉前的 userVolume × localGain
-        this.audio.volume = Math.round(this.crossfadeBaseVolume * clamp(primaryFactor) * 1000) / 1000;
-        this.crossfadeAudio.volume =
+        const nextPrimary =
+            Math.round(this.crossfadeBaseVolume * clamp(primaryFactor) * 1000) / 1000;
+        const nextSecondary =
             Math.round(this.crossfadeBaseVolume * clamp(secondaryFactor) * 1000) / 1000;
+        // 高频推进（rAF ~16ms）下相邻两帧常常算出同一个 3 位小数值；
+        // 值没变就别写，省掉无意义的 volumechange 事件与偏好写回抑制判断。
+        if (this.audio.volume !== nextPrimary) {
+            this.audio.volume = nextPrimary;
+        }
+        if (this.crossfadeAudio.volume !== nextSecondary) {
+            this.crossfadeAudio.volume = nextSecondary;
+        }
     }
 
     /**

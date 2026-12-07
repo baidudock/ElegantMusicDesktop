@@ -62,9 +62,8 @@ import {
     CROSSFADE_SECONDS,
     canStartCrossfade,
     decideContinuationOffset,
-    decideCrossfadeGains,
+    decideCrossfadeGainsAt,
     decideSeekOffset,
-    getFadeProgress,
     isInFadeWindow,
 } from "@renderer/core/audio-dsp/crossfade.pure.ts";
 import { isAudioDspEnabled } from "@renderer/core/audio-dsp/config.ts";
@@ -251,10 +250,26 @@ class TrackPlayer {
     private crossfadeActive = false;
     /** 交叉结束后主元素的接续 seek 位置；onEnded 消费后置空 */
     private crossfadeSeekOffset: number | null = null;
+    /**
+     * 本次交叉**实际可用**的淡入淡出时长（秒）。
+     *
+     * 预取下一首是异步的，拿到 URL 时往往已经进入 3 秒窗口一截，
+     * 若仍按固定 3 秒归一化，启动瞬间 p 会直接跳到 0.1–0.2
+     * （主元素音量从 1 突降）—— 那是另一种台阶。
+     * 改按「启动时的实际剩余时间」归一化：启动时 p=0、ended 时 p=1，
+     * 两头都平滑；交叉时长自适应略短于 3 秒，接续位置仍以第二元素实际进度为准。
+     */
+    private crossfadeFadeSeconds = CROSSFADE_SECONDS;
     /** 预取是否正在进行，防止每帧重复触发异步取源 */
     private crossfadePrefetching = false;
     /** 已经尝试过预取的下标（无论成功失败），避免本首歌内每帧重复文件检查 */
     private crossfadePrefetchTriedIndex = -1;
+    /**
+     * 包络高频推进循环的定时器句柄。
+     * 必须在 finishCrossfadeForEnded / cancelCrossfade / reset 里严格取消
+     * （dispose 契约）；关闭态恒为 null，零副作用。
+     */
+    private crossfadeEnvelopeHandle: ReturnType<typeof setInterval> | null = null;
     /** 交叉最低余量复用纯模块常量，避免魔法数字 */
     private static readonly CROSSFADE_SECONDS = CROSSFADE_SECONDS;
 
@@ -366,7 +381,10 @@ class TrackPlayer {
             // 阶段 2 crossfade：仅在开关开 + 本地 file: 双歌 + 可视化关时生效。
             // 先推进已有交叉的包络，再检测是否进入新的交叉窗口（二者互斥）。
             if (this.crossfadeActive) {
-                this.updateCrossfade(progress);
+                // 后台 / 窗口最小化时 rAF 会被浏览器节流甚至暂停，
+                // 这里用低频的 ontimeupdate 兜底推进一次，保证包络不倒退。
+                // 与 rAF 走同一个函数、同一个实时时间源，结果一致，不冲突。
+                this.advanceCrossfadeEnvelope();
             } else {
                 this.maybeStartCrossfade(progress);
             }
@@ -907,18 +925,82 @@ class TrackPlayer {
             TrackPlayer.CROSSFADE_SECONDS,
             nextDuration ?? 0,
         );
+        // 按「启动瞬间的实际剩余时间」归一化包络：
+        // 预取是异步的，拿到 URL 时窗口常已走掉一截。若仍用固定 3 秒，
+        // 立即推进会把 p 直接跳到 0.1–0.2（主元素音量突降，另一种台阶）。
+        // 用 min(3, 剩余) 后，启动时 p 恰为 0、ended 时恰为 1，两头都平滑。
+        const audio = this.audioController.mediaElement;
+        const duration = this.lastMeasuredDuration || audio.duration;
+        const remaining = Number.isFinite(duration)
+            ? Math.max(0, duration - audio.currentTime)
+            : 0;
+        this.crossfadeFadeSeconds =
+            remaining > 0
+                ? Math.min(TrackPlayer.CROSSFADE_SECONDS, remaining)
+                : TrackPlayer.CROSSFADE_SECONDS;
+        // 第二元素刚创建时音量是 0；若等到下一次 ontimeupdate（实测 250–268ms）
+        // 才第一次推进，这段时间内主元素仍满音量、次元素静音 —— 等于没淡出
+        // （PITFALLS B19 的「交叉起点空档」）。这里立刻按实时进度推进一次，
+        // 再启动高频循环，把淡入淡出真正做成连续的。
+        this.advanceCrossfadeEnvelope();
+        this.startCrossfadeEnvelopeLoop();
     }
 
-    /** 交叉窗口内每帧推进两路音量包络 */
-    private updateCrossfade(progress: CurrentTime): void {
+    /**
+     * 用**实时**播放位置推进两路音量包络。
+     *
+     * 为什么不复用 onProgressUpdate 传进来的 progress.currentTime：
+     * 那是 ontimeupdate 触发瞬间的快照（实测间隔 250–268ms），
+     * 用它推进只会把 3 秒淡入淡出切成约 12 级台阶（PITFALLS B19）。
+     * mediaElement.currentTime 是浏览器内部连续推进的时钟，只读它即可：
+     * 暂停时不动（包络自然停住）、seek 时跳变（包络跟着走），
+     * 且完全不触碰 src / crossOrigin / volume 写入路径（AGENTS.md 红线 4）。
+     */
+    private advanceCrossfadeEnvelope(): void {
         if (!this.crossfadeActive) {
             return;
         }
-        const duration = this.lastMeasuredDuration || progress.duration;
-        const p = getFadeProgress(progress.currentTime, duration, TrackPlayer.CROSSFADE_SECONDS);
-        // 包络公式集中在纯模块：传 1×1 得归一化系数，controller 乘自己的基准音量。
-        const gains = decideCrossfadeGains(1, 1, p);
+        const audio = this.audioController.mediaElement;
+        const duration = this.lastMeasuredDuration || audio.duration;
+        // 包络公式集中在纯模块：时间 → 进度 → 归一化增益；
+        // controller 再乘自己的基准音量（userVolume × localGain）。
+        // fadeSeconds 用本次实际可用时长（见 crossfadeFadeSeconds 注释），
+        // 保证启动时 p=0、ended 时 p=1，不留启动瞬态台阶。
+        const gains = decideCrossfadeGainsAt(
+            audio.currentTime,
+            duration,
+            this.crossfadeFadeSeconds,
+        );
         this.audioController.updateCrossfade?.(gains.primary, gains.secondary);
+    }
+
+    /**
+     * 高频包络循环：按墙钟每 16ms 推进一次，相邻增益步进 ≈ 0.0053，
+     * 远低于 CROSSFADE_MAX_ENVELOPE_STEP(0.02)。
+     *
+     * 用 setInterval 而不是 requestAnimationFrame：包络是**时间驱动**、
+     * 不是画面驱动；rAF 在窗口不可见 / 最小化时会被 Chromium 完全暂停，
+     * 那样「最小化窗口继续听歌」这个最常见场景里淡入淡出又会退化成台阶
+     * （实测 CDP 环境下 rAF 采样 0 帧，开启焦点模拟后才有 16.6ms）。
+     * 主窗口已设 `backgroundThrottling: false`，保证隐藏窗口里定时器不被引擎节流。
+     * 交叉结束 / 取消时由 stopCrossfadeEnvelopeLoop 严格取消。
+     */
+    private startCrossfadeEnvelopeLoop(): void {
+        this.stopCrossfadeEnvelopeLoop();
+        this.crossfadeEnvelopeHandle = setInterval(() => {
+            if (!this.crossfadeActive) {
+                this.stopCrossfadeEnvelopeLoop();
+                return;
+            }
+            this.advanceCrossfadeEnvelope();
+        }, 16);
+    }
+
+    private stopCrossfadeEnvelopeLoop(): void {
+        if (this.crossfadeEnvelopeHandle !== null) {
+            clearInterval(this.crossfadeEnvelopeHandle);
+            this.crossfadeEnvelopeHandle = null;
+        }
     }
 
     /** 交叉结束（主元素 onEnded）：清理第二元素、恢复音量，返回接续 seek 位置 */
@@ -934,15 +1016,20 @@ class TrackPlayer {
         // 标称时长上限裁剪：下一首已知时长且比实际进度短时，接续位置不能越过它的末尾。
         const cap = this.crossfadeSeekOffset ?? 0;
         const offset = cap > 0 ? Math.min(actualOffset, cap) : actualOffset;
+        // 先停包络循环，避免清理过程中 rAF 又写一次两路音量
+        this.stopCrossfadeEnvelopeLoop();
         this.audioController.finishCrossfade?.(offset);
         this.crossfadeActive = false;
         this.crossfadeSeekOffset = null;
+        this.crossfadeFadeSeconds = CROSSFADE_SECONDS;
         this.clearCrossfadePrefetch();
         return offset > 0 ? offset : null;
     }
 
     /** 换歌 / 取消 / 失败时静默清理交叉态，恢复主元素音量，不弹提示 */
     private cancelCrossfade(): void {
+        // 无论是否处于交叉态都尝试清理，防止残留句柄（dispose 契约）
+        this.stopCrossfadeEnvelopeLoop();
         if (!this.crossfadeActive) {
             this.clearCrossfadePrefetch();
             return;
@@ -950,6 +1037,7 @@ class TrackPlayer {
         this.audioController.cancelCrossfade?.();
         this.crossfadeActive = false;
         this.crossfadeSeekOffset = null;
+        this.crossfadeFadeSeconds = CROSSFADE_SECONDS;
         this.clearCrossfadePrefetch();
     }
 
