@@ -103,7 +103,7 @@ begin
   DownloadPage.Clear;
   DownloadPage.SetText(CustomMessage('DownloadTitle'), CustomMessage('DownloadDesc'));
   DownloadPage.Add(PayloadURL, 'payload.7z',
-    'ce14c3d8e6b08486c6a65f9522202637a2ba603b35ae72edae91a6cfdcae869d');
+    'c147837c6b52b26728602c6d425fcb1969185c414e92b215364774a47283b448');
   DownloadPage.Show;
   try
     try
