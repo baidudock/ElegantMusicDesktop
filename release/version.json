@@ -1,11 +1,9 @@
 {
-  "version": "1.0.0-beta.7",
+  "version": "1.0.0-beta.8",
   "changeLog": [
-    "**修复**：「检查更新」永远显示已是最新版本 —— 发版 tag 带 `mf-v` 前缀，版本归一化只剥离开头的 `v`，semver 解析失败被兜底成「不是更新」。现已改为依次识别 `mf-v` / `mf-` / `v` 前缀，并补充 27 项回归测试。",
-    "**变更**：发版工作流的 `version.json` 回写改为先 rebase 到最新 master、推送失败自动重试，`changeLog` 上限从 5 行放宽到 50 行。",
-    "**Full Changelog**: https://github.com/baidudock/ElegantMusicFreeDesktop/compare/mf-v1.0.0-beta.6...mf-v1.0.0-beta.7"
+    "**Full Changelog**: https://github.com/baidudock/ElegantMusicFreeDesktop/compare/mf-v1.0.0-beta.7...mf-v1.0.0-beta.8"
   ],
   "download": [
-    "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.7"
+    "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.8"
   ]
 }
