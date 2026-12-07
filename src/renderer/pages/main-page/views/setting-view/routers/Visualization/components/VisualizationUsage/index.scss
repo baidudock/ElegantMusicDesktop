@@ -1,0 +1,125 @@
+.setting-view--visualization-usage-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 1.4rem;
+
+  .viz-usage-title {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .viz-usage-level {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .viz-usage-badge {
+    flex-shrink: 0;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    // 半透明灰：明暗主题下都继承当前文字色，不硬编码底色
+    background: rgba(127, 127, 127, 0.14);
+  }
+
+  .viz-usage-hint {
+    font-size: 12px;
+    opacity: 0.68;
+  }
+
+  .viz-usage-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 10px;
+  }
+
+  .viz-usage-card {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(127, 127, 127, 0.09);
+  }
+
+  .viz-usage-card-label {
+    font-size: 12px;
+    opacity: 0.7;
+  }
+
+  .viz-usage-card-value {
+    margin-top: 6px;
+    font-size: 20px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .viz-usage-card-value--text {
+    font-size: 15px;
+  }
+
+  .viz-usage-recent {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .viz-usage-recent-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+  }
+
+  .viz-usage-recent-range {
+    opacity: 0.6;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .viz-usage-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    height: 32px;
+  }
+
+  .viz-usage-bar {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 100%;
+    border-radius: 3px;
+    // 用 currentColor + opacity 分级：零主题变量依赖，明暗主题都可见
+    background: currentColor;
+    opacity: 0.08;
+  }
+
+  .viz-usage-bar--1 {
+    opacity: 0.28;
+  }
+
+  .viz-usage-bar--2 {
+    opacity: 0.48;
+  }
+
+  .viz-usage-bar--3 {
+    opacity: 0.7;
+  }
+
+  .viz-usage-bar--4 {
+    opacity: 0.9;
+  }
+
+  .viz-usage-empty {
+    padding: 10px 0;
+    font-size: 13px;
+    opacity: 0.6;
+  }
+
+  .viz-usage-privacy {
+    font-size: 12px;
+    opacity: 0.6;
+    line-height: 1.5;
+  }
+}

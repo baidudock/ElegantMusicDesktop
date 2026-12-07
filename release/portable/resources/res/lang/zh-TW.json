@@ -444,6 +444,28 @@
       "clear_confirm": "再點一次確認清空",
       "privacy_hint": "統計僅儲存在本機，不會上傳"
     },
+    "visualization_usage": {
+      "title": "使用強度",
+      "level_never": "從未使用",
+      "level_rare": "幾乎不用",
+      "level_occasional": "偶爾使用",
+      "level_frequent": "常用",
+      "hint_never": "還沒有使用過可視化視窗",
+      "hint_rare": "累計使用不足 30 分鐘",
+      "hint_occasional": "累計使用 30 分鐘 ~ 5 小時",
+      "hint_frequent": "累計使用超過 5 小時",
+      "total_duration": "累計使用時長",
+      "total_sessions": "開啟次數",
+      "active_days": "活躍天數",
+      "last_used": "最近使用",
+      "last_used_never": "從未使用",
+      "last_used_today": "今天",
+      "last_used_yesterday": "昨天",
+      "last_used_days_ago": "{{days}} 天前",
+      "recent_title": "近 {{days}} 天",
+      "empty": "還沒有使用紀錄，開啟可視化視窗並關閉後即可看到統計",
+      "privacy_hint": "僅記錄視窗開啟時間與時長，資料只儲存在本機，不會上傳，也不記錄歌曲或效果資訊"
+    },
     "normal": {
       "check_update": "啟動應用時檢查更新",
       "check_prerelease": "檢查更新時包含預發布版本（Beta）",

@@ -444,6 +444,28 @@
       "clear_confirm": "再点一次确认清空",
       "privacy_hint": "统计仅保存在本机，不会上传"
     },
+    "visualization_usage": {
+      "title": "使用强度",
+      "level_never": "从未使用",
+      "level_rare": "几乎不用",
+      "level_occasional": "偶尔使用",
+      "level_frequent": "常用",
+      "hint_never": "还没有使用过可视化窗口",
+      "hint_rare": "累计使用不足 30 分钟",
+      "hint_occasional": "累计使用 30 分钟 ~ 5 小时",
+      "hint_frequent": "累计使用超过 5 小时",
+      "total_duration": "累计使用时长",
+      "total_sessions": "打开次数",
+      "active_days": "活跃天数",
+      "last_used": "最近使用",
+      "last_used_never": "从未使用",
+      "last_used_today": "今天",
+      "last_used_yesterday": "昨天",
+      "last_used_days_ago": "{{days}} 天前",
+      "recent_title": "近 {{days}} 天",
+      "empty": "还没有使用记录，打开可视化窗口并关闭后即可看到统计",
+      "privacy_hint": "仅记录窗口开启时间与时长，数据只保存在本机，不会上传，也不记录歌曲或效果信息"
+    },
     "normal": {
       "check_update": "应用启动时检测软件版本更新",
       "auto_load_more": "(歌单页) 滑动到页面底部时自动加载更多",

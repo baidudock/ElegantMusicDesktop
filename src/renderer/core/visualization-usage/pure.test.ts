@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+    DEFAULT_RECENT_DAYS,
     MAX_TRACKED_DAYS,
     SESSION_MAX_DURATION_MS,
     SESSION_MIN_DURATION_MS,
@@ -18,6 +19,7 @@ import {
     computeSessionDuration,
     describeUsageLevel,
     emptyVisualizationUsage,
+    recentDailyUsage,
     shouldCountSession,
     summarizeUsage,
     toDayKey,
@@ -264,5 +266,99 @@ describe("describeUsageLevel", () => {
             assert.ok(describeUsageLevel(l).length > 0);
         }
         assert.match(describeUsageLevel("never"), /从未使用/);
+    });
+});
+
+describe("recentDailyUsage", () => {
+    const now = new Date(2026, 2, 2, 12, 0, 0).getTime();
+
+    function sampleData(): IVisualizationUsageData {
+        return {
+            ...emptyVisualizationUsage(),
+            days: {
+                "2026-03-01": { sessions: 2, durationMs: 60_000 },
+                "2026-03-02": { sessions: 1, durationMs: 240_000 },
+            },
+        };
+    }
+
+    it("默认窗口口径固定为 14 天", () => {
+        assert.equal(DEFAULT_RECENT_DAYS, 14);
+        assert.equal(recentDailyUsage(sampleData(), now, DEFAULT_RECENT_DAYS).length, 14);
+    });
+
+    it("返回 count 天、时间升序、最后一天是今天", () => {
+        const days = recentDailyUsage(sampleData(), now, 3);
+        assert.equal(days.length, 3);
+        assert.deepEqual(
+            days.map((d) => d.dayKey),
+            ["2026-02-28", "2026-03-01", "2026-03-02"],
+        );
+    });
+
+    it("跨月回推正确（2026 年 2 月只有 28 天）", () => {
+        const days = recentDailyUsage(sampleData(), now, 4);
+        assert.equal(days[0].dayKey, "2026-02-27");
+    });
+
+    it("有数据的天回填会话数与时长，没数据的天全零", () => {
+        const days = recentDailyUsage(sampleData(), now, 3);
+        assert.deepEqual(
+            { ...days[0] },
+            {
+                dayKey: "2026-02-28",
+                sessions: 0,
+                durationMs: 0,
+                durationMinutes: 0,
+                intensity: 0,
+            },
+        );
+        assert.equal(days[1].sessions, 2);
+        assert.equal(days[1].durationMs, 60_000);
+        assert.equal(days[1].durationMinutes, 1);
+        assert.equal(days[2].durationMinutes, 4);
+    });
+
+    it("相对强度按窗口最大值归一化到 1~4，未使用为 0", () => {
+        const days = recentDailyUsage(sampleData(), now, 3);
+        assert.equal(days[0].intensity, 0);
+        assert.equal(days[1].intensity, 1);
+        assert.equal(days[2].intensity, 4);
+    });
+
+    it("窗口内没有任何使用时强度全为 0", () => {
+        const days = recentDailyUsage(emptyVisualizationUsage(), now, 5);
+        assert.ok(days.every((d) => d.intensity === 0 && d.sessions === 0));
+    });
+
+    it("count 为 0 / 负数 / 非数值时返回空数组", () => {
+        assert.equal(recentDailyUsage(sampleData(), now, 0).length, 0);
+        assert.equal(recentDailyUsage(sampleData(), now, -3).length, 0);
+        assert.equal(recentDailyUsage(sampleData(), now, NaN).length, 0);
+    });
+
+    it("非法 now 不读时间源、不崩溃，仍返回定长全零序列", () => {
+        const days = recentDailyUsage(sampleData(), 0, 3);
+        assert.equal(days.length, 3);
+        assert.ok(days.every((d) => d.sessions === 0 && d.durationMs === 0));
+    });
+
+    it("脏数据入参（null / 脏 days）不崩溃", () => {
+        const a = recentDailyUsage(null as any, now, 3);
+        assert.equal(a.length, 3);
+        const b = recentDailyUsage(
+            { ...emptyVisualizationUsage(), days: { "2026-03-02": { sessions: -5, durationMs: -1 } } } as any,
+            now,
+            2,
+        );
+        assert.equal(b[1].sessions, 0);
+        assert.equal(b[1].durationMs, 0);
+    });
+
+    it("不修改入参（纯函数）", () => {
+        const data = sampleData();
+        const snapshot = JSON.stringify(data);
+        recentDailyUsage(data, now, DEFAULT_RECENT_DAYS);
+        assert.equal(JSON.stringify(data), snapshot);
     });
 });

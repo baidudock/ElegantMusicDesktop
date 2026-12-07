@@ -253,3 +253,84 @@ export function describeUsageLevel(level: VisualizationUsageLevel): string {
             return "从未使用";
     }
 }
+
+/** UI 趋势条默认展示的近几天。集中定义，避免各处各写各的 14 */
+export const DEFAULT_RECENT_DAYS = 14;
+
+export interface IVisualizationUsageDay {
+    /** 自然日键（本地时区 YYYY-MM-DD） */
+    dayKey: string;
+    sessions: number;
+    durationMs: number;
+    durationMinutes: number;
+    /** 0 = 当天没用；1~4 = 窗口内相对强度（按当日时长归一化） */
+    intensity: number;
+}
+
+/**
+ * 近 count 天的逐日使用序列（含今天，按时间升序，最旧在前）。
+ *
+ * 为什么需要它：累计总时长会被长期使用不断堆高，看不出「最近还常不常用」，
+ * 而 G4 要判的恰恰是近期习惯。逐日序列是回答这个问题的最小数据形态。
+ *
+ * 纯模块约束：不读时间源。now 由装配层注入；now 非法时返回全零序列
+ * （而不是偷偷取 Date.now()），保持可重复测试。
+ * 日期回推用 new Date(y, m, d - i)，由运行时处理跨月 / 跨年 / 闰年，
+ * 不自己加减 86400000（夏令时会错）。
+ */
+export function recentDailyUsage(
+    data: IVisualizationUsageData,
+    now: number,
+    count: number,
+): IVisualizationUsageDay[] {
+    const src = data && typeof data === "object" ? data : emptyVisualizationUsage();
+    const days = src.days ?? {};
+    const n = Number(count);
+    const size = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+    const nowT = Number(now);
+    const validNow = Number.isFinite(nowT) && nowT > 0 ? nowT : 0;
+
+    const result: IVisualizationUsageDay[] = [];
+    if (size === 0) {
+        return result;
+    }
+
+    // 以「今天 00:00」为锚点回推，保证与 toDayKey 的本地时区口径一致
+    const anchor = validNow > 0 ? new Date(validNow) : new Date(0);
+    const today = new Date(
+        anchor.getFullYear(),
+        anchor.getMonth(),
+        anchor.getDate(),
+    );
+
+    for (let i = size - 1; i >= 0; i--) {
+        const d = new Date(
+            today.getFullYear(),
+            today.getMonth(),
+            today.getDate() - i,
+        );
+        const key = toDayKey(d.getTime());
+        const raw = key ? days[key] : undefined;
+        const sessions = Math.max(0, Math.floor(Number(raw?.sessions) || 0));
+        const durationMs = Math.max(0, Number(raw?.durationMs) || 0);
+        result.push({
+            dayKey: key,
+            sessions,
+            durationMs,
+            durationMinutes: Math.round(durationMs / 60000),
+            intensity: 0,
+        });
+    }
+
+    // 相对强度：窗口内最大值归一化到 1~4，避免写死绝对阈值导致新用户全是空白
+    const maxMs = result.reduce((m, d) => Math.max(m, d.durationMs), 0);
+    if (maxMs > 0) {
+        for (const d of result) {
+            if (d.durationMs > 0) {
+                d.intensity = Math.min(4, Math.max(1, Math.ceil((d.durationMs / maxMs) * 4)));
+            }
+        }
+    }
+
+    return result;
+}

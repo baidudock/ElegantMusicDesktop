@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { appWindowUtil } from "@shared/utils/renderer";
 import { isWeb } from "@/renderer/utils/is-web";
 import { setVisualizationOverlayVisible } from "@renderer/core/visualization/overlay-store";
+import VisualizationUsage from "./components/VisualizationUsage";
 
 /** 可选效果：random（每首歌随机轮换）+ 具体效果 */
 const effectOptions = [
@@ -73,6 +74,8 @@ export default function Visualization() {
                     t(`settings.visualization.effect.${item}`)
                 }
             ></ListBoxSettingItem>
+            {/* 只读展示：订阅埋点 Store，不写盘、不改音频链路、不提供清空入口 */}
+            <VisualizationUsage></VisualizationUsage>
         </div>
     );
 }

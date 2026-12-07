@@ -444,6 +444,28 @@
       "clear_confirm": "Click again to confirm",
       "privacy_hint": "Stats stay on this device and are never uploaded"
     },
+    "visualization_usage": {
+      "title": "Usage intensity",
+      "level_never": "Never used",
+      "level_rare": "Rarely",
+      "level_occasional": "Occasionally",
+      "level_frequent": "Frequently",
+      "hint_never": "The visualization window has never been opened",
+      "hint_rare": "Less than 30 minutes of total use",
+      "hint_occasional": "30 minutes to 5 hours of total use",
+      "hint_frequent": "More than 5 hours of total use",
+      "total_duration": "Total time",
+      "total_sessions": "Sessions",
+      "active_days": "Active days",
+      "last_used": "Last used",
+      "last_used_never": "Never",
+      "last_used_today": "Today",
+      "last_used_yesterday": "Yesterday",
+      "last_used_days_ago": "{{days}} days ago",
+      "recent_title": "Last {{days}} days",
+      "empty": "No usage yet - open and close the visualization window to start collecting stats",
+      "privacy_hint": "Only window open time and duration are recorded. Data stays on this device, is never uploaded, and contains no song or effect information."
+    },
     "normal": {
       "check_update": "Check for updates on startup",
       "check_prerelease": "Include pre-release versions when checking for updates",

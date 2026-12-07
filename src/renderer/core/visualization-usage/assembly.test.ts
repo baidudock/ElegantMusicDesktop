@@ -123,9 +123,11 @@ function emitCommand(command: string, payload: unknown) {
 let module: any;
 
 before(async () => {
-    module = await import(
-        pathToFileURL(path.join(srcRoot, "renderer/core/visualization-usage/index.ts")).href,
-    );
+    // 动态 import() 单参数后不允许尾随逗号（TS1009），拆成两步写
+    const moduleUrl = pathToFileURL(
+        path.join(srcRoot, "renderer/core/visualization-usage/index.ts"),
+    ).href;
+    module = await import(moduleUrl);
 });
 
 after(() => {
