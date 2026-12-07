@@ -241,7 +241,7 @@ canStartCrossfade({
 交叉窗口: 2.45 秒（3 秒设计窗口，末尾被主元素 ended 截断）
 ```
 
-### 8.5 仍未覆盖
+### 8.5 覆盖状态与仍未覆盖项（2026-12-07 复核）
 
 - **人工听感主观评价**（是否有爆音、音量是否有台阶感、下一首开头是否重复起播）——
   量化证据只能证明包络数值正确，不能替代耳朵。
@@ -254,4 +254,12 @@ canStartCrossfade({
   **人耳三项仍明确标注为未覆盖**（当前环境不便听，不宣称已通过）。
   补做方式：`node tmp/crossfade-live-listen.js`（`--no-cross` 为关闭态对照）。
 - **非本地音源的交叉**（白名单已限定只对本地 `file:` 生效，跨域按设计直通）。
-- **可视化开启时的互斥**（C1）：本轮只验证了「可视化关闭」路径。
+- ~~**可视化开启时的互斥**（C1）：本轮只验证了「可视化关闭」路径~~ →
+  **2026-12-07 已补齐**（`tmp/verify-visualization-two-state.js`，整体 21/21、两次独立复现一致）：
+  两轮重启对照，开态由 `appWindow.setVisualizationWindow(true)` 真实建窗口
+  （`visualization.enabled=true` + CDP 多出可视化 page target 双重确认）。
+  **关态**切歌出现第二元素（对照组，交叉机制正常）；**开态** 30 秒采样全程
+  `audioWithSrc=1`（`canStartCrossfade` 命中 `visualization-active` 直通），
+  且 277+ 采样点音频持续播放，排除「没播所以没交叉」的假阴性。
+  同一脚本还验证了两态下拖动音量（四档精确跟随 + 偏好回写）与锁屏媒体键
+  （hook `MediaSession.setActionHandler` 后调用 play/pause/nexttrack）逐点零差异。

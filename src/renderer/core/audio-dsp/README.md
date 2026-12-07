@@ -166,8 +166,18 @@ src/renderer/core/audio-dsp/
       主窗口只记「开了多久」→ IndexedDB `visualizationUsage`（会话数 / 累计时长 / 自然日分桶）。
       真机验证：开 8 秒 → 落库 `sessions=1 / durationMs=8069`，5 项判定全过。
       **只记时间，不记窗口位置 / 尺寸 / 效果名 / 频谱 / 歌名**。
-- [ ] 可视化窗口开 / 关两种状态下切歌、拖动音量、锁屏媒体键，与加骨架前无差异
-      （自动化已覆盖切歌时序两态；拖动音量与锁屏媒体键仍需人工）
+- [x] 可视化窗口开 / 关两种状态下切歌、拖动音量、锁屏媒体键，与加骨架前无差异
+      —— **2026-12-07 补做，21/21 通过且两次独立复现一致**：
+      `tmp/verify-visualization-two-state.js` 两轮重启对照（A 可视化关 / B 可视化开）。
+      **拖动音量**：四档 0.2 / 0.5 / 0.9 / 0.35 两态 `audio.volume` 精确跟随设定值、
+      `localStorage.volume` 偏好正确回写、两态逐点零差异（未被骨架二次改写）；
+      **锁屏媒体键**：reload 前注入 `MediaSession.setActionHandler` hook 捕获
+      play / pause / nexttrack 并直接调用模拟锁屏按键，两态 pause→暂停 / play→恢复
+      行为一致；**C1 互斥**：A 态切歌出现第二元素（对照组），B 态 30 秒采样
+      全程 `audioWithSrc=1`，且采样期间 277+ 个采样点音频持续在播放
+      （排除「没播所以没交叉」的假阴性）。开态用
+      `appWindow.setVisualizationWindow(true)` 真实建窗口，
+      CDP 多出可视化 page target + `visualization.enabled=true` 双重确认。
 - [x] **crossfade 客观验收（2026-12-07 补做）**：`tmp/verify-crossfade-objective.js`
       **11/11 通过**，且连续两次独立复现结果一致。
       覆盖：关闭态切歌全程无第二元素（零副作用）/ 启用态第二元素确实出现（交叉真发生）/
