@@ -21,6 +21,8 @@
     "verify:capture": "electron scripts/verify-visualization-capture.js",
     "verify:visualization-coupling": "node --experimental-strip-types scripts/visualization-audit/run.mjs",
     "verify:conventions": "node scripts/verify-conventions.js",
+    "verify:crossfade": "node scripts/verify-crossfade.js",
+    "verify:visualization-two-state": "node scripts/verify-visualization-two-state.js",
     "verify:desktop": "node scripts/verify-desktop-smoke.js",
     "verify:isolation": "node scripts/verify-window-isolation.js",
     "verify:stage0": "node scripts/verify-stage0-probe.js",

@@ -144,9 +144,10 @@ src/renderer/core/audio-dsp/
 人工（**需有音源的真机，本轮未覆盖，不得据此宣称功能可用**）：
 
 - [ ] 三类音源（本地 mp3 / 插件跨域直链 / 网络歌单）各播一遍，关闭态都不能播不出来
-      （本地 mp3 已由 `docs/stage0-baseline-with-source.json` 覆盖；
+      （本地 mp3 已由 `docs/stage0-baseline-with-source.json` 覆盖，
+      且**关闭态本地 `file:` 可播已固化为一键复跑**：`npm run verify:crossfade` 的关闭态轮次；
       **在线源已由 2026-12-07 观测覆盖**：`file:` 与 `http://127.0.0.1:<port>` 两类均实测可播；
-      真跨域 CDN 直链仍未采到 —— 22 首样本中为 0）
+      真跨域 CDN 直链仍未采到 —— 22 首样本中为 0，仍待真实音源）
 - [x] 用有音源的真机复跑 `verify:stage0 -- --out docs/stage0-baseline-with-source.json`：
       `sourceOrigin=file:`、`observedRealPlayback=true`（真实播放 2 曲目 / 154.07s），
       五项 + 四项复核全过；G3 识别能力**已补齐**（本地 `file:` + 跨域 https 两类 origin
@@ -191,7 +192,8 @@ src/renderer/core/audio-dsp/
       量化证据（恒和 1.000 / 接续位置非 0）只能证明包络数值正确，不能替代耳朵。
       补做方式：`node tmp/crossfade-live-listen.js`（`--no-cross` 为关闭态对照）。
 - [ ] 特性开关关闭后，逐项复跑上述用例确认零差异
-      （crossfade 部分的关闭态零副作用已由 2026-12-07 的客观验收覆盖；
+      （crossfade 部分的关闭态零副作用已由 2026-12-07 的客观验收覆盖，
+      并固化为 `npm run verify:crossfade` 的关闭态轮次，可一键复跑；
       其余四项用例仍需人工逐项复跑）
 - [x] **crossfade 启用态真机验收（2026-12-06 深夜）**：6 项全过 ——
       第二元素出现 / 主元素淡出 / 第二元素淡入 / 交叉后清理 / 从接续位置续播 /
@@ -229,3 +231,41 @@ src/renderer/core/audio-dsp/
 > 而是「等用户用一段时间再复评」的时间问题。
 > 埋点本身零成本、零侵入（只读窗口生命周期，不碰音频链路），
 > 可以长期挂着，等累计时长跨过阈值后重跑 `summarizeUsage` 即可得到判据。
+
+---
+
+## 八、可复现的真机回归脚本（2026-12-07 固化）
+
+原先的 crossfade / 两态验收脚本散落在 `tmp/`（已 gitignore），换会话或换机器即丢，
+且依赖本机绝对路径的音乐素材。现固化为两个 `verify:*` 脚本，**完全自包含**：
+
+| 命令 | 覆盖 | 判据 |
+| --- | --- | --- |
+| `npm run verify:crossfade` | 阶段 2 crossfade 客观验收 | **12/12**：F1 音量恒和、单调交错、交叉后音量精确恢复、接续位置非 0、关闭态零副作用 |
+| `npm run verify:visualization-two-state` | 可视化开 / 关两态回归 + C1 互斥 | **21/21**：音量四档两态零差异、锁屏媒体键两态一致、关态出现第二元素（对照组）/ 开态全程无第二元素 |
+
+**前置**：`npm run package && npm run deploy:portable`。脚本默认从
+`release/portable/MusicFree.exe` 硬链接镜像出隔离实例（`tmp/verify-*/app`），
+并自生成两首 14s / 440Hz + 660Hz 的 PCM WAV 作为测试音源
+（内容不同、时长 > `CROSSFADE_MIN_DURATION=8`，不需要任何外部素材），
+绝不改动入库产物与真实用户数据。
+
+**常用参数**：
+
+```
+npm run verify:crossfade -- --out tmp/verify-crossfade-results.json
+npm run verify:crossfade -- --app tmp/acceptance-app/MusicFree.exe --audio-dir tmp/acceptance-audio
+```
+
+`MUSICFREE_APP_PATH` 可改源应用路径，`MUSICFREE_DEBUG_PORT` 改调试端口（默认 9230）。
+`--app` 指向一个已存在的隔离实例时跳过自动镜像；`--audio-dir` 用自备的两首音频。
+
+**注意**：
+
+- 两个脚本共用端口 9230，**不要并行**；跑完会自动把
+  `audioDsp.enabled` / `visualization.enabled` 复位为 `false`。
+- 绝不要把 `--app` 指向真实便携版 `release/portable/MusicFree.exe` ——
+  脚本会改它的 `config.json` 与 IDB。
+- 共享夹具在 `scripts/lib/acceptance-harness.js`（隔离实例、CDP、页面表达式、报告）。
+- 交叉采样必须基于「刚从本地音乐页双击播放」的干净队列：若先跑 `nexttrack` 媒体键，
+  队列指针被推进，「下一首」可能缺失，交叉被白名单拒绝（PITFALLS B17）。
