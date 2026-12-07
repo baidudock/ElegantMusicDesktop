@@ -8,9 +8,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+    CROSSFADE_HANDOFF_TOLERANCE,
     CROSSFADE_MAX_ENVELOPE_STEP,
     CROSSFADE_MIN_DURATION,
     CROSSFADE_SECONDS,
+    canCompleteCrossfadeHandoff,
     canStartCrossfade,
     crossfadeEnvelopeStep,
     decideContinuationOffset,
@@ -317,5 +319,77 @@ describe("包络连续性契约（B19：包络必须高频推进）", () => {
         // 反证：若仍按固定 3 秒归一化，启动瞬间 p 直接跳到 0.2
         // （主元素音量从 1 突降，这就是另一种台阶）
         assert.equal(decideCrossfadeGainsAt(start, d, 3).secondary, 0.2);
+    });
+});
+
+describe("canCompleteCrossfadeHandoff：交接静音（缺陷 2）的收口判定", () => {
+    const ready = {
+        handoffPending: true,
+        hasNewSource: true,
+        isPlaying: true,
+        currentTime: 2.4,
+        seekTarget: 2.4,
+    };
+
+    it("默认常量与就绪场景", () => {
+        assert.equal(CROSSFADE_HANDOFF_TOLERANCE, 0.08);
+        assert.equal(canCompleteCrossfadeHandoff(ready), true);
+    });
+
+    it("非交接态直接不完成", () => {
+        assert.equal(canCompleteCrossfadeHandoff({ ...ready, handoffPending: false }), false);
+    });
+
+    it("主元素未换源时不完成（否则会摘掉唯一出声的次元素）", () => {
+        assert.equal(canCompleteCrossfadeHandoff({ ...ready, hasNewSource: false }), false);
+    });
+
+    it("主元素尚未真正起播（ended/paused）时不完成", () => {
+        assert.equal(canCompleteCrossfadeHandoff({ ...ready, isPlaying: false }), false);
+    });
+
+    it("播放位置未到接续点时不完成（避免残留上一首开头）", () => {
+        assert.equal(
+            canCompleteCrossfadeHandoff({ ...ready, currentTime: 2.4 - 0.2, seekTarget: 2.4 }),
+            false,
+        );
+        // 边界：容差内算就绪
+        assert.equal(
+            canCompleteCrossfadeHandoff({
+                ...ready,
+                currentTime: 2.4 - CROSSFADE_HANDOFF_TOLERANCE,
+            }),
+            true,
+        );
+    });
+
+    it("seekTarget 为 0（无接续位置）时按位置非负判定", () => {
+        assert.equal(
+            canCompleteCrossfadeHandoff({ ...ready, currentTime: 0, seekTarget: 0 }),
+            true,
+        );
+    });
+
+    it("非法时间值不完成（NaN / Infinity）", () => {
+        assert.equal(
+            canCompleteCrossfadeHandoff({ ...ready, currentTime: NaN }),
+            false,
+        );
+        assert.equal(
+            canCompleteCrossfadeHandoff({ ...ready, seekTarget: Infinity }),
+            false,
+        );
+    });
+
+    it("四个条件逐个破坏都要挡住 —— 防止漏判造成静音", () => {
+        const cases = [
+            { ...ready, handoffPending: false },
+            { ...ready, hasNewSource: false },
+            { ...ready, isPlaying: false },
+            { ...ready, currentTime: ready.seekTarget - 1 },
+        ];
+        for (const c of cases) {
+            assert.equal(canCompleteCrossfadeHandoff(c), false);
+        }
     });
 });

@@ -248,6 +248,56 @@ export function decideContinuationOffset(secondaryPosition: number): number {
     return Math.round(p * 1000) / 1000;
 }
 
+/**
+ * 交接（handoff）判定：交叉结束时次元素是唯一正在出声的源，
+ * 必须等主元素换源 + seek 到位并真正起播后，才能摘除次元素，
+ * 否则两次切歌之间会出现 70–190ms 数字静音（缺陷 2）。
+ *
+ * 判定所需的外部事实全部由装配层注入（audio 元素的 currentTime / paused 等），
+ * 本模块只读这些事实做判定，不碰 DOM / 音频元素 / 时间源。
+ */
+export interface ICrossfadeHandoffInput {
+    /** 是否处于交接态（主元素已 ended，次元素仍在出声） */
+    handoffPending: boolean;
+    /** 主元素是否已有新音源（换源完成） */
+    hasNewSource: boolean;
+    /** 主元素是否已真正开始播放（onplaying 已到） */
+    isPlaying: boolean;
+    /** 主元素当前播放位置（秒） */
+    currentTime: number;
+    /** 主元素应接续到的位置（秒） */
+    seekTarget: number;
+}
+
+/** 接续位置的对齐容差（秒）：允许 currentTime 略早于 seekTarget */
+export const CROSSFADE_HANDOFF_TOLERANCE = 0.08;
+
+/**
+ * 是否可以完成交接、摘除次元素。
+ *
+ * 四个条件必须同时成立：
+ * 1. 处于交接态；
+ * 2. 主元素已换上新音源；
+ * 3. 主元素已真正起播（不是 ended / paused 状态）；
+ * 4. 播放位置已到达接续目标（容差内）—— 否则会听到上一首的残留开头。
+ *
+ * 任一不满足时保持次元素继续出声，宁可多播几十毫秒，也不留静音。
+ */
+export function canCompleteCrossfadeHandoff(input: ICrossfadeHandoffInput): boolean {
+    if (!input.handoffPending) {
+        return false;
+    }
+    if (!input.hasNewSource || !input.isPlaying) {
+        return false;
+    }
+    const t = Number(input.currentTime);
+    const target = Number(input.seekTarget);
+    if (!Number.isFinite(t) || !Number.isFinite(target)) {
+        return false;
+    }
+    return t >= target - CROSSFADE_HANDOFF_TOLERANCE;
+}
+
 /** dev 日志短码；prod 不记音源信息 */
 export function formatCrossfadeGate(gate: ICrossfadeGate): string {
     return `[crossfade] ${gate.allowed ? "allow" : "passthrough"} (${gate.reason})`;

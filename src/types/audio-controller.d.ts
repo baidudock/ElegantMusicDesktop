@@ -55,7 +55,14 @@ export interface IAudioController {
      * 交叉完成：停掉并清空第二元素，主元素音量精确恢复 userVolume × localGain，
      * 清除交叉抑制标志。返回主元素接续播放的 seek 位置（秒）。
      */
+    /**
+     * 交叉到达 ended：进入交接态，保留次元素继续出声以填补换源空档。
+     * 真正摘除由 completeCrossfadeHandoff 在主元素起播后完成。
+     */
     finishCrossfade?(seekOffset: number): void;
+
+    /** 交接就绪（主元素已换源并起播到接续位置）：摘除次元素、恢复音量 */
+    completeCrossfadeHandoff?(): void;
 
     /** 交叉被取消（换源失败 / 下一首非本地）：静默清理，恢复主元素音量，不弹提示 */
     cancelCrossfade?(): void;

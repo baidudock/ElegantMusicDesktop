@@ -20,6 +20,7 @@ import {
     setMediaSessionMetadata,
     setMediaSessionPlaybackState,
 } from "@renderer/core/track-player/media-session";
+import { canCompleteCrossfadeHandoff } from "@renderer/core/audio-dsp/crossfade.pure.ts";
 
 
 class AudioController extends ControllerBase implements IAudioController {
@@ -102,6 +103,25 @@ class AudioController extends ControllerBase implements IAudioController {
     /** 交叉总时长，供 updateCrossfade 计算第二元素增益 */
     private crossfadeSeconds = 0;
 
+    /**
+     * 交接态（缺陷 2 / 交接静音修复）：
+     * 主元素 ended 后次元素是唯一正在出声的源，此时不能立即摘除它，
+     * 否则主元素换源 + seek + 起播的 70–190ms 内无人出声。
+     * 置 true 后由装配层在「主元素换源并起播到接续位置」时调 completeCrossfadeHandoff。
+     */
+    private crossfadeHandoffPending = false;
+    /** 交接目标：主元素应接续到的位置（秒），交给纯模块判定是否到位 */
+    private crossfadeHandoffSeekTarget = 0;
+    /** 交接兜底定时器：换源失败时不能让次元素永久出声 */
+    private crossfadeHandoffTimer: ReturnType<typeof setTimeout> | null = null;
+    /**
+     * 兜底超时（毫秒）：必须大于装配层的取源预算 MEDIA_SOURCE_FETCH_BUDGET(12000)，
+     * 否则慢速取源时兜底会在主元素起播前抢跑，重新制造静音。
+     * 正常本地 file: 取源是毫秒级，onplaying 会早得多就完成交接；
+     * 这个值只在取源彻底失败、又不走 reset/cancel 的极端路径兜底。
+     */
+    private static readonly CROSSFADE_HANDOFF_TIMEOUT = 15000;
+
     get hasSource() {
         return !!this.audio.src;
     }
@@ -145,6 +165,9 @@ class AudioController extends ControllerBase implements IAudioController {
         this.audio.onplaying = () => {
             this.playerState = PlayerState.Playing;
             setMediaSessionPlaybackState("playing");
+            // 交接态：主元素换源后真正起播了，尝试收口（摘除次元素、恢复音量）。
+            // 若此刻 seek 尚未到位，纯模块会挡住，交给 ontimeupdate 继续判定。
+            this.tryCompleteCrossfadeHandoff();
         };
 
         this.audio.onpause = () => {
@@ -163,6 +186,8 @@ class AudioController extends ControllerBase implements IAudioController {
                 currentTime: this.audio.currentTime,
                 duration: this.audio.duration, // 缓冲中是Infinity
             });
+            // onplaying 可能早于 seek 到位，这里低频兜底继续判定交接
+            this.tryCompleteCrossfadeHandoff();
         };
 
         /**
@@ -348,6 +373,10 @@ class AudioController extends ControllerBase implements IAudioController {
 
     reset(): void {
         this.playerState = PlayerState.None;
+        // 交接态兜底定时器必须随 reset/destroy 一起清掉（dispose 契约）
+        this.clearCrossfadeHandoffTimer();
+        this.crossfadeHandoffPending = false;
+        this.crossfadeHandoffSeekTarget = 0;
         this.cancelPrewarm();
         this.audio.src = "";
         this.audio.removeAttribute("src");
@@ -636,10 +665,66 @@ class AudioController extends ControllerBase implements IAudioController {
     }
 
     /**
-     * 交叉完成：清理第二元素、恢复主元素音量、清交叉标志。
-     * seekOffset 由调用方（装配层）计算并转给上层 skipToNext，本方法不碰进度。
+     * 交叉到达主元素 ended：进入交接态，但**不立即摘除次元素**。
+     *
+     * 缺陷 2（交接 70–190ms 静音）的修复：此刻次元素是唯一正在出声的源
+     * （它被淡入到满音量、正播着下一首的前几秒）。若按旧逻辑立即摘除，
+     * 主元素换源 + seek + 起播的几十到上百毫秒内无人出声，形成数字静音。
+     * 现在保留次元素继续出声，等主元素换源并真正起播到接续位置后，
+     * 再由 completeCrossfadeHandoff 原子切换。
+     *
+     * seekOffset 由装配层计算（第二元素实际播放进度），本方法不碰进度。
      */
-    finishCrossfade(_seekOffset: number): void {
+    finishCrossfade(seekOffset: number): void {
+        // 非交叉态（防御）：退化为原来的即时清理，行为与修复前一致
+        if (!this.crossfading || !this.crossfadeAudio) {
+            this.disposeCrossfadeAudio();
+            this.audio.volume = this.crossfadeBaseVolume;
+            this.crossfading = false;
+            this.crossfadeSeconds = 0;
+            this.clearCrossfadeHandoff();
+            return;
+        }
+        // 进入交接态：次元素继续出声，主元素保持淡出末态（不恢复音量）。
+        // crossfading 保持 true，期间所有 volume 写入都被 onvolumechange 抑制，
+        // 不污染用户偏好。
+        this.crossfadeHandoffPending = true;
+        this.crossfadeHandoffSeekTarget = Math.max(0, Number(seekOffset) || 0);
+        this.clearCrossfadeHandoffTimer();
+        // 兜底：换源失败 / 起播事件迟迟不来时不能让次元素永久出声，
+        // 超时后强制收口（宁可留一段静音，也不让音乐卡在次元素上）。
+        this.crossfadeHandoffTimer = setTimeout(() => {
+            this.completeCrossfadeHandoff();
+        }, AudioController.CROSSFADE_HANDOFF_TIMEOUT);
+    }
+
+    /**
+     * 交接态下由主元素的 onplaying / ontimeupdate 驱动判定。
+     * 四个条件（交接态 + 已换源 + 已起播 + 位置到接续点）由纯模块裁决，
+     * 避免把时间判定散落在事件回调里。
+     */
+    private tryCompleteCrossfadeHandoff(): void {
+        if (!this.crossfadeHandoffPending) {
+            return;
+        }
+        const ready = canCompleteCrossfadeHandoff({
+            handoffPending: this.crossfadeHandoffPending,
+            hasNewSource: this.hasSource,
+            isPlaying: this.playerState === PlayerState.Playing && !this.audio.paused,
+            currentTime: this.audio.currentTime,
+            seekTarget: this.crossfadeHandoffSeekTarget,
+        });
+        if (ready) {
+            this.completeCrossfadeHandoff();
+        }
+    }
+
+    /** 真正完成交接：此刻主元素已在正确位置出声，摘除次元素无静音风险 */
+    completeCrossfadeHandoff(): void {
+        if (!this.crossfadeHandoffPending) {
+            return;
+        }
+        this.clearCrossfadeHandoff();
         this.disposeCrossfadeAudio();
         // 精确恢复基准值，不用 getEffectiveVolume()——期间用户偏好可能被改，
         // 但设计文档要求「交叉期结束逐字恢复到交叉开始时的音量」。
@@ -648,8 +733,23 @@ class AudioController extends ControllerBase implements IAudioController {
         this.crossfadeSeconds = 0;
     }
 
+    /** 清交接态与兜底定时器（不动元素/音量，由调用方决定后续） */
+    private clearCrossfadeHandoff(): void {
+        this.crossfadeHandoffPending = false;
+        this.crossfadeHandoffSeekTarget = 0;
+        this.clearCrossfadeHandoffTimer();
+    }
+
+    private clearCrossfadeHandoffTimer(): void {
+        if (this.crossfadeHandoffTimer !== null) {
+            clearTimeout(this.crossfadeHandoffTimer);
+            this.crossfadeHandoffTimer = null;
+        }
+    }
+
     /** 取消交叉：静默清理，恢复主元素音量，不弹任何提示 */
     cancelCrossfade(): void {
+        this.clearCrossfadeHandoff();
         if (!this.crossfading && !this.crossfadeAudio) {
             return;
         }
