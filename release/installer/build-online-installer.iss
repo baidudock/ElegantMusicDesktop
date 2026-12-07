@@ -5,7 +5,7 @@
 
 ; 显示名用新品牌
 #define MyAppName "BaiduDock"
-#define MyAppVersion "1.0.0-beta.7"
+#define MyAppVersion "1.0.0-beta.8"
 #define MyAppPublisher "acientemple"
 #define MyAppURL "https://github.com/baidudock/ElegantMusicFreeDesktop"
 ; exe 名保持 MusicFree：更新器资产命名与覆盖安装都依赖它
@@ -13,7 +13,7 @@
 ; 安装目录保持旧值：改名会让新装落到别处，与既有安装版并存
 #define MyAppInstallDir "MusicFree"
 #ifndef PayloadTag
-  #define PayloadTag "mf-v1.0.0-beta.7"
+  #define PayloadTag "mf-v1.0.0-beta.8"
 #endif
 #ifndef PayloadName
   #define PayloadName "MusicFree-payload.7z"
