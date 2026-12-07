@@ -413,3 +413,62 @@ crossOrigin、不改「全局音量 × 本地增益」模型、不碰音频路�
 脚本与证据（均 `tmp/` 未入库）：`probe-webaudio-volume.js`、
 `no-poll-experiment.js`、`clean-record.js`、`analyze-nopoll.py`、
 `tmp/audio-lab/out/{nopoll-exp.json,capture-clean.wav,clean-analysis.json}`。
+
+
+### 8.7 缺陷 2（交接静音）修复：延迟摘除次元素（2026-12-08）
+
+**结论：交叉态交接静音从 70–190ms 稳定降到 10–20ms，录音「无断层」判据三次
+独立复现全部通过；缺陷 2 在交叉态已消除。关闭态普通切歌空档（120ms）
+不在本次范围，仍为已知问题。**
+
+**根因**（8.5 已定位）：`finishCrossfade()` 在主元素 `onEnded` 时立即
+`disposeCrossfadeAudio()`——摘除此刻唯一正在出声的次元素（已淡入到满音量、
+正播下一首前几秒）；主元素换源 + seek + 起播在其后，中间几十到上百毫秒
+无人出声。
+
+**修法（编排层 + 纯模块，不动音频路径 / 音量模型，红线 4 合规）**：
+
+1. **交接态状态机**（`audio-controller.ts`）：`finishCrossfade(offset)` 不再
+   立即摘除次元素，改为进入交接态——保留次元素继续出声、主元素保持淡出末态、
+   记住接续 seekTarget、启动 15 秒兜底定时器（必须大于装配层取源预算 12 秒，
+   否则慢源时兜底抢跑重新制造静音）。
+2. **就绪判定下沉纯模块**（`crossfade.pure.ts` 新增 `canCompleteCrossfadeHandoff`
+   + 8 条单测）：四条件——交接态 / 主元素已换源 / 已真正起播 / 位置到接续点
+   （容差 0.08s）——全满足才收口，避免摘除过早留静音或过晚放上一首残留。
+3. **双事件驱动**：主元素 `onplaying` 与 `ontimeupdate` 都调
+   `tryCompleteCrossfadeHandoff()`；`onplaying` 可能早于 seek 到位，由
+   `ontimeupdate` 低频兜底。就绪后 `completeCrossfadeHandoff()` 原子执行
+   「摘除次元素 + 精确恢复基准音量 + 清标志」。
+4. **清理契约**：`cancelCrossfade()` / `reset()` / `destroy()` 都清交接态与兜底
+   定时器；`playIndex` 开头的 `cancelCrossfade()` 因上层 `crossfadeActive=false`
+   是 no-op，不会误清交接态——这是方案成立的关键时序（已在代码中注释）。
+
+**验收（新 out 产物，三次独立录音 + 关闭态对照）**：
+
+| 轮次 | 内部静音 | 无断层 | 台阶跳变帧 | 备注 |
+| --- | --- | --- | --- | --- |
+| run1 | 10ms | ✓ | 0 | fadeStart=14.65（正确窗口） |
+| run2 | 20ms | ✓ | 4 | fadeStart=8.86（检测误判，窗口被拉长） |
+| run3 | 10ms | ✓ | 7 | fadeStart=14.66（正确窗口） |
+| 关闭态对照 | 120ms | ✗ | n/a | 普通切歌空档，本次未修 |
+
+- **核心判据「无断层」3/3 通过**，从修复前的 70–190ms 降到 10–20ms，稳定可复现。
+- DOM 层 `verify:crossfade` 12/12：交接后次元素摘除、主元素音量恢复、
+  接续位置非 0、关闭态零副作用——四旁路相关时序无回归。
+- 静态：tsc 0 错、1211 单测（1204 通过 / 7 cancelled）、conventions、
+  eslint 0 error。
+
+**诚实保留的残留（与 8.5/8.6 一致，非本次引入）**：
+- 「无音量台阶」判据仍不稳定（0/4/7 帧）：录音层 A 带包络受 Chromium 音量
+  应用环节干扰，已在 8.6 定性为「应用写入之后的音频栈环节」，应用侧无代码
+  路径可改。修复前为 7–8 帧，本次未使其稳定改善，但也没有证据表明本次使其
+  变差——三次中 fadeStart 有一次误判（8.86s），说明判据本身对录音噪声敏感。
+- **关闭态普通切歌空档（对照 120ms）未修**：它走 `skipToNext` → `playIndex`
+  通用换源路径，不在 crossfade 交接态内；修复需在 ended 前预取下一首源，
+  会改变「关闭态逐字等于现状」的设计契约（D4），回归面覆盖四旁路，属独立
+  一轮，不并入本次。
+- 本次**只改源码 + out 产物**，未 `deploy:portable`、未发版——交付由用户决定。
+
+脚本与证据（均 `tmp/` 未入库）：`verify-crossfade-audio-handoff-run{1,2,3}.json`、
+`verify-crossfade-audio-nocross-handoff.json`、
+`audio-lab/out/capture-handoff-run1.wav`。
