@@ -5,8 +5,8 @@
 
 | 文件 | 体积 | 说明 |
 | --- | --- | --- |
-| `MusicFreeSetup-Online-1.0.0-beta.8.exe` | 约 2.3MB | **在线安装器 stub**：安装时从本仓库的 GitHub Release 下载完整程序包 `MusicFree-payload.7z` 再解压 |
-| `build-offline-installer.iss` | 编译产物约 80MB | **离线安装器**：把程序直接打进安装包，可离线安装。产物 `MusicFreeSetup-1.0.0-beta.8.exe` 作为 Release 资产发布，不入库（单文件太大） |
+| `MusicFreeSetup-Online-1.0.0-beta.9.exe` | 约 2.3MB | **在线安装器 stub**：安装时从本仓库的 GitHub Release 下载完整程序包 `MusicFree-payload.7z` 再解压 |
+| `build-offline-installer.iss` | 编译产物约 80MB | **离线安装器**：把程序直接打进安装包，可离线安装。产物 `MusicFreeSetup-1.0.0-beta.9.exe` 作为 Release 资产发布，不入库（单文件太大） |
 
 ## 为什么在线安装器用 stub
 
@@ -17,13 +17,13 @@
 
 ## 使用
 
-1. 双击 `MusicFreeSetup-Online-1.0.0-beta.8.exe`。
+1. 双击 `MusicFreeSetup-Online-1.0.0-beta.9.exe`。
 2. 保持联网，向导会自动下载程序包（约 69MB，走 GitHub CDN；**大陆网络直连失败时请开代理**）。
 3. 选择安装方式：管理员安装到 Program Files，或免管理员安装到用户目录。
 4. 安装完成后可直接启动 MusicFree。
 
 payload 固定下载地址（写死在 `.iss` 里）：
-`https://github.com/baidudock/ElegantMusicFreeDesktop/releases/download/mf-v1.0.0-beta.8/MusicFree-payload.7z`
+`https://github.com/baidudock/ElegantMusicFreeDesktop/releases/download/mf-v1.0.0-beta.9/MusicFree-payload.7z`
 
 ## 构建 / 发版流程（维护者）
 
@@ -72,17 +72,17 @@ payload 固定下载地址（写死在 `.iss` 里）：
 - `7z\7zr.exe` —— 7-Zip 独立控制台版（LGPL，许可证 `7z\License.txt`），编译进 stub，安装时释放解压 payload。
 - `languages\ChineseSimplified.isl` —— Inno Setup 官方仓库的非官方简中翻译（jrsoftware/issrc，tag is-6_7_3）。
 
-## 实测体积与耗时（2026-12-07，v1.0.0-beta.8）
+## 实测体积与耗时（2026-12-07，v1.0.0-beta.9）
 
 | 项 | 实测 |
 | --- | --- |
 | 打包产物（未压缩） | 278MB / 1588 文件 |
-| `MusicFree-payload.7z`（LZMA2 固体压缩） | **68.6MB**（71,877,070 字节） |
-| 便携 zip | **110.7MB**（116,080,376 字节） |
-| 在线 stub | **2.27MB**（2,378,752 字节） |
-| 离线安装器 | **79.4MB**（83,250,894 字节） |
+| `MusicFree-payload.7z`（LZMA2 固体压缩） | **68.6MB**（71,877,174 字节） |
+| 便携 zip | **110.7MB**（116,080,388 字节，本地打的；CI 产物约 127MB） |
+| 在线 stub | **2.27MB**（2,378,758 字节） |
+| 离线安装器 | **79.4MB**（83,252,508 字节） |
 
-payload SHA256：`C147837C6B52B26728602C6D425FCB1969185C414E92B215364774A47283B448`
+payload SHA256：`8C738D5B3217A47E2CBF5805235801B1216C0A211B8C5F2ACE574175C2BA397B`
 （已写死在 stub 的 `DownloadPage.Add` 第三参数，Inno 下载后自动校验，不符即中止安装。）
 
 > 历史记录（2026-12-02，v1.0.0-beta.7）：payload 68.5MB / 便携 zip 110.6MB / 离线安装器 79.3MB。
