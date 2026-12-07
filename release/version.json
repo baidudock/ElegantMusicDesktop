@@ -1,36 +1,9 @@
 {
-  "version": "1.0.0-beta.9",
+  "version": "1.0.0-beta.10",
   "changeLog": [
-    "## 本期更新",
-    "### 修复",
-    "- **应用内「检查更新」无法自动安装**：这是 beta.7 引入完整性校验时遗留的接口错配 —— 更新候选里记录的摘要是不带算法前缀的裸十六进制，而校验闸门只认 `sha256:...` 格式，两者对不上，导致**即使发布页提供了完整 SHA256，自动更新也会被降级成「请手动下载」**。",
-    "  - 现已修正格式判定，两种形态都能正确识别；",
-    "  - 真机验证：beta.8 实例检查更新可正确发现 beta.9，`verifiable` 与 `installable` 均为 true。",
-    "> **beta.8 用户请在「设置 → 关于」里手动点一次「检查更新」** —— beta.8 自身的闸门判定有上述缺陷，发现不了本版本（但手动下载安装不受影响）。",
-    "### 变更",
-    "- 版本升级至 **1.0.0-beta.9**（仅含上述修复，与 beta.8 功能一致）。",
-    "---",
-    "## 安装方式",
-    "| 资产 | 适用场景 |",
-    "| --- | --- |",
-    "| `MusicFreeSetup-Online-1.0.0-beta.9.exe` | 常规安装，体积小，需联网下载完整程序包 |",
-    "| `MusicFreeSetup-1.0.0-beta.9.exe` | 离线安装，无需联网 |",
-    "| `MusicFree-1.0.0-beta.9-win32-x64-portable.zip` | 便携版，解压即用，不写注册表 |",
-    "| `MusicFree-payload.7z` | 在线安装包下载的完整程序包（供手动安装 / 镜像分发使用） |",
-    "### SHA256",
-    "```",
-    "8c738d5b3217a47e2cbf5805235801b1216c0a211b8c5f2ace574175c2ba397b  MusicFree-payload.7z",
-    "89ec395c419bb68ebc71acb163c689c2ba0ed3247a6e80f1e7215f3bbdbfc1d2  MusicFree-1.0.0-beta.9-win32-x64-portable.zip",
-    "e7c97273f77a9aba59fa12ecbb7fe2715e2f26272032af506a2ecdf95222907a  MusicFreeSetup-1.0.0-beta.9.exe",
-    "8e4a55283aff5cad2551b156ad4dd4b7c43fb29f5632296c1ae4dae7f2b4688b  MusicFreeSetup-Online-1.0.0-beta.9.exe",
-    "```",
-    "校验命令（Windows PowerShell）：",
-    "```powershell",
-    "Get-FileHash .\\MusicFree-payload.7z -Algorithm SHA256",
-    "```",
-    "> 在线安装器内置了 payload 的 SHA256，下载后自动校验，不符即中止安装。"
+    "**Full Changelog**: https://github.com/baidudock/ElegantMusicFreeDesktop/compare/mf-v1.0.0-beta.9...mf-v1.0.0-beta.10"
   ],
   "download": [
-    "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.9"
+    "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.10"
   ]
 }
