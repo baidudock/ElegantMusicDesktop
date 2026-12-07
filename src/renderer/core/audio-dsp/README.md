@@ -243,8 +243,10 @@ src/renderer/core/audio-dsp/
 | --- | --- | --- |
 | `npm run verify:crossfade` | 阶段 2 crossfade 客观验收 | **12/12**：F1 音量恒和、单调交错、交叉后音量精确恢复、接续位置非 0、关闭态零副作用 |
 | `npm run verify:visualization-two-state` | 可视化开 / 关两态回归 + C1 互斥 | **21/21**：音量四档两态零差异、锁屏媒体键两态一致、关态出现第二元素（对照组）/ 开态全程无第二元素 |
+| `npm run verify:release-chain` | 发布链路真机「检查更新」 | **12/12**：旧版实例发现目标版本（版本 / 变更日志 / 下载地址 / 摘要 / 资产名 / `verifiable` / `installable`）、新版实例不反复提示、入库文件未被污染 |
 
-**前置**：`npm run package && npm run deploy:portable`。脚本默认从
+**前置**：`npm run package && npm run deploy:portable`（`verify:release-chain` 还需
+目标版本**已发布到 GitHub Release**，因为它访问真实线上数据）。脚本默认从
 `release/portable/MusicFree.exe` 硬链接镜像出隔离实例（`tmp/verify-*/app`），
 并自生成两首 14s / 440Hz + 660Hz 的 PCM WAV 作为测试音源
 （内容不同、时长 > `CROSSFADE_MIN_DURATION=8`，不需要任何外部素材），
@@ -267,5 +269,9 @@ npm run verify:crossfade -- --app tmp/acceptance-app/MusicFree.exe --audio-dir t
 - 绝不要把 `--app` 指向真实便携版 `release/portable/MusicFree.exe` ——
   脚本会改它的 `config.json` 与 IDB。
 - 共享夹具在 `scripts/lib/acceptance-harness.js`（隔离实例、CDP、页面表达式、报告）。
+- `verify:release-chain` 会改隔离实例 `resources/app/package.json` 的版本号来模拟老用户，
+  共享夹具会**先断开硬链接再写**（PITFALLS B12），并在结束时恢复 + 断言入库文件未污染；
+  启动前会清掉代理环境变量（B11）**且**在隔离实例配置里关掉智能分流（B18），
+  否则三个更新源全失败会被误判成「已最新」。
 - 交叉采样必须基于「刚从本地音乐页双击播放」的干净队列：若先跑 `nexttrack` 媒体键，
   队列指针被推进，「下一首」可能缺失，交叉被白名单拒绝（PITFALLS B17）。

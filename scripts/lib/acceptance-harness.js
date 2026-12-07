@@ -111,7 +111,7 @@ function createIsolatedApp(sourceDir, targetDir) {
  * 准备一套可运行环境。返回的路径全部为绝对路径。
  * 自动生成音频时每次覆盖写（内容恒定），不入库（tmp/ 已 gitignore）。
  */
-function prepareEnvironment(args, workName) {
+function prepareEnvironment(args, workName, options = {}) {
     const workDir = path.join(repoRoot, "tmp", `verify-${workName}`);
     let appDir;
     let exe;
@@ -144,17 +144,19 @@ function prepareEnvironment(args, workName) {
         fs.writeFileSync(configPath, "{}\n", "utf8");
     }
 
-    let audioDir;
+    let audioDir = null;
     let generated = false;
-    if (args.audioDir) {
-        audioDir = path.resolve(repoRoot, args.audioDir);
-        if (!fs.existsSync(audioDir)) {
-            throw new Error(`找不到测试音频目录：${audioDir}`);
+    if (!options.skipAudio) {
+        if (args.audioDir) {
+            audioDir = path.resolve(repoRoot, args.audioDir);
+            if (!fs.existsSync(audioDir)) {
+                throw new Error(`找不到测试音频目录：${audioDir}`);
+            }
+        } else {
+            audioDir = path.join(workDir, "audio");
+            generateTestAudio(audioDir);
+            generated = true;
         }
-    } else {
-        audioDir = path.join(workDir, "audio");
-        generateTestAudio(audioDir);
-        generated = true;
     }
 
     return {
@@ -500,6 +502,23 @@ async function playFirst(evaluate) {
 
 /* ---------------- 报告 ---------------- */
 
+/**
+ * 改隔离实例 resources/app/package.json 的 version（Electron app.getVersion() 读它）。
+ * 隔离实例是硬链接镜像（PITFALLS B12）：必须**先删再写**，否则写穿 inode，
+ * 把入库的 release/portable/resources/app/package.json 一起改坏。
+ */
+function setInstanceVersion(pkgPath, version) {
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+    const before = pkg.version;
+    const nlink = fs.statSync(pkgPath).nlink;
+    pkg.version = version;
+    // 与入库文件一致的格式：2 空格缩进 + 末尾换行
+    const content = JSON.stringify(pkg, undefined, 2) + "\n";
+    fs.rmSync(pkgPath); // 断开硬链接
+    fs.writeFileSync(pkgPath, content, "utf8");
+    return { before, wasHardlink: nlink > 1 };
+}
+
 /** 报告里的路径统一写成相对仓库根、正斜杠，避免把本机绝对路径写进产物 */
 function pathRelative(p) {
     return path.relative(repoRoot, p).replace(/\\/g, "/");
@@ -547,6 +566,7 @@ module.exports = {
     waitPlaying,
     seedAndReload,
     playFirst,
+    setInstanceVersion,
     pathRelative,
     makeReporter,
 };
