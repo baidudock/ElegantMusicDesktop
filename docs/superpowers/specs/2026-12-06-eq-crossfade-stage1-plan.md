@@ -35,8 +35,15 @@
   故 `audioContextCount` 不能区分可视化开/关，「使用强度」本质是**长期行为统计**，
   需埋点而非单次基线。
 
-  即便 ① ② 已补，③ 这一条仍足以支撑**范围收敛维持为「crossfade 优先、均衡器搁置」**：
-  阶段 3 的准入卡点不是数据缺失，而是**观测维度不对**（需时间序列而非快照）。
+  ④ **G4 已加埋点**（`src/renderer/core/visualization-usage/`）——
+  主进程按窗口生命周期下发 `VisualizationWindowOpened/Closed` command，
+  主窗口只记「开了多久」（会话数 / 累计时长 / 自然日分桶）→ IndexedDB；
+  **不记窗口位置 / 尺寸 / 效果名 / 频谱 / 歌名**，不碰音频链路。
+  真机验证：开 8 秒 → 落库 `sessions=1 / durationMs=8069`，5 项判定全过。
+
+  即便 ① ② 已补，③ 这一条仍支撑**范围收敛维持为「crossfade 优先、均衡器搁置」** ——
+  但性质变了：卡点已从「观测维度不对 / 无法观测」变成「**观测器就位，等数据**」。
+  埋点零成本、零侵入，可长期挂着；累计时长跨过阈值后重跑 `summarizeUsage` 即得判据。
 
 本轮交付的是**阶段 1 隔离骨架**：`src/renderer/core/audio-dsp/`（默认关闭、零行为改动、
 可静态验收），以及 §七 的 D1–D5 拍板结果。它与阶段 0 探针的关系是：
@@ -79,7 +86,7 @@
 | G1 基线留存 | ✅ | `verify:stage0` 五项 check + 四项零触碰复核全过，`docs/stage0-baseline.json` 已入库；有音源复跑基线 `docs/stage0-baseline-with-source.json` 亦全过 |
 | G2 关闭态零差异 | ✅（自动化部分） | `verify:desktop` 7/7、`verify:isolation` 13/13；人工全量回归待有音源真机补做 |
 | G3 音源分布 | ✅ 识别能力补齐 + 真实分布已观测（置信度中） | 本地 `file:`（有音源基线，`observedRealPlayback=true`）+ 跨域 `https`（tmp 夹具注入，`crossOrigin=null`）均正确识别 → 判据满足。**2026-12-07 真实分布**：22 首采样 `file:` 10 / 同源转发 12 / **跨域 CDN 0**（`docs/stage0-baseline-g4-and-origin.json`）；用户真实统计 36 首全在线平台。样本 22 首 / 周期 1 天，「未下载且无请求头」的真跨域组合未采到 → 维持收敛：**只做 crossfade 方案 B，跳过均衡器**（D5 不变） |
-| G4 可视化强度 | ⚠️ **仍缺（缺口性质已查清）** | 三态实测（关 / 改配置 / 真开窗口）：`alive` AudioContext **恒为 1** —— `startVisualizationService()` 无条件启动、元素 `playing` 即 attach，分析链路在「可视化关闭」时已存在；`audioContextCount` 因此**不能**区分可视化开/关。「使用强度」是**长期行为统计**（打开频率 × 时长），需埋点而非单次基线 → **均衡器继续搁置，不排期方案 E**（D1） |
+| G4 可视化强度 | 🟡 **采样器已就位，待累积期数据** | 三态实测查明 `alive` AudioContext **恒为 1**（分析链路无条件建立），`audioContextCount` 不能区分开/关。**2026-12-07 已加埋点**（`core/visualization-usage/`）：主进程按窗口生命周期下发 command，主窗口只记会话数与时长 → IndexedDB；真机验证开 8 秒落库 `sessions=1 / durationMs=8069`。强度档位需累计时长跨过阈值（rare 30min / occasional 5h）才有判据 → **均衡器暂不放开，待累积数据后复评 D1/D5** |
 | G5 决策拍板 | ✅ | 用户拍板 D3 = 允许改切歌调度，其余按最稳定；D1–D5 全部定稿 |
 
 **判定：Go，但范围收敛维持为「默认关闭骨架 + crossfade 路线优先、均衡器搁置」。**

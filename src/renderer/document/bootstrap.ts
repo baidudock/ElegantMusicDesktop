@@ -26,6 +26,7 @@ import { setupPlayStats } from "@renderer/core/play-stats";
 import { setupAbLoop } from "@renderer/core/ab-loop";
 import { installStage0Probe } from "@renderer/core/stage0-probe";
 import { setupAudioDsp } from "@renderer/core/audio-dsp";
+import { setupVisualizationUsage } from "@renderer/core/visualization-usage";
 
 setAutoFreeze(false);
 
@@ -81,6 +82,10 @@ export default async function () {
 
     // 可视化：把播放中的音频接上分析链路（不介入播放本身）
     startVisualizationService();
+
+    // 可视化使用强度统计：只记「开了多久」，不碰音频链路。
+    // 回答 G4「用户是否常用可视化」—— 阶段 3 均衡器准入的唯一卡点。
+    setupVisualizationUsage();
 
     // 自动更新插件
     if (AppConfig.getConfig("plugin.autoUpdatePlugin")) {

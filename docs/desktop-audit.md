@@ -676,6 +676,40 @@ Electron 集成层（窗口真实创建、IPC 真实往返）仍只能靠冒烟�
   顺带给阶段 3 一条硬约束：若做需要在新源就绪前介入的均衡器（如预挂载），
   必须按在线源最坏情况（~1.1s）设计，不能按本地源（~54ms）。
 
+**G4 埋点落地（2026-12-07，解开阶段 3 准入僵局）**：
+
+- 背景：G4「可视化使用强度」是阶段 3 均衡器开工的**唯一卡点**。
+  2026-12-07 前一轮观测已查明：`alive` AudioContext **恒为 1**
+  （`startVisualizationService()` 无条件启动、元素 `playing` 即 attach），
+  `audioContextCount` **不能**区分可视化开/关；
+  「使用强度」本质是**长期行为统计**，单次基线永远答不了。
+- 方案：加**长期埋点**，而不是再做一次单次观测。
+  主进程是窗口生命周期的权威来源 —— 它在窗口显示 / 关闭的当口下发
+  `VisualizationWindowOpened/Closed` command，主窗口只负责计时与落库。
+  不用配置项推断：配置会被回写、有延迟、还会被手改。
+- 实现：`src/renderer/core/visualization-usage/`（三层，与 play-stats 同构）
+  - `pure.ts` —— 零依赖聚合：会话时长钳制（上限 12h 防「开着忘了关」污染）、
+    最短 1s 防误触灌水、按自然日分桶、保留天数上限 400；
+    强度分档 `never / rare / occasional / frequent`（阈值 30min / 5h，按**总时长**而非会话数 ——
+    一天开 20 次每次 2 秒与一周一次每次 1 小时，后者才真的与均衡器冲突）。
+  - `runtime.ts` —— 会话在**关闭时结算**（开着期间只记起始时间），
+    这样崩溃 / 强杀不会把统计永久卡在一个会话里；重复开启事件忽略。
+  - `index.ts` —— 装配：只订阅两个 command，不订阅播放器事件、不读播放状态。
+- **隐私口径**：只记「什么时候开的、开了多久」，不记窗口位置 / 尺寸 / 效果名 /
+  频谱数据 / 歌名。统计结果只有会话数、累计时长、活跃天数。
+- 机器防线：48 项新单测（pure 30 + runtime 12 + assembly 6）。
+  装配层额外断言「源码不出现 `captureStream` / `AudioContext` /
+  `createMediaElementSource` / `crossOrigin` / `new Audio` / `AnalyserNode`」
+  与「不出现 `trackPlayer` / `PlayerEvents`」—— 埋点不得碰音频链路。
+- **真机验证**（隔离测试实例）：点可视化按钮 → 窗口 target 创建 →
+  保持 8 秒 → 再点关闭 → 读 IndexedDB 得
+  `sessions=1 / durationMs=8069 / days["2026-12-07"].sessions=1`，5 项判定全过。
+- 准入结论变化：均衡器**暂不放开**，但卡点性质从「观测维度不对 / 无法观测」
+  变为「**观测器就位，等待数据**」—— 埋点零成本零侵入，可长期挂着，
+  累计时长跨过阈值后重跑 `summarizeUsage` 即得判据。
+- 回归：1185 单测全过（原 1137 + 新 48）、tsc 0 错、conventions 通过；
+  真机 `verify:desktop` 7/7、`verify:isolation` 13/13。
+
 ---
 
 ## 三、已确认做得好的地方

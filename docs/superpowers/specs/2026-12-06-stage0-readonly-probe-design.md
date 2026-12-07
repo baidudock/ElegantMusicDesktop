@@ -124,6 +124,11 @@ AudioContext 数量、切歌时序），确认 C1/C2 的实际表现后再决定
     `startVisualizationService()` 在主窗口 bootstrap 中无条件启动、元素 `playing` 即 attach，
     分析链路在「可视化关闭」时已存在；`audioContextCount` 因此不能区分可视化开/关。
     「使用强度」属长期行为统计，需埋点而非单次基线。
+  - **G4 埋点已落地（2026-12-07）**：`src/renderer/core/visualization-usage/` ——
+    主进程按窗口生命周期下发 `VisualizationWindowOpened/Closed` command，
+    主窗口只记会话数与使用时长 → IndexedDB `visualizationUsage`；
+    真机验证开 8 秒 → `sessions=1 / durationMs=8069`。
+    埋点不碰音频链路（装配层有机器防线断言），只记时间不记内容。
 - `mediaResourceTimeline` 只是媒体资源加载时序的近似，不等于精确切歌时序；
   拿不到时列 caveat，不编造数据。
 - `audioContextCount` 依赖 CDP WebAudio domain；环境不支持时记 `null` 并列 caveat。

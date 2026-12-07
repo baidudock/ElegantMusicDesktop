@@ -706,6 +706,9 @@ class WindowManager implements IWindowManager {
             AppConfig.setConfig({
                 "visualization.enabled": false,
             });
+            // 可视化使用强度统计：关闭是会话的终点。
+            // 主进程是窗口生命周期的权威来源，这里发命令让主窗口结算会话时长。
+            messageBus.sendCommand("VisualizationWindowClosed", Date.now());
         });
 
         WindowManager.visualizationWindow = visualizationWindow;
@@ -733,6 +736,10 @@ class WindowManager implements IWindowManager {
         AppConfig.setConfig({
             "visualization.enabled": true,
         });
+        // 可视化使用强度统计：会话的起点。
+        // 放在「窗口确实可见」之后 —— 新建窗口时它还没 show，
+        // 但会话时长只关心「用户看得见可视化」的时间。
+        messageBus.sendCommand("VisualizationWindowOpened", Date.now());
     }
 
     public closeVisualizationWindow() {

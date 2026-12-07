@@ -74,6 +74,16 @@ export interface ICommand {
    * 可视化窗口用它登记订阅，之后才能收到 visualizationFrame 消息。
    */
   SubscribeVisualization: void;
+  /**
+   * 可视化窗口已开启（主进程 → 主窗口）。
+   * 用于统计可视化使用强度：只带时间戳，不带任何内容。
+   */
+  VisualizationWindowOpened: number;
+  /**
+   * 可视化窗口已关闭（主进程 → 主窗口）。
+   * 用于结算可视化使用会话时长。
+   */
+  VisualizationWindowClosed: number;
 }
 
 // 内部使用的消息
