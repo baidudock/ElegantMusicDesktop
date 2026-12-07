@@ -22,6 +22,7 @@
     "verify:visualization-coupling": "node --experimental-strip-types scripts/visualization-audit/run.mjs",
     "verify:conventions": "node scripts/verify-conventions.js",
     "verify:crossfade": "node scripts/verify-crossfade.js",
+    "verify:crossfade-audio": "node scripts/verify-crossfade-audio.js",
     "verify:visualization-two-state": "node scripts/verify-visualization-two-state.js",
     "verify:release-chain": "node scripts/verify-release-chain.js",
     "verify:desktop": "node scripts/verify-desktop-smoke.js",

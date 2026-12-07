@@ -243,6 +243,7 @@ src/renderer/core/audio-dsp/
 | --- | --- | --- |
 | `npm run verify:crossfade` | 阶段 2 crossfade 客观验收 | **12/12**：F1 音量恒和、单调交错、交叉后音量精确恢复、接续位置非 0、关闭态零副作用 |
 | `npm run verify:visualization-two-state` | 可视化开 / 关两态回归 + C1 互斥 | **21/21**：音量四档两态零差异、锁屏媒体键两态一致、关态出现第二元素（对照组）/ 开态全程无第二元素 |
+| `npm run verify:crossfade-audio` | crossfade **录音取证**（系统实际输出的声音） | **4/4**：无爆音（样本跳变 < 正弦上限）、无从头重播（指纹位置 4→5→6→7 持续前进）；**「无音量台阶」「无断层」当前判为不通过** —— 查出包络阶梯化与交接 150ms 空档（见设计文档 §8.5） |
 | `npm run verify:release-chain` | 发布链路真机「检查更新」 | **12/12**：旧版实例发现目标版本（版本 / 变更日志 / 下载地址 / 摘要 / 资产名 / `verifiable` / `installable`）、新版实例不反复提示、入库文件未被污染 |
 
 **前置**：`npm run package && npm run deploy:portable`（`verify:release-chain` 还需
@@ -269,6 +270,10 @@ npm run verify:crossfade -- --app tmp/acceptance-app/MusicFree.exe --audio-dir t
 - 绝不要把 `--app` 指向真实便携版 `release/portable/MusicFree.exe` ——
   脚本会改它的 `config.json` 与 IDB。
 - 共享夹具在 `scripts/lib/acceptance-harness.js`（隔离实例、CDP、页面表达式、报告）。
+- `verify:crossfade-audio` 需要 **Windows 立体声混音**（系统回环）已启用、
+  `ffmpeg` 与 `python` 在 PATH；它把系统实际送出的声音录成 WAV 再判定，
+  录音留在 `tmp/audio-lab/out/` 供人耳回放对照；
+  `--no-cross` 为关闭态对照（用于区分「crossfade 引入的问题」与「换源路径的通病」）。
 - `verify:release-chain` 会改隔离实例 `resources/app/package.json` 的版本号来模拟老用户，
   共享夹具会**先断开硬链接再写**（PITFALLS B12），并在结束时恢复 + 断言入库文件未污染；
   启动前会清掉代理环境变量（B11）**且**在隔离实例配置里关掉智能分流（B18），
