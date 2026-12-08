@@ -435,21 +435,65 @@ def analyze_capture(wav_path, fade_seconds=3.0):
     )
     result["expectedFadeSeconds"] = fade_seconds
     if fade_start is None or fade_end is None:
-        # 没有交叉窗口（例如关闭态普通切歌）时，
-        # 「有声区内部静音间隙」这一条仍然成立且最有价值 ——
-        # 它正是「切歌时有没有空档」的答案，所以先把它算出来再返回。
+        # 没有交叉窗口（关闭态普通切歌 / 或交叉压根没发生）。
+        #
+        # 两条口径并用，互相校验：
+        #  ① 宽带 RMS 内部静音（internal_silence_gap）—— 受录音底噪影响，
+        #     底噪高于峰值的 1% 时会把真实空档「填平」，只能作为辅助。
+        #  ② 窄带指纹边界（a_end → b_onset）—— 底噪是宽带的，单频 Goertzel
+        #     幅度很低，因此对底噪免疫，用它算切歌空档更可信。
         gap_ms, gap_at, _thr = internal_silence_gap(env)
         result["internalSilenceMs"] = round(gap_ms, 1)
         result["internalSilenceAt"] = gap_at
-        result["dropoutVerdict"] = gap_ms <= 60.0
-        result["error"] = "未能定位交叉窗口（录音里找不到 A 的淡出）"
+
+        a_end = None
+        for t, av in zip(a_times, a_amps):
+            if av >= a_base * 0.10:
+                a_end = t
+        b_onset = None
+        b_first_freq = None
+        if a_end is not None:
+            b_freqs = all_slot_freqs()
+            probe_end = min(t_voice_end, a_end + 3.0)
+            t = max(0.0, a_end - 0.05)
+            while t + DETECT_FRAME_MS / 1000.0 <= probe_end:
+                p0 = int(t * rate)
+                best_f, best_amp = None, 0.0
+                for f in b_freqs:
+                    amp = goertzel_amp(mono, p0, frame, f, rate)
+                    if amp > best_amp:
+                        best_amp, best_f = amp, f
+                if best_amp >= a_base * 0.10:
+                    b_onset = t + DETECT_FRAME_MS / 2000.0
+                    b_first_freq = best_f
+                    break
+                t += 0.01
+        fingerprint_gap_ms = (
+            round((b_onset - a_end) * 1000, 1)
+            if (a_end is not None and b_onset is not None) else None
+        )
+        result["aEnd"] = round(a_end, 3) if a_end is not None else None
+        result["bOnset"] = round(b_onset, 3) if b_onset is not None else None
+        result["fingerprintGapMs"] = fingerprint_gap_ms
+        result["bFirstFreq"] = round(b_first_freq, 1) if b_first_freq else None
+        result["bStartsFromZero"] = (
+            bool(b_first_freq) and abs(b_first_freq - slot_freq(0)) <= FREQ_STEP / 2
+        )
+
+        # 无断层：优先用指纹口径；拿不到指纹边界时退回宽带口径。
+        effective_gap = fingerprint_gap_ms if fingerprint_gap_ms is not None else gap_ms
+        result["effectiveGapMs"] = effective_gap
+        result["dropoutVerdict"] = effective_gap <= 60.0
+        result["ok"] = fingerprint_gap_ms is not None
+        if fingerprint_gap_ms is None:
+            result["error"] = "未能定位切歌边界（A 带消失后 3 秒内没检测到 B 指纹）"
         result["verdicts"] = {
             "noVolumeStep": None,
             "noClick": None,
             "noDropout": result["dropoutVerdict"],
-            "noReplayFromStart": None,
+            "noReplayFromStart": result["bStartsFromZero"] if result["ok"] else None,
         }
-        result["allPass"] = result["dropoutVerdict"]
+        result["allPass"] = all(v is True for v in result["verdicts"].values())
         return result
 
     # --- B 的起播点：指纹首次可靠出现 ---

@@ -65,20 +65,65 @@ async function runRound(enabled, env) {
         await H.sleep(1500);
 
         if (!enabled) {
-            // 关闭态：切歌全程不出现第二元素
+            // 关闭态：静默预交接上线后，**允许**出现第二元素（它是下一首的
+            // 预加载元素），但必须守住三条零副作用契约：
+            //  ① 切歌前全程不 play()（paused=true）——绝不提前出声；
+            //  ② 切歌前音量恒为 0；
+            //  ③ 主元素音量不被改动（不衰减、不静音）。
             let sawSecondary = false;
+            const baseVolume = await evaluate(
+                "(() => (window.ad ? window.ad.volume : null))()",
+            );
+            const baseSrc = await evaluate(
+                "(() => (window.ad ? window.ad.currentSrc : null))()",
+            );
+            const samples = [];
             const deadline = Date.now() + 30000;
             while (Date.now() < deadline) {
                 const s = await evaluate(H.EXP.SAMPLE);
-                if (s.secondary) {
-                    sawSecondary = true; break; 
-                }
-                await H.sleep(200);
+                samples.push(s);
+                if (s.secondary) sawSecondary = true;
+                await H.sleep(150);
             }
-            round.closedSecondary = sawSecondary;
+            round.closedSamples = samples.length;
+            // 「切歌前」用主元素进度界定（ct 在 0.5s 之后、距结尾 0.35s 之前，
+            // 且仍是同一首）。用 ended / currentSrc 判定会在「清 src → 换 src」
+            // 的异步窗口里读到不一致快照，产生假失败。
+            const isPreSwitch = (s) => {
+                const ct = Number(s.primary?.currentTime);
+                const dur = Number(s.primary?.duration);
+                return (
+                    Number.isFinite(ct) && Number.isFinite(dur) &&
+                    ct > 0.5 && ct < dur - 0.35 &&
+                    s.primary?.currentSrc === baseSrc
+                );
+            };
+            const pre = samples.filter(isPreSwitch);
+            const preWithSec = pre.filter((s) => s.secondary);
+            const preAudible = preWithSec.filter(
+                (s) => s.secondary.paused !== true || Number(s.secondary.volume) > 0,
+            );
+            const preVolumes = pre.map((s) => Number(s.primary.volume));
             assert(
-                "关闭态：切歌全程不出现第二元素（零副作用）",
-                !sawSecondary,
+                "关闭态：预加载元素出现（下一首提前加载生效）",
+                sawSecondary && preWithSec.length > 0,
+                `总采样 ${samples.length} 切歌前 ${pre.length}（含预加载 ${preWithSec.length} 次）`,
+            );
+            assert(
+                "关闭态：切歌前预加载全程静音（paused 且音量 0）",
+                preWithSec.length > 0 && preAudible.length === 0,
+                `切歌前出声 ${preAudible.length} 次`,
+            );
+            assert(
+                "关闭态：切歌前主元素音量恒为基准（无衰减/无静音）",
+                preVolumes.length > 0 && preVolumes.every((v) => Math.abs(v - baseVolume) < 1e-6),
+                `基准=${baseVolume} 范围=[${Math.min(...preVolumes)},${Math.max(...preVolumes)}]`,
+            );
+            const afterClosed = await evaluate(H.EXP.SAMPLE);
+            assert(
+                "关闭态：切歌后只剩主元素（预加载元素已摘除）",
+                afterClosed.audioWithSrc <= 1,
+                `audioWithSrc=${afterClosed.audioWithSrc}`,
             );
             ws.close();
             return round;

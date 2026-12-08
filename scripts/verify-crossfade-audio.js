@@ -285,15 +285,34 @@ function startRecording(outWav, device, seconds) {
         report.analysis = analysis;
 
         const v = analysis.verdicts || {};
-        assert("录音里有声音", !analysis.error, analysis.error || "");
-        assert("无音量台阶（淡出包络连续）", v.noVolumeStep === true,
-            `淡出窗口 ${analysis.envelopeFrameCount} 帧中跳变帧=${analysis.envelopeJumpFrames}（阈值 3）` +
-            ` 中位帧差=${analysis.envelopeMedianDiff} 最大帧差=${analysis.envelopeMaxDiff}`);
-        assert("无爆音（样本跳变未超正弦上限）", v.noClick === true,
-            `最大跳变=${analysis.maxSampleJump} 理论上限=${analysis.theoreticalSineJump}`);
-        assert("无断层（有声区内部无静音间隙）", v.noDropout === true,
-            `内部静音=${analysis.internalSilenceMs}ms @${analysis.internalSilenceAt}s（阈值 60ms）`);
-        if (!noCross) {
+        if (noCross) {
+            // 关闭态判据与交叉态不同：没有淡出包络，核心是「切歌空档」与
+            // 「下一首是否从第 0 秒开始」。空档优先用窄带指纹边界
+            // （对录音底噪免疫），宽带 RMS 静音仅作旁证输出。
+            assert(
+                "切歌边界可测（A 带消失后检测到 B 指纹）",
+                analysis.ok === true,
+                analysis.error || `A 末=${analysis.aEnd}s B 起=${analysis.bOnset}s`,
+            );
+            assert(
+                "无断层（切歌空档 ≤60ms）",
+                v.noDropout === true,
+                `指纹空档=${analysis.fingerprintGapMs}ms（宽带静音=${analysis.internalSilenceMs}ms，阈值 60ms）`,
+            );
+            assert(
+                "下一首从第 0 秒开始（关闭态语义不变）",
+                v.noReplayFromStart === true,
+                `B 首槽频率=${analysis.bFirstFreq}Hz`,
+            );
+        } else {
+            assert("录音里有声音", !analysis.error, analysis.error || "");
+            assert("无音量台阶（淡出包络连续）", v.noVolumeStep === true,
+                `淡出窗口 ${analysis.envelopeFrameCount} 帧中跳变帧=${analysis.envelopeJumpFrames}（阈值 3）` +
+                ` 中位帧差=${analysis.envelopeMedianDiff} 最大帧差=${analysis.envelopeMaxDiff}`);
+            assert("无爆音（样本跳变未超正弦上限）", v.noClick === true,
+                `最大跳变=${analysis.maxSampleJump} 理论上限=${analysis.theoreticalSineJump}`);
+            assert("无断层（有声区内部无静音间隙）", v.noDropout === true,
+                `内部静音=${analysis.internalSilenceMs}ms @${analysis.internalSilenceAt}s（阈值 60ms）`);
             assert("无从头重播（内容位置继续前进）", v.noReplayFromStart === true,
                 `接续后首个位置=${analysis.firstContentPosAfterFade} 期望≥${analysis.expectedContentPos}`);
         }

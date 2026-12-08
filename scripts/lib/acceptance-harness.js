@@ -377,7 +377,7 @@ const EXP = {
     const primary = window.ad || null;
     const secondary = audios.find(a => a !== primary && !!a.currentSrc) || null;
     const toInfo = (a) => a ? ({
-        volume: a.volume, paused: a.paused, currentTime: a.currentTime,
+        volume: a.volume, paused: a.paused, ended: a.ended, currentTime: a.currentTime,
         duration: Number.isFinite(a.duration) ? a.duration : null,
         hasSrc: !!a.currentSrc, currentSrc: a.currentSrc,
     }) : null;
@@ -385,7 +385,12 @@ const EXP = {
         audioCount: audios.length,
         audioWithSrc: audios.filter(a => !!a.currentSrc).length,
         primary: toInfo(primary),
-        secondary: secondary ? { volume: secondary.volume, currentSrc: secondary.currentSrc } : null,
+        secondary: secondary ? {
+            volume: secondary.volume,
+            currentSrc: secondary.currentSrc,
+            paused: secondary.paused,
+            readyState: secondary.readyState,
+        } : null,
     };
 })()`,
 
