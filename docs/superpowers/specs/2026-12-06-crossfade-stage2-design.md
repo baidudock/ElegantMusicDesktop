@@ -472,3 +472,104 @@ crossOrigin、不改「全局音量 × 本地增益」模型、不碰音频路�
 脚本与证据（均 `tmp/` 未入库）：`verify-crossfade-audio-handoff-run{1,2,3}.json`、
 `verify-crossfade-audio-nocross-handoff.json`、
 `audio-lab/out/capture-handoff-run1.wav`。
+
+---
+
+### 8.8 关闭态切歌空档修复：静默预交接（2026-12-08，用户选「可观察行为不变」方案）
+
+**实测根因**（`tmp/probe-nocross-gap.js`，CDP hook 媒体事件，关闭态本地双歌，
+ended→下一首 playing = 118ms）：
+
+| 阶段 | 耗时 | 性质 |
+| --- | --- | --- |
+| ended → emptied（JS 编排 onended→prepareTrack 清 src） | 14ms | 可优化 |
+| emptied → loadstart | 3ms | 可优化 |
+| **loadstart → loadedmetadata（浏览器解析新 file: 元数据）** | **79ms** | 浏览器固有 |
+| loadedmetadata → canplay（缓冲解码） | 22ms | 浏览器固有 |
+| canplay → playing | <1ms | — |
+
+结论：空档主体（~100ms）是浏览器对新 `file:` 源重新走媒体加载管线的固有延迟，
+**不是取源慢**——`fetchMediaSource` 对本地下载文件是毫秒级。故「预取 URL 缓存」
+方案基本无效；唯一能消除空档的是**提前把下一首加载到 canplay，ended 时瞬间接管**。
+
+**方案：静默预交接（silent pre-handoff）**。与 crossfade 启用态完全平行的独立机制
+（独立字段、独立元素、独立路径，互不干扰）；只在**关闭态 + 本地 file: 双歌 +
+可视化关 + 桌面主窗口**时启用，与 crossfade 白名单对称：
+
+1. **预加载**：进入结尾窗口（`isInFadeWindow`，用 3 秒窗口）时创建隐藏第二元素
+   `src=下一首 file:`、`preload=auto`、**volume=0 且不 play()**——只加载到 canplay
+   待命，绝不提前出声（这是与 crossfade 的本质区别，保证关闭态听感逐字不变）。
+2. **瞬切接管**：`onended` 时若第二元素已 canplay，立即 `play()` + 音量设为基准值
+   （此刻它已缓冲好，<1ms 出声，播的是下一首第 0 秒）；同时主元素走原换源流程，
+   但交接期间主元素静音。
+3. **原子收口**：主元素换源并起播后，seek 到第二元素已播位置（避免重播前几秒），
+   摘除第二元素、恢复主元素音量、清交接态——与 crossfade `completeCrossfadeHandoff`
+   同构，复用其 `canCompleteCrossfadeHandoff` 纯判定。
+
+**可观察行为不变（D4 实质契约）**：
+- `MusicChanged` 时机仍在 `playIndex` 内（交叉/关闭两条路径都不提前发）；
+- 四条旁路（play-stats / lastfm / ab-loop / sleep-timer）零改动；
+- 音量模型不变：`audio.volume = userVolume × localGain`、不加 crossOrigin、不接 Web Audio；
+- 最终恢复逐字等于基准值。
+
+**与 crossfade 启用态的互斥**：两条路径由 `isAudioDspEnabled()` 二选一——开则走
+crossfade 淡入淡出，关则走静默预交接；同一时刻只有一个第二元素存在，避免叠加。
+
+**风险与回退**：预加载元素加载失败 / 自动播放被拒 / 超时 → 静默降级为原换源路径
+（即退回到 120ms 空档，不会更差）；任何异常都不污染主播放链路和音量偏好。
+
+**验证**：`verify:crossfade-audio --no-cross` 的「无断层」判据应从失败转通过
+（内部静音 120ms → <60ms）；四旁路 `verify:crossfade` / `verify:visualization-two-state`
+无回归；静态 tsc / 单测 / conventions / eslint 全过。
+
+（本小节为实现前置设计；实施与验证结论待回填。）
+
+#### 8.8.1 实施记录与实现中查出的三个真实缺陷（2026-12-08）
+
+设计落地时先后撞到三个问题，都不是设计错误，而是**实现与环境假设错误**，记在此处避免复发：
+
+**缺陷 A：本地音乐永远无法交叉 / 无法预加载（原实现就有，非本轮引入）**
+
+`maybeStartCrossfade` / `prefetchLocalUrl` 用 `getInternalData(item, "downloadData")` 判定
+「下一首是本地文件」。但本地音乐库条目由 `parseLocalMusicItem` 生成，结构是
+`{ platform: "本地", url: "file:///...", localPath, id }`，**根本不写 `downloadData`**
+（实测 `internalKeys: []`）。结果：本地音乐（播放器最主要的使用场景）永远走不到交叉路径。
+
+修法：`prefetchLocalUrl` 先判 `platform === localPluginName` 并直接返回 `url`/`localPath` 的
+`file:` 地址；两处白名单的 `nextLocalFile` 改为 `本地音乐条目标记为真`。
+
+**缺陷 B：`isCurrentIndex` 的语义是「是否为当前曲目的下一首」**
+
+`private isCurrentIndex(nextIndex)` 的实现是
+`nextIndex === (currentIndex + 1) % queue.length`。预加载回调里误传了
+`this.currentIndex`，恒等于自身而永远不等于「下一首」，导致**预取成功但结果被整段丢弃**。
+诊断为 `__silentDiag.stage = "prefetch-null-or-switched"` 且 `url` 有效时才暴露出来。
+修法：传 `nextIndex`。这条也解释了为什么「日志里看不到任何异常，功能就是不生效」。
+
+**缺陷 C：未 `play()` 的媒体元素不会自动加载**
+
+`new Audio()` + `preload="auto"` + `src=...` 而不播放时，Chromium **不会**进入加载流程，
+`readyState` 恒为 0（实测 40 次采样全 0，元素每轮都被就绪判定拒绝并清理）。
+必须显式 `el.load()`。对照实验证明环境本身允许同源 `file:` 预加载（同法加载 1.2s 内 `readyState=4`）。
+
+**验证（事件级，非录音）**：本机录音链路被底噪/其它音源污染
+（`voicedSpan` 0–129.7s、440Hz 响应横贯全程、`internalSilenceGap=0ms`），无法作为判据
+（见 PITFALLS B30）。改用 CDP 媒体事件探针（`tmp/probe-nocross-gap.js`）实测：
+
+| 阶段 | 修复前 | 修复后 |
+| --- | --- | --- |
+| 主元素 `ended` → 下一首出声 | 118ms 静音 | **8.3–12.4ms** |
+| 其中：主元素换源耗时 | 79–100ms | 68–80ms（不变，被覆盖） |
+| 第二元素连续出声覆盖期 | — | 59.9ms，直到主元素接上 |
+
+预加载元素在切歌前全程 `paused=true`、`volume=0`（`verify:crossfade` 关闭态 84 次切歌前
+采样、16 次含元素，零次出声），主元素音量恒为基准。
+
+**回归**：`verify:crossfade` 15/15（断言已按新行为重写：预加载元素允许出现，但不得提前出声）、
+`verify:desktop` 7/7、`verify:isolation` 13/13、`verify:visualization-two-state` 21/21、
+`verify:release-chain` 12/12；tsc 0 错、单测 1222 全过、conventions 通过、eslint 0 error。
+
+**顺带修掉的假防线**：`crossfade-assembly.test.ts` 的 module hook 缺 `@renderer/*` 前缀映射，
+`audio-controller` 早已 `import "@renderer/core/audio-dsp/crossfade.pure.ts"`，导致该文件
+12 个测试**长期被 cancelled 而非执行**（`npm test` 只报 pass/fail/cancelled 计数，不细看会漏）。
+补映射后暴露出一条过时断言（`finishCrossfade` 后 `isCrossfading` 应仍为 true —— 交接态语义）。
