@@ -14,6 +14,8 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import * as nodeModule from "node:module";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const registerHooks = (nodeModule as any).registerHooks as (hooks: any) => void;
 const mk = (code: string) => "data:text/javascript," + encodeURIComponent(code);
@@ -24,6 +26,9 @@ class FakeAudio {
     volume = 1;
     paused = true;
     ended = false;
+    // HTMLMediaElement 就绪语义：3=HAVE_FUTURE_DATA（可近乎瞬间起播）
+    readyState = 3;
+    networkState = 2; // NETWORK_LOADING（非失败态）
     preload = "";
     controls = false;
     style: Record<string, string> = {};
@@ -40,6 +45,28 @@ class FakeAudio {
     onratechange: (() => void) | null = null;
     playResult: Promise<void> = Promise.resolve();
     playCalls = 0;
+    private listeners = new Map<string, Array<() => void>>();
+    addEventListener(type: string, cb: () => void) {
+        const list = this.listeners.get(type) ?? [];
+        list.push(cb);
+        this.listeners.set(type, list);
+    }
+    removeEventListener(type: string, cb: () => void) {
+        const list = this.listeners.get(type);
+        if (!list) {
+            return;
+        }
+        const idx = list.indexOf(cb);
+        if (idx >= 0) {
+            list.splice(idx, 1);
+        }
+    }
+    /** 测试内手动触发事件（如模拟加载失败） */
+    emit(type: string) {
+        for (const cb of this.listeners.get(type) ?? []) {
+            cb();
+        }
+    }
     setAttribute(k: string, v: string) {
         this.attributes.set(k, v);
     }
@@ -121,10 +148,23 @@ const specMocks = new Map<string, string>([
     ["@/assets/imgs/album-cover.jpg", mk("export default \"\";")],
 ]);
 
+// src/renderer 根目录。node:test 均从仓库根启动（npm test），
+// 用 cwd 推导可避开 tsconfig 对 import.meta 的 module 限制。
+const RENDERER_ROOT = path.resolve(process.cwd(), "src/renderer");
+
 registerHooks({
     resolve(specifier: string, context: any, nextResolve: any) {
         if (specMocks.has(specifier)) {
             return { url: specMocks.get(specifier), shortCircuit: true };
+        }
+        // @renderer/* 未显式 mock 的（如 audio-dsp/crossfade.pure.ts）直接加载真实源码：
+        // 它们是零依赖纯模块，加载真实实现比再写一份 stub 更能守住判定语义。
+        if (specifier.startsWith("@renderer/")) {
+            const abs = path.resolve(
+                RENDERER_ROOT,
+                specifier.slice("@renderer/".length),
+            );
+            return { url: pathToFileURL(abs).href, shortCircuit: true };
         }
         // 源码里的相对导入省略了 .ts（webpack 解析）；node:test 需要补上
         if (specifier.startsWith(".") && !/\.[a-z]+$/i.test(specifier)) {
@@ -239,7 +279,7 @@ describe("阶段 2 crossfade 受控方法装配防线", () => {
         g.bodyChildren.length = 0;
     });
 
-    it("交叉结束：音量精确恢复基准、第二元素被清理、交叉态清除", () => {
+    it("交叉结束：进入交接态保留次元素出声，收口后音量精确恢复基准、次元素被清理", () => {
         const c = newController();
         c.setVolume(0.7);
         c.setLocalGain(0.8); // base = 0.56
@@ -247,12 +287,26 @@ describe("阶段 2 crossfade 受控方法装配防线", () => {
         const primary = (c as any).audio;
         c.updateCrossfade(0, 1);
         assert.equal(primary.volume, 0);
+        // §8.7 缺陷 2 修复后：finishCrossfade 不再立即摘除次元素，而是进入交接态，
+        // 次元素继续出声掩盖主元素换源空档。crossfading 保持 true 以抑制音量写回。
         c.finishCrossfade(3);
+        assert.equal(c.isCrossfading, true, "交接态期间仍在交叉态，抑制 volume 写回");
+        assert.equal(
+            g.bodyChildren.some((el) => el.src === "file:///next.mp3"),
+            true,
+            "交接期次元素必须保留，否则出现数字静音",
+        );
+        // 主元素换源并起播到接续位置后收口
+        primary.currentTime = 3;
+        primary.src = "file:///next.mp3"; // hasSource 由 src 非空推导
+        primary.paused = false;
+        (c as any).playerState = 2; // Playing
+        c.completeCrossfadeHandoff();
         assert.equal(c.isCrossfading, false);
         // 精确恢复到交叉开始时的基准（0.7×0.8 的浮点值），容差与 onvolumechange 一致
         assert.ok(Math.abs(primary.volume - 0.56) < 0.001);
         // 第二元素已从 body 摘除
-        assert.equal(g.bodyChildren.some((el) => el.src === "file:///next.mp3"), false);
+        assert.equal(g.bodyChildren.includes(g.created[1]), false);
         c.destroy();
         g.created.length = 0;
         g.bodyChildren.length = 0;
@@ -286,6 +340,96 @@ describe("阶段 2 crossfade 受控方法装配防线", () => {
         assert.deepEqual(g.volumePreferenceWrites, []);
         assert.equal(c.isCrossfading, false);
         assert.equal(g.created.length, 1);
+        c.destroy();
+        g.created.length = 0;
+        g.bodyChildren.length = 0;
+    });
+});
+
+
+describe("关闭态静默预交接装配防线", () => {
+    it("预加载待命：创建第二元素但不 play()、volume=0、不写偏好", () => {
+        const c = newController();
+        c.setVolume(0.8);
+        c.setLocalGain(1);
+        g.volumePreferenceWrites.length = 0;
+        assert.equal(c.startSilentPreload("file:///next.mp3"), true);
+        assert.equal(c.hasSilentPreload, true);
+        assert.equal(c.isCrossfading, false);
+        assert.equal(g.created.length, 2);
+        const second = g.created[1];
+        assert.equal(second.volume, 0);
+        assert.equal(second.playCalls, 0, "预加载阶段绝不 play，否则会提前出声");
+        assert.equal(second.attributes.has("crossorigin"), false);
+        assert.deepEqual(g.volumePreferenceWrites, []);
+        c.destroy();
+        g.created.length = 0;
+        g.bodyChildren.length = 0;
+    });
+
+    it("非 file: URL / 已有第二元素时拒绝预加载", () => {
+        const c = newController();
+        assert.equal(c.startSilentPreload("https://cdn.test/a.mp3"), false);
+        assert.equal(c.startSilentPreload("blob:http://x/uuid"), false);
+        assert.equal(g.created.length, 1);
+        assert.equal(c.startSilentPreload("file:///a.mp3"), true);
+        assert.equal(c.startSilentPreload("file:///b.mp3"), false, "已有待命元素应拒绝");
+        assert.equal(g.created.length, 2);
+        c.destroy();
+        g.created.length = 0;
+        g.bodyChildren.length = 0;
+    });
+
+    it("readyState 不足时 activate 失败并静默清理，退回原路径", () => {
+        const c = newController();
+        c.setVolume(0.5);
+        const primary = (c as any).audio;
+        c.startSilentPreload("file:///next.mp3");
+        const second = g.created[1];
+        second.readyState = 1; // 还没缓冲到可起播
+        assert.equal(c.activateSilentHandoff(), false);
+        assert.equal(c.hasSilentPreload, false);
+        assert.equal(primary.volume, 0.5, "退回原路径，主元素音量不变");
+        assert.equal(second.playCalls, 0);
+        c.destroy();
+        g.created.length = 0;
+        g.bodyChildren.length = 0;
+    });
+
+    it("激活接管：第二元素 play + 满音量，主元素静音，进入交接态", () => {
+        const c = newController();
+        c.setVolume(0.6);
+        c.setLocalGain(0.5); // base = 0.3
+        const primary = (c as any).audio;
+        c.startSilentPreload("file:///next.mp3");
+        const second = g.created[1];
+        assert.equal(c.activateSilentHandoff(), true);
+        assert.equal(second.playCalls, 1, "接管时第二元素起播");
+        assert.ok(Math.abs(second.volume - 0.3) < 0.001, "第二元素满音量=基准值");
+        assert.equal(primary.volume, 0, "主元素交接期静音，避免叠音");
+        assert.equal(c.isCrossfading, true);
+        // 主元素起播到接续位置 → 收口：第二元素摘除、主元素恢复基准
+        primary.currentTime = 0;
+        primary.paused = false;
+        (c as any).playerState = 2; // Playing
+        c.completeCrossfadeHandoff();
+        assert.ok(Math.abs(primary.volume - 0.3) < 0.001, "收口后精确恢复基准");
+        assert.equal(g.bodyChildren.some((el) => el.src === "file:///next.mp3"), false);
+        assert.equal(c.isCrossfading, false);
+        c.destroy();
+        g.created.length = 0;
+        g.bodyChildren.length = 0;
+    });
+
+    it("reset 清理待命元素（dispose 契约）", () => {
+        const c = newController();
+        c.startSilentPreload("file:///next.mp3");
+        const second = g.created[1];
+        assert.equal(c.hasSilentPreload, true);
+        c.reset();
+        assert.equal(c.hasSilentPreload, false);
+        assert.equal(second.playCalls, 0, "待命元素不应被 reset 触发播放");
+        assert.equal(g.bodyChildren.some((el) => el.src === "file:///next.mp3"), false);
         c.destroy();
         g.created.length = 0;
         g.bodyChildren.length = 0;
