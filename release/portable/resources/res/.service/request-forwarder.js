@@ -29,7 +29,15 @@ function forwardRequest(clientRes, url, method, headers) {
 
     const req = protocol.request(url, options, (targetRes) => {
         // 将目标响应的状态码和头部转发到客户端
-        clientRes.writeHead(targetRes.statusCode, targetRes.headers);
+        // webSecurity:true 后，渲染进程的 fetch 必须拿到允许跨源的响应头。
+        // 上游 CDN 自带的 ACAO 可能是具体域名（不含 file:// 的 null origin），
+        // 直接透传会让转发响应被 Chromium 拒绝，因此本机 CORS 头最后覆盖。
+        clientRes.writeHead(targetRes.statusCode, {
+            ...targetRes.headers,
+            "access-control-allow-origin": "*",
+            "access-control-allow-headers": "Range, Content-Type, Authorization, User-Agent, Referer",
+            "access-control-allow-methods": "GET, POST, OPTIONS",
+        });
 
         // 将目标响应的数据流转发到客户端
         targetRes.pipe(clientRes, {
@@ -74,6 +82,20 @@ function startServer(port) {
 
     // 创建一个 HTTP 服务器
     const server = http.createServer((req, res) => {
+        // webSecurity:true 后渲染进程的 fetch 是跨源的，所有响应（含 4xx/5xx）
+        // 都要带 CORS 头，否则错误被 Chromium 吞成笼统的网络失败，难以排障。
+        res.setHeader("Access-Control-Allow-Origin", "*");
+        res.setHeader("Access-Control-Allow-Headers", "Range, Content-Type, Authorization, User-Agent, Referer");
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+
+        // 带 Range 等自定义头的 fetch 会先发 OPTIONS 预检，必须在方法白名单
+        // 之前放行，否则预检被 405 拒绝导致正式请求永不发生。
+        if (req.method === "OPTIONS") {
+            res.setHeader("Access-Control-Max-Age", "86400");
+            res.writeHead(204);
+            return res.end();
+        }
+
         if (req.method !== "GET") {
             res.writeHead(405, { "Content-Type": "text/plain" });
             return res.end("Only GET requests are allowed");
@@ -90,9 +112,6 @@ function startServer(port) {
         const url = query.get("url");
         const method = query.get("method") || "GET"; // 默认使用 GET 方法
         const headers = safeParse(query.get("headers"));
-
-        res.setHeader("Access-Control-Allow-Origin", "*"); // 允许所有源
-        res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS"); // 允许的方法
 
         if (!url) {
             res.writeHead(400, { "Content-Type": "text/plain" });

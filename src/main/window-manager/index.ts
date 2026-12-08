@@ -147,7 +147,10 @@ class WindowManager implements IWindowManager {
                 contextIsolation: true,
                 nodeIntegration: true,
                 nodeIntegrationInWorker: true,
-                webSecurity: false,
+                // 收紧同源策略：带自定义头的 fetch 经本地转发服务（res/.service/
+                // request-forwarder.js）补 CORS 头后放行；封面图已去掉 crossOrigin。
+                // 详见 docs/superpowers/specs/2026-12-08-websecurity-impact-assessment.md。
+                webSecurity: true,
                 sandbox: false,
                 webviewTag: true,
                 // 媒体播放器在窗口最小化 / 隐藏时仍在播歌，crossfade 的 3 秒
@@ -329,7 +332,7 @@ class WindowManager implements IWindowManager {
                 // 详见 docs/superpowers/specs/2026-12-05-context-isolation-assessment.md。
                 contextIsolation: true,
                 nodeIntegration: true,
-                webSecurity: false,
+                webSecurity: true,
                 sandbox: false,
             },
             minWidth: WindowManager.lyricWindowMinSize.width,
@@ -481,7 +484,7 @@ class WindowManager implements IWindowManager {
                 contextIsolation: true,
                 nodeIntegration: true,
                 nodeIntegrationInWorker: true,
-                webSecurity: false,
+                webSecurity: true,
                 sandbox: false,
             },
             resizable: false,

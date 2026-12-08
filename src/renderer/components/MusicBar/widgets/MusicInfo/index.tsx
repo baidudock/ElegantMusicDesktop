@@ -47,7 +47,6 @@ export default function MusicInfo() {
                             <img
                                 role="button"
                                 className="music-cover"
-                                crossOrigin="anonymous"
                                 src={musicItem.artwork ?? albumImg}
                                 onError={setFallbackAlbum}
                             ></img>
