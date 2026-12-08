@@ -8,7 +8,7 @@ import {
     isSameMedia,
     sortByTimestampAndIndex,
 } from "@/common/media-util";
-import { PlayerState, RepeatMode, sortIndexSymbol, timeStampSymbol } from "@/common/constant";
+import { PlayerState, RepeatMode, sortIndexSymbol, timeStampSymbol, localPluginName } from "@/common/constant";
 import LyricParser, { IParsedLrcItem } from "@/renderer/utils/lyric-parser";
 import {
     getUserPreference,
@@ -273,6 +273,15 @@ class TrackPlayer {
     /** 交叉最低余量复用纯模块常量，避免魔法数字 */
     private static readonly CROSSFADE_SECONDS = CROSSFADE_SECONDS;
 
+    // ---- 关闭态「静默预交接」编排状态（crossfade 启用态恒为 null/false，零副作用）----
+
+    /** 已预加载待命的下一首 file: URL（静默预交接专用） */
+    private silentPreloadUrl: string | null = null;
+    /** 预加载对应的队列下标，防止切歌后旧预加载套到新歌上 */
+    private silentPreloadIndex = -1;
+    /** 本次静默预交接是否已经触发（每首歌仅一次，避免窗口内每帧重复） */
+    private silentPreloadTriedIndex = -1;
+
     constructor() {
         this.indexMap = createIndexMap();
         this.ee = new EventEmitter();
@@ -344,6 +353,12 @@ class TrackPlayer {
             // 拿到接续 seek 位置（第二元素已替下一首播了几秒，避免重播）。
             // 非交叉态时 finishCrossfadeForEnded 返回 null，下方逻辑逐字等于现状。
             const crossfadeSeek = this.finishCrossfadeForEnded();
+            // 关闭态静默预交接：若下一首已预加载到 canplay，此刻让它瞬间出声，
+            // 填补主元素换源期间的 ~100ms 空档。失败则静默退回原路径。
+            // 与 crossfade 二选一（crossfadeSeek!==null 表示走的是交叉路径）。
+            if (crossfadeSeek === null) {
+                this.finishSilentHandoffForEnded();
+            }
             this.resetProgress();
 
             switch (this.repeatMode) {
@@ -385,8 +400,12 @@ class TrackPlayer {
                 // 这里用低频的 ontimeupdate 兜底推进一次，保证包络不倒退。
                 // 与 rAF 走同一个函数、同一个实时时间源，结果一致，不冲突。
                 this.advanceCrossfadeEnvelope();
-            } else {
+            } else if (isAudioDspEnabled()) {
                 this.maybeStartCrossfade(progress);
+            } else {
+                // 关闭态：静默预交接——提前把下一首 file: 加载到 canplay 待命。
+                // 与 crossfade 二选一，由开关裁决；听感逐字等于现状（不提前出声）。
+                this.maybeSilentPreload(progress);
             }
             // 检查歌词
             if (this.lyric?.parser) {
@@ -539,6 +558,8 @@ class TrackPlayer {
         // 手动/自动切歌都要取消进行中的交叉（第二元素可能还在淡入），
         // 静默恢复主元素音量，避免残留半交叉态。交叉态 onEnded 已先 finish，此处为 no-op。
         this.cancelCrossfade();
+        // 静默预交接：清掉「待命」的旧预加载元素；进行中的交接会被跳过（见方法注释）。
+        this.clearSilentPreloadIfStale();
         const { refreshSource, restartOnSameMedia = true, seekTo, quality: intendedQuality } = options;
         if (index === -1 && this.musicQueue.length === 0) {
             // 播放列表为空
@@ -827,6 +848,66 @@ class TrackPlayer {
      * 只在「开关开 + 主源与下一首均为已下载 file: + 可视化关」时预取并启动第二元素。
      * 任何异常都静默直通（绝不因为 crossfade 让播放中断）。
      */
+    /**
+     * 关闭态「静默预交接」触发点：在结尾窗口内提前把下一首 file: 加载到
+     * canplay 待命（不 play、不出声）。与 maybeStartCrossfade 由开关二选一。
+     *
+     * 白名单保守处理：当前音源 file: + 下一首已下载完整 + 队列有下一首 +
+     * 时长足够进入窗口。任一不满足则零副作用——退回到原 120ms 空档，不会更差。
+     */
+    private maybeSilentPreload(progress: CurrentTime): void {
+        // 已有待命 / 本首已尝试过 → 不再触发（每首歌仅一次异步预加载）
+        if (this.audioController.hasSilentPreload) {
+            return;
+        }
+        if (this.silentPreloadTriedIndex === this.currentIndex) {
+            return;
+        }
+        const duration = this.lastMeasuredDuration || progress.duration;
+        if (!isInFadeWindow(progress.currentTime, duration, TrackPlayer.CROSSFADE_SECONDS)) {
+            return;
+        }
+        if (this.musicQueue.length < 2) {
+            return;
+        }
+        const nextIndex = (this.currentIndex + 1) % this.musicQueue.length;
+        if (nextIndex === this.currentIndex) {
+            return;
+        }
+        const nextMusic = this.musicQueue[nextIndex];
+        const currentUrl = this.audioController.resolvedSourceUrl;
+        if (typeof currentUrl !== "string" || !currentUrl.startsWith("file:")) {
+            return;
+        }
+        const downloaded = getInternalData<IMusic.IMusicItemInternalData>(
+            nextMusic,
+            "downloadData",
+        );
+        if (nextMusic?.platform !== localPluginName) {
+            if (!downloaded || downloaded.incomplete) {
+                return;
+            }
+        }
+        this.silentPreloadTriedIndex = this.currentIndex;
+        void this.prefetchLocalUrl(nextMusic).then((url) => {
+            // 注意 isCurrentIndex 的语义是「传入下标是否为**当前曲目的下一首**」，
+            // 必须传 nextIndex —— 传 currentIndex 会恒为 false（自身 != 下一首），
+            // 预取结果被整段丢弃，预加载永不发生。
+            if (!url || !this.isCurrentIndex(nextIndex)) {
+                return;
+            }
+            // 预取完成时若已切歌，丢弃
+            if (this.audioController.hasSilentPreload) {
+                return;
+            }
+            const started = this.audioController.startSilentPreload?.(url);
+            if (started) {
+                this.silentPreloadUrl = url;
+                this.silentPreloadIndex = nextIndex;
+            }
+        });
+    }
+
     private maybeStartCrossfade(progress: CurrentTime): void {
         // 关闭态：一次配置读取后立即返回，零副作用
         if (!isAudioDspEnabled()) {
@@ -855,7 +936,12 @@ class TrackPlayer {
             nextMusic,
             "downloadData",
         );
-        const nextLocalFile = !!nextDownloaded && !nextDownloaded.incomplete;
+        // 本地音乐库条目不参与下载（没有 downloadData），但它本身就是 file:，
+        // 与「已下载的在线曲目」在交叉语义上等价 —— 都必须放行，
+        // 否则本地音乐永远走不到交叉（实测：本地曲目 internalData 为空）。
+        const nextIsLocalMusic = nextMusic?.platform === localPluginName;
+        const nextLocalFile =
+            nextIsLocalMusic || (!!nextDownloaded && !nextDownloaded.incomplete);
         // 白名单统一由纯模块判定（可视化关 / 本地 file: 双歌 / URL 就绪 / 时长足够）
         const gate = canStartCrossfade({
             featureEnabled: true, // 本方法开头已确认
@@ -890,6 +976,25 @@ class TrackPlayer {
 
     /** 预取下一首的本地 file: URL：只认已下载且完整的音源，其余返回 null */
     private async prefetchLocalUrl(musicItem: IMusic.IMusicItem): Promise<string | null> {
+        // 本地音乐库条目本身就是一个 file: 地址（parseLocalMusicItem 写 url），
+        // 它不参与下载，因此没有 downloadData —— 这条分支必须先判，
+        // 否则「本地音乐永远无法交叉 / 无法预加载」。
+        if (musicItem?.platform === localPluginName) {
+            const selfUrl = (musicItem as any)?.url;
+            if (typeof selfUrl === "string" && selfUrl.startsWith("file:")) {
+                return selfUrl;
+            }
+            const localPath = (musicItem as any)?.localPath;
+            if (typeof localPath === "string" && localPath) {
+                try {
+                    const url = fsUtil.addFileScheme(localPath);
+                    return typeof url === "string" && url.startsWith("file:") ? url : null;
+                } catch {
+                    return null;
+                }
+            }
+            return null;
+        }
         const downloaded = getInternalData<IMusic.IMusicItemInternalData>(
             musicItem,
             "downloadData",
@@ -1024,6 +1129,55 @@ class TrackPlayer {
         this.crossfadeFadeSeconds = CROSSFADE_SECONDS;
         this.clearCrossfadePrefetch();
         return offset > 0 ? offset : null;
+    }
+
+    /**
+     * 关闭态静默预交接收口（主元素 onEnded）：
+     * 若下一首已预加载到 canplay，让它瞬间出声填补换源空档。
+     * 主元素换源并起播后由 completeCrossfadeHandoff 原子收口（同交叉态）。
+     * 不返回 seek 位置——交接由 audio-controller 内部按第二元素进度判定，
+     * 上层照常走 skipToNext → playIndex（MusicChanged 时序不变）。
+     */
+    private finishSilentHandoffForEnded(): void {
+        if (!this.audioController.hasSilentPreload) {
+            return;
+        }
+        const activated = this.audioController.activateSilentHandoff?.();
+        if (activated) {
+            // 已激活：交接进行中，清掉待命索引但保留元素（由 complete 收口）。
+            this.silentPreloadUrl = null;
+            this.silentPreloadIndex = -1;
+        } else {
+            // 预加载没赶上（readyState 不足）：静默退回原路径
+            this.clearSilentPreloadState();
+        }
+    }
+
+    /** 清理静默预交接的编排状态（不动已激活的交接元素） */
+    private clearSilentPreloadState(): void {
+        this.silentPreloadUrl = null;
+        this.silentPreloadIndex = -1;
+        this.silentPreloadTriedIndex = -1;
+    }
+
+    /**
+     * 切歌时清理静默预加载的「待命」元素。
+     *
+     * 关键时序（与缺陷 2 同款）：自然 ended 时会先 activateSilentHandoff
+     * 进入交接（crossfading=true），再走 skipToNext → playIndex。此刻绝不能
+     * 清掉正在交接的第二元素，否则重新制造静音。所以：
+     * - 交接进行中（isCrossfading）→ 一律不动；
+     * - 仅待命（hasSilentPreload 且未 crossfading）→ 手动切歌时清掉旧待命，
+     *   下一轮会按新队列重新预加载（这次没有预交接保护，但不会更差）。
+     */
+    private clearSilentPreloadIfStale(): void {
+        if (this.audioController.isCrossfading) {
+            return;
+        }
+        if (this.audioController.hasSilentPreload) {
+            this.audioController.cancelCrossfade?.();
+        }
+        this.clearSilentPreloadState();
     }
 
     /** 换歌 / 取消 / 失败时静默清理交叉态，恢复主元素音量，不弹提示 */

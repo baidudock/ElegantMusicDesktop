@@ -12,6 +12,7 @@ import {
     CROSSFADE_MAX_ENVELOPE_STEP,
     CROSSFADE_MIN_DURATION,
     CROSSFADE_SECONDS,
+    canActivateSilentHandoff,
     canCompleteCrossfadeHandoff,
     canStartCrossfade,
     crossfadeEnvelopeStep,
@@ -391,5 +392,41 @@ describe("canCompleteCrossfadeHandoff：交接静音（缺陷 2）的收口判�
         for (const c of cases) {
             assert.equal(canCompleteCrossfadeHandoff(c), false);
         }
+    });
+});
+
+describe("canActivateSilentHandoff（关闭态静默预交接的接管就绪判定）", () => {
+    const ready = {
+        silentMode: true,
+        hasSecondary: true,
+        readyState: 3, // HAVE_FUTURE_DATA
+        networkState: 2, // NETWORK_LOADING
+    };
+
+    it("就绪时允许接管", () => {
+        assert.equal(canActivateSilentHandoff(ready), true);
+    });
+
+    it("readyState 更高（HAVE_ENOUGH_DATA）也允许", () => {
+        assert.equal(canActivateSilentHandoff({ ...ready, readyState: 4 }), true);
+    });
+
+    it("非静默模式 / 无第二元素都不允许", () => {
+        assert.equal(canActivateSilentHandoff({ ...ready, silentMode: false }), false);
+        assert.equal(canActivateSilentHandoff({ ...ready, hasSecondary: false }), false);
+    });
+
+    it("readyState 不足 3（还没缓冲到可起播）不允许", () => {
+        for (const rs of [0, 1, 2, NaN, -1]) {
+            assert.equal(canActivateSilentHandoff({ ...ready, readyState: rs }), false);
+        }
+    });
+
+    it("networkState=3（NETWORK_NO_SOURCE，加载失败）不允许", () => {
+        assert.equal(canActivateSilentHandoff({ ...ready, networkState: 3 }), false);
+    });
+
+    it("缺字段按未就绪处理，不抛异常", () => {
+        assert.equal(canActivateSilentHandoff({} as never), false);
     });
 });

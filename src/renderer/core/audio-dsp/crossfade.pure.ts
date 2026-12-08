@@ -298,6 +298,43 @@ export function canCompleteCrossfadeHandoff(input: ICrossfadeHandoffInput): bool
     return t >= target - CROSSFADE_HANDOFF_TOLERANCE;
 }
 
+/**
+ * 关闭态「静默预交接」是否可以在主元素 ended 时瞬间接管。
+ *
+ * 条件（任一不满足就退回原换源路径，不会更差）：
+ * 1. 处于静默预加载模式且有第二元素；
+ * 2. 第二元素已缓冲到 HAVE_FUTURE_DATA（readyState >= 3）——否则 play() 会
+ *    引入更长的缓冲空档，不如不接管；
+ * 3. 第二元素未处于 error 态。
+ *
+ * 只依赖注入的只读事实，不碰 DOM / 时间源。
+ */
+export interface ISilentHandoffInput {
+    /** 是否处于静默预加载模式 */
+    silentMode: boolean;
+    /** 第二元素是否存在 */
+    hasSecondary: boolean;
+    /** 第二元素 readyState（HTMLMediaElement 语义：3=HAVE_FUTURE_DATA） */
+    readyState: number;
+    /** 第二元素 networkState（HTMLMediaElement 语义：3=NETWORK_NO_SOURCE 表示失败） */
+    networkState: number;
+}
+
+export function canActivateSilentHandoff(input: ISilentHandoffInput): boolean {
+    if (input.silentMode !== true || input.hasSecondary !== true) {
+        return false;
+    }
+    const rs = Number(input.readyState);
+    if (!Number.isFinite(rs) || rs < 3) {
+        return false;
+    }
+    const ns = Number(input.networkState);
+    if (Number.isFinite(ns) && ns === 3) {
+        return false;
+    }
+    return true;
+}
+
 /** dev 日志短码；prod 不记音源信息 */
 export function formatCrossfadeGate(gate: ICrossfadeGate): string {
     return `[crossfade] ${gate.allowed ? "allow" : "passthrough"} (${gate.reason})`;

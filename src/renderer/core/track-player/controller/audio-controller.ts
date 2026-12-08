@@ -20,7 +20,10 @@ import {
     setMediaSessionMetadata,
     setMediaSessionPlaybackState,
 } from "@renderer/core/track-player/media-session";
-import { canCompleteCrossfadeHandoff } from "@renderer/core/audio-dsp/crossfade.pure.ts";
+import {
+    canActivateSilentHandoff,
+    canCompleteCrossfadeHandoff,
+} from "@renderer/core/audio-dsp/crossfade.pure.ts";
 
 
 class AudioController extends ControllerBase implements IAudioController {
@@ -94,8 +97,16 @@ class AudioController extends ControllerBase implements IAudioController {
 
     // ---- 阶段 2 crossfade（受控，默认不存在；仅本地 file: 双歌时按命令创建）----
 
-    /** 交叉淡入的第二元素。关闭态 / 非 file: 源下恒为 null */
+    /** 交叉淡入 / 静默预交接共用的第二元素。非 file: 源下恒为 null */
     private crossfadeAudio: HTMLAudioElement | null = null;
+    /**
+     * 第二元素的工作模式：
+     * - "cross"：crossfade 启用态，淡入淡出（volume 由包络推进）；
+     * - "silent"：关闭态「静默预交接」，预加载后 volume=0 待命，ended 时瞬切接管；
+     * - null：无第二元素。
+     * 两种模式互斥，由 track-player 依 isAudioDspEnabled() 二选一。
+     */
+    private crossfadeMode: "cross" | "silent" | null = null;
     /** 交叉态标志：onvolumechange 据此跳过写回，避免污染用户音量偏好 */
     private crossfading = false;
     /** 交叉时的基准音量快照（userVolume × localGain），结束时据此精确恢复 */
@@ -373,10 +384,10 @@ class AudioController extends ControllerBase implements IAudioController {
 
     reset(): void {
         this.playerState = PlayerState.None;
-        // 交接态兜底定时器必须随 reset/destroy 一起清掉（dispose 契约）
-        this.clearCrossfadeHandoffTimer();
-        this.crossfadeHandoffPending = false;
-        this.crossfadeHandoffSeekTarget = 0;
+        // 第二元素（cross 淡入 / silent 预加载待命）必须随 reset/destroy 一起清掉：
+        // 静默预交接的第二元素可能仍在待命，不清会残留出声或占用元素。
+        // cancelCrossfade 内含 handoff 定时器/标志清理与音量恢复，复用之。
+        this.cancelCrossfade();
         this.cancelPrewarm();
         this.audio.src = "";
         this.audio.removeAttribute("src");
@@ -620,6 +631,7 @@ class AudioController extends ControllerBase implements IAudioController {
             // F6：绝不设 crossOrigin
             this.crossfadeBaseVolume = this.getEffectiveVolume();
             this.crossfading = true;
+            this.crossfadeMode = "cross";
             this.crossfadeSeconds = seconds;
             el.volume = 0;
             el.src = nextUrl;
@@ -641,11 +653,114 @@ class AudioController extends ControllerBase implements IAudioController {
     }
 
     /**
+     * 关闭态「静默预交接」第一步：提前把下一首 file: 加载到 canplay 待命。
+     *
+     * 与 startCrossfade 的本质区别：第二元素 **volume=0 且不 play()**——
+     * 只预加载，绝不提前出声，保证关闭态在 ended 前的听感逐字等于现状（D4）。
+     * 真正出声发生在 activateSilentHandoff()（主元素 ended 那一刻）。
+     *
+     * 失败一律静默降级：返回 false，调用方走原换源路径（退回到预加载前的空档，
+     * 不会更差）。不设 crossOrigin、不接 Web Audio、不碰音量模型（红线 4）。
+     */
+    startSilentPreload(nextUrl: string): boolean {
+        // 防御：已有任意第二元素（cross 或 silent）/ 非 file: → 拒绝
+        if (this.crossfadeAudio || this.crossfading) {
+            return false;
+        }
+        if (typeof nextUrl !== "string" || !nextUrl.startsWith("file:")) {
+            return false;
+        }
+        try {
+            const el = new Audio();
+            el.preload = "auto";
+            el.controls = false;
+            el.setAttribute("playsinline", "");
+            el.style.display = "none";
+            // F6：绝不设 crossOrigin
+            el.volume = 0;
+            el.src = nextUrl;
+            this.crossfadeAudio = el;
+            this.crossfadeMode = "silent";
+            if (typeof document !== "undefined" && document.body) {
+                document.body.appendChild(el);
+            }
+            // 只预加载，不 play()。addEventListener 而非 onxxx，避免覆盖
+            // 后续 activate 时用的回调；加载失败静默清理交回主路径。
+            el.addEventListener("error", () => {
+                if (this.crossfadeMode === "silent") {
+                    this.cancelCrossfade();
+                }
+            });
+            // 未 play() 的元素不会自动进入加载流程（Chromium 对纯待命媒体
+            // 不会仅凭 preload=auto 就去读数据），必须显式 load() 才会走
+            // loadstart → loadedmetadata → canplay；否则 readyState 恒为 0，
+            // ended 时就绪判定必然不过，预加载完全失效。
+            el.load();
+            return true;
+        } catch {
+            this.cancelCrossfade();
+            return false;
+        }
+    }
+
+    /**
+     * 关闭态「静默预交接」第二步：主元素 ended 时瞬间接管。
+     *
+     * 第二元素已预加载到 canplay，此刻 play() <1ms 出声（播的是下一首第 0 秒）。
+     * 音量设为基准值（满音量），主元素保持静音走原换源流程；等主元素起播到
+     * 第二元素已播位置后，由 completeCrossfadeHandoff 原子收口（复用交接态）。
+     *
+     * 返回第二元素是否已就绪并可出声；false 表示预加载没赶上，调用方走原路径。
+     */
+    activateSilentHandoff(): boolean {
+        const el = this.crossfadeAudio;
+        // 就绪判定下沉纯模块：silent 模式 + 元素存在 + readyState>=3 + 非 error。
+        // readyState < HAVE_FUTURE_DATA(3) 时 play() 会引入更长缓冲空档，不如不接管。
+        const ready = canActivateSilentHandoff({
+            silentMode: this.crossfadeMode === "silent",
+            hasSecondary: !!el,
+            readyState: el?.readyState ?? 0,
+            networkState: el?.networkState ?? 0,
+        });
+        if (!ready) {
+            this.cancelCrossfade();
+            return false;
+        }
+        this.crossfadeBaseVolume = this.getEffectiveVolume();
+        this.crossfading = true;
+        // 交接目标 = 第二元素已播位置（通常是 0，因为没提前 play）；
+        // 主元素 seek 到这里，避免下一首开头重播。
+        const played = Number(el.currentTime);
+        const seekOffset = Number.isFinite(played) && played > 0 ? played : 0;
+        this.crossfadeHandoffPending = true;
+        this.crossfadeHandoffSeekTarget = seekOffset;
+        this.clearCrossfadeHandoffTimer();
+        // 主元素此刻仍是上一首 ended 态；静音它，避免换源起播时与第二元素叠音。
+        // crossfading=true 已让 onvolumechange 跳过写回，不污染偏好。
+        this.audio.volume = 0;
+        el.volume = this.crossfadeBaseVolume;
+        void el.play().catch(() => {
+            // 自动播放被拒：放弃接管，交回主元素并恢复其音量
+            this.cancelCrossfade();
+        });
+        this.crossfadeHandoffTimer = setTimeout(() => {
+            this.completeCrossfadeHandoff();
+        }, AudioController.CROSSFADE_HANDOFF_TIMEOUT);
+        return true;
+    }
+
+    /** 第二元素是否处于静默预加载模式（供装配层避免重复触发） */
+    get hasSilentPreload(): boolean {
+        return this.crossfadeMode === "silent" && !!this.crossfadeAudio;
+    }
+
+    /**
      * 用归一化系数推进两路音量。controller 只做「基准 × 系数」，
      * 包络公式（含 3 位小数）由纯模块 decideCrossfadeGains 定义。
+     * 仅 "cross" 模式有效——"silent" 模式第二元素音量由 activate 一次性设定。
      */
     updateCrossfade(primaryFactor: number, secondaryFactor: number): void {
-        if (!this.crossfading || !this.crossfadeAudio) {
+        if (!this.crossfading || !this.crossfadeAudio || this.crossfadeMode !== "cross") {
             return;
         }
         const clamp = (n: number) => Math.min(1, Math.max(0, Number(n) || 0));
@@ -681,6 +796,7 @@ class AudioController extends ControllerBase implements IAudioController {
             this.disposeCrossfadeAudio();
             this.audio.volume = this.crossfadeBaseVolume;
             this.crossfading = false;
+            this.crossfadeMode = null;
             this.crossfadeSeconds = 0;
             this.clearCrossfadeHandoff();
             return;
@@ -730,6 +846,7 @@ class AudioController extends ControllerBase implements IAudioController {
         // 但设计文档要求「交叉期结束逐字恢复到交叉开始时的音量」。
         this.audio.volume = this.crossfadeBaseVolume;
         this.crossfading = false;
+        this.crossfadeMode = null;
         this.crossfadeSeconds = 0;
     }
 
@@ -751,11 +868,18 @@ class AudioController extends ControllerBase implements IAudioController {
     cancelCrossfade(): void {
         this.clearCrossfadeHandoff();
         if (!this.crossfading && !this.crossfadeAudio) {
+            this.crossfadeMode = null;
             return;
         }
         this.disposeCrossfadeAudio();
-        this.audio.volume = this.crossfadeBaseVolume;
+        // 静默预交接可能还没设 crossfading（预加载待命阶段），此时基准音量
+        // 尚未快照，用 getEffectiveVolume() 恢复，避免把 0 写进主元素。
+        const restore = this.crossfadeMode === "silent" && !this.crossfading
+            ? this.getEffectiveVolume()
+            : this.crossfadeBaseVolume;
+        this.audio.volume = restore;
         this.crossfading = false;
+        this.crossfadeMode = null;
         this.crossfadeSeconds = 0;
     }
 

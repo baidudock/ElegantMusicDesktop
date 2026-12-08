@@ -67,6 +67,28 @@ export interface IAudioController {
     /** 交叉被取消（换源失败 / 下一首非本地）：静默清理，恢复主元素音量，不弹提示 */
     cancelCrossfade?(): void;
 
+    // ---- 关闭态「静默预交接」（受控，仅本地 file: 双歌；crossfade 启用态永不调用）----
+
+    /**
+     * 提前把下一首 file: 加载到 canplay 待命：第二元素 volume=0 且不 play()，
+     * 绝不提前出声（关闭态听感逐字等于现状）。返回是否成功创建待命元素。
+     * 失败一律静默降级为原换源路径。
+     */
+    startSilentPreload?(nextUrl: string): boolean;
+
+    /**
+     * 主元素 ended 时瞬间接管：第二元素已 canplay，此刻 play() + 满音量出声，
+     * 主元素静音走原换源，起播后由 completeCrossfadeHandoff 原子收口。
+     * 返回是否成功接管（false 表示预加载没赶上，退回原路径）。
+     */
+    activateSilentHandoff?(): boolean;
+
+    /** 是否有静默预交接的待命元素（只读，供装配层避免重复触发） */
+    readonly hasSilentPreload?: boolean;
+
+    /** 是否有第二元素在工作（cross 淡入 或 silent 交接中，只读） */
+    readonly isCrossfading?: boolean;
+
     /**
      * 第二元素已实际播出的秒数（只读）。
      * 接续位置以它为准 —— 下一首的标称时长可能不存在（本地音乐项没有 duration）。
