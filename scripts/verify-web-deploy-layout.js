@@ -196,7 +196,36 @@ async function probe(pathname, expectType) {
     };
 }
 
+/**
+ * 等服务真正就绪后再探测。
+ *
+ * 服务端在初始化完成前，`/api/health` 会返回 503（这是刻意设计，见
+ * src/server/index.ts 的 runtimeReady）。原先固定等 6 秒，机器负载高时
+ * 初始化会超过 6 秒，导致健康检查假阴性 503、而随后所有 API 都正常。
+ */
+async function waitForReady(timeoutMs = 30000) {
+    const deadline = Date.now() + timeoutMs;
+    let lastStatus = null;
+    while (Date.now() < deadline) {
+        try {
+            const res = await fetch(`http://127.0.0.1:${port}/api/health`);
+            lastStatus = res.status;
+            if (res.status === 200) {
+                return { ready: true, status: lastStatus };
+            }
+        } catch {
+            // 端口尚未监听，继续等
+        }
+        await sleep(200);
+    }
+    return { ready: false, status: lastStatus };
+}
+
 setTimeout(async () => {
+    const ready = await waitForReady();
+    console.log(
+        `[verify] 服务就绪检查：${ready.ready ? "通过" : `超时（health=${ready.status}）`}`,
+    );
     const cases = [
         ["/api/health", "application/json", "健康检查"],
         ["/", "text/html", "SPA 首页"],
