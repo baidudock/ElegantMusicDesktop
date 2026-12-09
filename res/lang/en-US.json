@@ -205,7 +205,7 @@
     "ab_export_title": "Export A-B Segment",
     "ab_export_range": "Range",
     "ab_export_span": "Duration",
-    "ab_export_hint": "Save the current A-B range as a new audio file. Export trims the byte range without re-encoding, so quality is unchanged. To avoid cutting inside an audio frame, about 0.25 s is kept before and after the range, so the exported clip is usually about 0.5 s longer than the selection. VBR sources may have additional timing drift.",
+    "ab_export_hint": "Save the current A-B range as a new audio file. Export trims the byte range without re-encoding, so quality is unchanged. To avoid cutting inside an audio frame, about 0.05 s is kept before and after the range, so the exported clip is usually about 0.1 s longer than the selection. VBR sources may have additional timing drift.",
     "ab_export_stage_preparing": "Preparing…",
     "ab_export_stage_fetching": "Fetching audio: {{loaded}} / {{total}}",
     "ab_export_stage_fetching_undetermined": "Fetching audio…",
