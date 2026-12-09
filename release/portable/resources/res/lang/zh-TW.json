@@ -205,7 +205,7 @@
     "ab_export_title": "匯出 AB 片段",
     "ab_export_range": "區間",
     "ab_export_span": "時長",
-    "ab_export_hint": "把目前 AB 區間儲存為新的音訊檔。匯出採用位元組區間裁切，不重新編碼，因此不改變音質；可變位元率（VBR）音源的時間點可能有毫秒級偏差。",
+    "ab_export_hint": "把目前 AB 區間儲存為新的音訊檔。匯出採用位元組區間裁切，不重新編碼，因此不改變音質；為避免把音訊幀切在中間，片段首尾各多留約 0.05 秒，實際時長通常比所選區間長約 0.1 秒。可變位元率（VBR）音源的時間點還可能有額外偏差。",
     "ab_export_stage_preparing": "正在準備…",
     "ab_export_stage_fetching": "正在取得音訊：{{loaded}} / {{total}}",
     "ab_export_stage_fetching_undetermined": "正在取得音訊…",

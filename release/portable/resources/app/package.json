@@ -1,7 +1,7 @@
 {
   "name": "musicfree-desktop",
   "productName": "MusicFree",
-  "version": "1.0.0-beta.15",
+  "version": "1.0.0-beta.16",
   "description": "一个插件化的音乐播放器",
   "main": ".webpack/main",
   "scripts": {
@@ -21,6 +21,7 @@
     "verify:capture": "electron scripts/verify-visualization-capture.js",
     "verify:visualization-coupling": "node --experimental-strip-types scripts/visualization-audit/run.mjs",
     "verify:conventions": "node scripts/verify-conventions.js",
+    "verify:ab-export": "node scripts/verify-ab-export.js",
     "verify:crossfade": "node scripts/verify-crossfade.js",
     "verify:crossfade-audio": "node scripts/verify-crossfade-audio.js",
     "verify:visualization-two-state": "node scripts/verify-visualization-two-state.js",
