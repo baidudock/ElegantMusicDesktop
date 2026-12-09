@@ -2,6 +2,7 @@ import { memo } from "react";
 
 export type SvgAssetIconNames =
     | "album"
+    | "ab-loop"
     | "array-download-tray"
     | "arrow-left-end-on-rectangle"
     | "arrows-pointing-in"
@@ -102,4 +103,17 @@ function SvgAsset(props: IProps) {
     );
 }
 
-export default memo(SvgAsset, (prev, curr) => prev.iconName === curr.iconName);
+/**
+ * 比较所有会影响渲染结果的 props。
+ *
+ * 早期只比较 iconName，导致 title / size / color 变化时不重渲染——
+ * 例如 AB 循环按钮的 tooltip 会一直停留在初次挂载时的文案。
+ */
+export default memo(
+    SvgAsset,
+    (prev, curr) =>
+        prev.iconName === curr.iconName &&
+        prev.title === curr.title &&
+        prev.size === curr.size &&
+        prev.color === curr.color,
+);

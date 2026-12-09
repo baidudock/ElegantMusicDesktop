@@ -444,7 +444,7 @@ function AbLoopBtn() {
                 showModal("AbLoopTuner");
             }}
         >
-            <SvgAsset iconName="repeat-song-1" title={title}></SvgAsset>
+            <SvgAsset iconName="ab-loop" title={title}></SvgAsset>
         </div>
     );
 }
