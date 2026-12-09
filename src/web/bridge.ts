@@ -238,6 +238,22 @@ const utilsMod = {
             }
             return await file.text();
         },
+        /** 读原始字节：浏览器里只能读回「打开对话框」选中的那个文件 */
+        readFileBytes: async (filePath: string): Promise<Uint8Array> => {
+            const name = fileNameOf(filePath, "");
+            const file = pickedFiles.get(name);
+            if (!file) {
+                throw new Error(`文件未打开：${name}`);
+            }
+            return new Uint8Array(await file.arrayBuffer());
+        },
+        /** 写原始字节：浏览器里等价于触发一次下载 */
+        writeFileBytes: async (
+            filePath: string,
+            bytes: Uint8Array,
+        ): Promise<void> => {
+            downloadBytes(fileNameOf(filePath, "download.bin"), bytes);
+        },
         isFile: async (): Promise<boolean> => false,
         isFolder: async (): Promise<boolean> => false,
         rimraf: (async (): Promise<void> => undefined) as any,
@@ -350,6 +366,26 @@ function downloadFile(fileName: string, content: string, mime = "text/plain") {
     anchor.click();
     document.body.removeChild(anchor);
     // 立刻 revoke 会让部分浏览器来不及取数据，延后一拍
+    setTimeout(() => {
+        URL.revokeObjectURL(url);
+    }, 1000);
+}
+
+/**
+ * 触发一次浏览器下载（二进制内容）。
+ *
+ * 音频片段导出这类场景要传的是二进制字节，不是文本 —— 用 Blob 包一层即可，
+ * 调用顺序与 downloadFile 完全一致。
+ */
+function downloadBytes(fileName: string, bytes: Uint8Array) {
+    const blob = new Blob([bytes], { type: "application/octet-stream" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = fileName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
     setTimeout(() => {
         URL.revokeObjectURL(url);
     }, 1000);

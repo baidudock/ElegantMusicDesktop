@@ -34,6 +34,17 @@ async function isFolder(path: string) {
     }
 }
 
+/** 读文件，返回原始字节（导出音频片段这类二进制场景用） */
+async function readFileBytes(path: string): Promise<Uint8Array> {
+    const buf = await fs.readFile(path);
+    return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+}
+
+/** 写文件（二进制）；网页版桥接层会把字节转成 Blob 下载 */
+async function writeFileBytes(path: string, bytes: Uint8Array): Promise<void> {
+    await fs.writeFile(path, bytes);
+}
+
 function addFileScheme(filePath: string) {
     return filePath.startsWith("file:")
         ? filePath
@@ -43,6 +54,8 @@ function addFileScheme(filePath: string) {
 const fsUtil = {
     writeFile,
     readFile,
+    readFileBytes,
+    writeFileBytes,
     isFile,
     isFolder,
     rimraf,

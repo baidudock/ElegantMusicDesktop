@@ -5,6 +5,10 @@ interface IMod {
     fs: {
         writeFile(...args: Parameters<typeof fs.writeFile>): ReturnType<typeof fs.writeFile>;
         readFile(...args: Parameters<typeof fs.readFile>): ReturnType<typeof fs.readFile>;
+        /** 读原始字节（二进制场景，如导出音频片段） */
+        readFileBytes(path: string): Promise<Uint8Array>;
+        /** 写原始字节（二进制场景，如导出音频片段） */
+        writeFileBytes(path: string, bytes: Uint8Array): Promise<void>;
         isFile: (path: string) => Promise<boolean>;
         isFolder: (path: string) => Promise<boolean>;
         rimraf: typeof rimraf.rimraf;
