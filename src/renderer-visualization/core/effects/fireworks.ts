@@ -77,8 +77,12 @@ export function createFireworksEffect(): IVisualizationEffect {
             );
 
             // 只在节拍**刚触发**时炸一次（用时间戳去重，避免每帧重复炸）
+            // 用本帧已取得的 performance.now()，而不是 Date.now()：
+            // 两者都是单调毫秒时钟、间隔语义相同，但前者可被审计台的假时钟
+            // 控制 —— 否则两次审计运行的真实时间差会改变爆炸触发帧，
+            // 把「可复现」判成失败。
             if (frame.beat > 0.5) {
-                const stamp = Date.now();
+                const stamp = now;
                 if (stamp - lastBeatAt > MIN_EXPLOSION_GAP) {
                     lastBeatAt = stamp;
 
