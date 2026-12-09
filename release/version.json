@@ -1,42 +1,9 @@
 {
-  "version": "1.0.0-beta.13",
+  "version": "1.0.0-beta.14",
   "changeLog": [
-    "## 本期更新",
-    "### 修复",
-    "- **AB 片段循环图标与「列表循环」重合**：改用专用的「A ⇄ B」区间往返图标，两个功能在图形与语义上彻底区分。",
-    "- **AB 循环提示文字不随状态更新**：图标组件的渲染比较此前只比对图标名，切换「设 A / 设 B / 循环中」时 tooltip 停留在旧文案；现按全部渲染属性比较。",
-    "- **网页版部署体检偶发假阴性**：脚本固定等待 6 秒即探测，机器负载高时健康检查仍返回 503；现改为轮询服务就绪（最多 30 秒）。",
-    "### 文档",
-    "- 新增 `docs/player-guide.md` 播放器使用说明（12 节），覆盖播放控制、AB 循环微调、睡眠定时、可视化、歌单、快捷键等。",
-    "- 订正 README 两处过时数据：可视化效果 16 → 32 种、单元测试 302 → 1222 个。",
-    "### 工程与验收",
-    "- 静态检查：TypeScript 0 错、1222 单测 0 失败、仓库约定通过、lint 0 error。",
-    "- 专项验收：歌单事务 10/10、dispose 契约 7/7、crossfade 15/15、可视化两态 21/21、可视化耦合 32 效果、网页部署 12/12。",
-    "- 真机验收：隔离实例确认 AB 图标渲染与 tooltip 动态更新均正确。",
-    "- 版本升级至 **1.0.0-beta.13**。",
-    "---",
-    "## 安装方式",
-    "| 资产 | 适用场景 |",
-    "| --- | --- |",
-    "| `MusicFreeSetup-Online-1.0.0-beta.13.exe` | 常规安装，体积小，需联网下载完整程序包 |",
-    "| `MusicFreeSetup-1.0.0-beta.13.exe` | 离线安装，无需联网 |",
-    "| `MusicFree-1.0.0-beta.13-win32-x64-portable.zip` | 便携版，解压即用，不写注册表 |",
-    "| `MusicFree-payload.7z` | 在线安装包下载的完整程序包（供手动安装 / 镜像分发使用） |",
-    "---",
-    "### SHA256",
-    "```",
-    "12a7b8347d73f21604712784e2872f89075855062abb1a8f10009f150a13d81d  MusicFree-payload.7z",
-    "f8916a22d8e359a67ff9c1e7eb9262e1b662949d46d40eb916f5c6c5484e0de1  MusicFree-1.0.0-beta.13-win32-x64-portable.zip",
-    "cb50071f5242346a8c939b5a5e11c6671be8f9ba7da959d0abd1748dab46e7a8  MusicFreeSetup-1.0.0-beta.13.exe",
-    "72d495cc742f78dda6d32c098d093d698bdc183a0c0561a54b523a8a0e635883  MusicFreeSetup-Online-1.0.0-beta.13.exe",
-    "```",
-    "校验命令（Windows PowerShell）：",
-    "```powershell",
-    "Get-FileHash .\\MusicFree-payload.7z -Algorithm SHA256",
-    "```",
-    "> 在线安装器内置了 payload 的 SHA256，下载后自动校验，不符即中止安装。"
+    "**Full Changelog**: https://github.com/baidudock/ElegantMusicFreeDesktop/compare/mf-v1.0.0-beta.13...mf-v1.0.0-beta.14"
   ],
   "download": [
-    "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.13"
+    "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.14"
   ]
 }
