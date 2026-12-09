@@ -1,43 +1,9 @@
 {
-  "version": "1.0.0-beta.12",
+  "version": "1.0.0-beta.13",
   "changeLog": [
-    "## 本期更新",
-    "### 修复",
-    "- **关闭交叉淡化时的普通切歌空档**：在歌曲结尾窗口提前把下一首加载到可起播状态（静音待命、不提前出声），上一首结束的瞬间由它接管出声，主播放元素完成换源后再原子交回。实测切歌空档从 **118ms 降到 8ms**（三次复现 8.3 / 12.2 / 8.3ms），听感上不再有可察觉的中断。",
-    "- **本地音乐库曲目无法参与交叉淡化与提前加载**：此前判定「下一首是本地文件」依赖下载记录，而本地音乐库条目由文件扫描生成、没有下载记录，导致本地曲目始终走不到交叉路径。现已把本地曲目自身即视为本地文件，本地音乐用户首次具备交叉淡化与提前加载能力。",
-    "> 两项改动均不改变可观察行为：切歌时机、四条播放旁路（播放统计 / Last.fm / AB 循环 / 睡眠定时）、音量模型（全局音量 × 本地增益）全部保持原样；预加载元素在切歌前全程静音（`paused=true`、`volume=0`），不参与混音。",
-    "### 已知问题（本版本未改动）",
-    "- 交叉期的音量台阶来自 Chromium 音频栈（应用写入 volume 之后），应用侧无代码路径可改；包络本身已连续。",
-    "- 在线音源 / hls / 第三方插件在 `webSecurity` 收紧后的真机样本仍未覆盖；本地音源与转发服务路径已验证。",
-    "### 工程与验收",
-    "- 事件级取证实测：上一首结束 → 下一首出声 8.3ms（修复前 118ms）；预加载元素连续出声约 60ms 覆盖换源全过程。",
-    "- 五套真机验收全部通过：桌面冒烟 7/7、窗口隔离 13/13、crossfade 15/15、可视化两态 21/21、发布链路 12/12。",
-    "- 顺带修复一处长期失效的测试防线（装配层 12 个用例此前一直处于「cancelled」而未真正执行）。",
-    "- 静态检查：TypeScript 0 错、1222 单测 0 失败 / 0 cancelled、仓库约定通过、lint 0 error。",
-    "- 版本升级至 **1.0.0-beta.12**。",
-    "---",
-    "## 安装方式",
-    "| 资产 | 适用场景 |",
-    "| --- | --- |",
-    "| `MusicFreeSetup-Online-1.0.0-beta.12.exe` | 常规安装，体积小，需联网下载完整程序包 |",
-    "| `MusicFreeSetup-1.0.0-beta.12.exe` | 离线安装，无需联网 |",
-    "| `MusicFree-1.0.0-beta.12-win32-x64-portable.zip` | 便携版，解压即用，不写注册表 |",
-    "| `MusicFree-payload.7z` | 在线安装包下载的完整程序包（供手动安装 / 镜像分发使用） |",
-    "---",
-    "### SHA256",
-    "```",
-    "003fc0f0e6ec5a86bce794690e851ceb53b37ebc99a66b12501e8f917d21cc4c  MusicFree-payload.7z",
-    "89baefa3a0790e33cc9c3a2fe775518b8af302c8d5234bd306752350fbecb7b3  MusicFree-1.0.0-beta.12-win32-x64-portable.zip",
-    "de95d7fb0978cf012eb4551d5a0342fb9d739f0b0f77cbf7c3abadb77b7f701b  MusicFreeSetup-1.0.0-beta.12.exe",
-    "65f2caca5bb34d9bd514529fb5aa36a541ff1a68a09f0e990527b58a2c4b5a49  MusicFreeSetup-Online-1.0.0-beta.12.exe",
-    "```",
-    "校验命令（Windows PowerShell）：",
-    "```powershell",
-    "Get-FileHash .\\MusicFree-payload.7z -Algorithm SHA256",
-    "```",
-    "> 在线安装器内置了 payload 的 SHA256，下载后自动校验，不符即中止安装。"
+    "**Full Changelog**: https://github.com/baidudock/ElegantMusicFreeDesktop/compare/mf-v1.0.0-beta.12...mf-v1.0.0-beta.13"
   ],
   "download": [
-    "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.12"
+    "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.13"
   ]
 }
