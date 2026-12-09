@@ -1,38 +1,9 @@
 {
-  "version": "1.0.0-beta.14",
+  "version": "1.0.0-beta.15",
   "changeLog": [
-    "## 本期更新",
-    "### 修复",
-    "- **烟花可视化效果审计不可复现**：节拍去重此前使用 `Date.now()`，审计台的受控假时钟只覆盖 `performance.now()`，导致同一组条件两次运行的爆炸触发帧不同。改用本帧已取得的 `now`，间隔语义不变、产品表现不变，32 个效果现已全部通过可复现检查。",
-    "- **录音取证工具链两处缺陷**：采集脚本此前直接强杀 ffmpeg，WAV 头帧数字段停在占位值（22369 秒）；现改为 stdin 写 `q` 正常收尾、超时才强杀。分析脚本现按实际文件大小回算帧数，并以窄带指纹（槽号严格递增）替代宽带 RMS 判据，能在有环境噪声的录音里可靠定位切歌空档与断层。",
-    "### 工程与验收",
-    "- 静态检查：TypeScript 0 错、1222 单测 0 失败、仓库约定通过、lint 0 error。",
-    "- 可视化 32 效果审计：全部可复现，无异常项。",
-    "- 录音判据反向对照：理想参考全通过；注入 280ms 断层被正确判为失败。",
-    "- 版本升级至 **1.0.0-beta.14**。",
-    "---",
-    "## 安装方式",
-    "| 资产 | 适用场景 |",
-    "| --- | --- |",
-    "| `MusicFreeSetup-Online-1.0.0-beta.14.exe` | 常规安装，体积小，需联网下载完整程序包 |",
-    "| `MusicFreeSetup-1.0.0-beta.14.exe` | 离线安装，无需联网 |",
-    "| `MusicFree-1.0.0-beta.14-win32-x64-portable.zip` | 便携版，解压即用，不写注册表 |",
-    "| `MusicFree-payload.7z` | 在线安装包下载的完整程序包（供手动安装 / 镜像分发使用） |",
-    "---",
-    "### SHA256",
-    "```",
-    "a5b3ae76c54166d6a4ef418741c289b5565d84637d3ba0468ba62518def896e2  MusicFree-payload.7z",
-    "4cc5a8234a368ed3d59a463a5900c3d9c5126d7ccb94f4bb5727e0a7c5a18608  MusicFree-1.0.0-beta.14-win32-x64-portable.zip",
-    "82cd895d72999487decd684995e61cd9df40484e88c2c1a110c289468644f7db  MusicFreeSetup-1.0.0-beta.14.exe",
-    "eaa9a72a93d1ffff6e3cb071333364defff7cc313881439627f83d4e683ade3a  MusicFreeSetup-Online-1.0.0-beta.14.exe",
-    "```",
-    "校验命令（Windows PowerShell）：",
-    "```powershell",
-    "Get-FileHash .\\MusicFree-payload.7z -Algorithm SHA256",
-    "```",
-    "> 在线安装器内置了 payload 的 SHA256，下载后自动校验，不符即中止安装。"
+    "**Full Changelog**: https://github.com/baidudock/ElegantMusicFreeDesktop/compare/mf-v1.0.0-beta.14...mf-v1.0.0-beta.15"
   ],
   "download": [
-    "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.14"
+    "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.15"
   ]
 }
