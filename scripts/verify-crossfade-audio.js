@@ -97,7 +97,10 @@ function startRecording(outWav, device, seconds) {
             outWav,
             "-y",
         ],
-        { stdio: ["ignore", "ignore", "pipe"] },
+        // stdin 保持打开：停止时写入 'q' 让 ffmpeg 正常收尾并 finalize WAV 头。
+        // 直接 kill() 会让头部的帧数字段停在占位值 0x3FFFFFFF（= 22369 秒），
+        // 后续按 getnframes() 推算的时长/有声区全部失真。
+        { stdio: ["pipe", "ignore", "pipe"] },
     );
     let stderr = "";
     child.stderr.on("data", (c) => {
@@ -110,9 +113,23 @@ function startRecording(outWav, device, seconds) {
         },
         async stop() {
             try {
-                child.kill();
+                child.stdin.write("q");
+                child.stdin.end();
             } catch {}
-            await H.sleep(1200);
+            // 给 ffmpeg 收尾时间；超时才强杀（强杀会毁掉 WAV 头）
+            const exited = await new Promise((resolve) => {
+                const timer = setTimeout(() => resolve(false), 4000);
+                child.once("exit", () => {
+                    clearTimeout(timer);
+                    resolve(true);
+                });
+            });
+            if (!exited) {
+                try {
+                    child.kill();
+                } catch {}
+            }
+            await H.sleep(600);
         },
     };
 }

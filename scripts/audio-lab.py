@@ -79,6 +79,10 @@ def all_slot_freqs(seconds=TRACK_SECONDS):
 RMS_WIN_MS = 20
 RMS_HOP_MS = 10
 DETECT_FRAME_MS = 40
+# 窄带指纹判据：噪声地板 × 该倍数 = 判定「有信号」的阈值。
+# 底噪是宽带的，单频幅度只有宽带 RMS 的约 1/80，取 8 倍既能越过底噪
+# 又不会被素材自身的频率涟漪误触发（实测理想参考与注入缺陷均可正确区分）。
+FINGERPRINT_FLOOR_MULTIPLE = 8.0
 
 
 # --------------------------------------------------------------------- #
@@ -100,12 +104,29 @@ def write_wav(path, samples, rate=RATE):
 
 
 def read_wav_mono(path):
-    """读 WAV -> (mono float list, rate)。立体声取左右均值。"""
+    """读 WAV -> (mono float list, rate)。立体声取左右均值。
+
+    注意：ffmpeg 写出的 WAV 头**不回填真实长度**（帧数字段固定为
+    0x3FFFFFFF = 1073741823），直接用 `w.getnframes()` 会得到
+    「22369 秒」这种荒谬时长。必须按**实际文件大小**回算真实帧数，
+    否则 durationSeconds 等派生字段全错。
+
+    判定「头不可信」的条件：声明帧数 × 每帧字节数 > 文件实际剩余字节数。
+    """
+    file_size = os.path.getsize(path)
     with wave.open(path, "rb") as w:
         channels = w.getnchannels()
         width = w.getsampwidth()
         rate = w.getframerate()
-        raw = w.readframes(w.getnframes())
+        declared = w.getnframes()
+        # data chunk 负载的实际起点（绝对偏移）→ 可用字节数 = 文件大小 - 起点
+        data_start = w._data_chunk.offset
+        data_bytes = max(0, file_size - data_start)
+        frames = data_bytes // (channels * width)
+        if declared > frames:
+            # 头声明的长度超过实际数据 —— 以实际为准
+            declared = frames
+        raw = w.readframes(declared)
     if width != 2:
         raise SystemExit("只支持 16bit WAV，实际 %d bit" % (width * 8))
     data = array.array("h")
@@ -372,6 +393,83 @@ def internal_silence_gap(env):
     return gap_ms, gap_at, thr
 
 
+def fingerprint_dropout_gap(mono, rate, freqs, t_from, t_to,
+                            scan_step=0.1, frame_ms=20):
+    """窄带指纹口径的「断层」检测：返回 (gap_ms, gap_at, 阈值, 地板)。
+
+    动机：宽带 RMS 判据在有环境噪声的录音里完全失效 —— 底噪（实测可达
+    0.07，是素材信号的 40%）会把真实静音间隙「填平」，导致 280ms 的
+    注入断层被判成 0ms（漏报）。
+
+    而素材的指纹是**单频**的，环境噪声是**宽带**的：单频 Goertzel 幅度
+    只有宽带 RMS 的约 1/80。因此用「各指纹频点上的幅度」判断信号有无，
+    天然对环境噪声免疫。
+
+    做法：
+    1. 以 **scan_step（默认 0.1s）** 细粒度扫描，每点取「各指纹频点里
+       幅度最大的那个」的幅度。
+       粒度必须比槽长（0.5s）细得多 —— 断层往往正好落在两个槽采样点
+       之间（实测 300ms 断层在 0.5s 粒度下完全看不见，0.1s 粒度可见）。
+    2. 阈值参考「正常电平」= 全部采样点幅度的 70 分位（录音大部分时间
+       有信号），再乘 0.35；同时不低于地板 × 2。
+    3. 低于阈值且被高电平包围的连续段 = 真实断层。
+    """
+    frame = int(frame_ms / 1000.0 * rate)
+    rows = []
+    t = t_from
+    while t + frame_ms / 1000.0 <= t_to:
+        p0 = int(t * rate)
+        best = 0.0
+        for f in freqs:
+            amp = goertzel_amp(mono, p0, frame, f, rate)
+            if amp > best:
+                best = amp
+        rows.append((t, best))
+        t += scan_step
+    if len(rows) < 5:
+        return 0.0, None, 0.0, 0.0
+
+    amps = sorted(a for _, a in rows)
+    floor = amps[len(amps) // 4]          # 25 分位 ≈ 噪声地板
+
+    # 阈值用**滑动中位**（窗口 11 点 = 1.1s）逐点计算，不能用全局分位数：
+    # 录音里 90% 是信号时，全局 70 分位落在信号电平上，
+    # 会把「信号刚开始的爬升段」整段判成低电平（实测断层因此漏报）。
+    # 局部中位跟随当前环境，信号区的高、中位高 → 阈值高；
+    # 断层区的中位低 → 阈值低，从而把断层凸显出来。
+    win = 11
+    thr_at = []
+    for i in range(len(rows)):
+        lo = max(0, i - win // 2)
+        hi_i = min(len(rows), i + win // 2 + 1)
+        local = sorted(a for _, a in rows[lo:hi_i])
+        local_med = local[len(local) // 2]
+        thr_at.append(max(local_med * 0.35, floor * 2.0))
+    thr = max(thr_at) if thr_at else 0.0
+
+    # 找「被高电平包围的低电平连续段」。
+    # 必须要求空洞**前后都有高电平**：录音开头的噪声前导、
+    # 结尾的淡出都会形成「低电平段」，但它们不是断层。
+    hi = [a >= thr_at[i] for i, (_, a) in enumerate(rows)]
+    best_gap, best_at = 0.0, None
+    i = 0
+    n = len(rows)
+    while i < n:
+        if hi[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and not hi[j]:
+            j += 1
+        # 空洞 = rows[i:j)；要求 i > 0 且 j < n（即前后都有高电平）
+        if i > 0 and j < n:
+            gap = (rows[j][0] - rows[i - 1][0]) * 1000
+            if gap > best_gap:
+                best_gap, best_at = gap, rows[i][0]
+        i = j
+    return round(best_gap, 1), best_at, thr, floor
+
+
 def analyze_capture(wav_path, fade_seconds=3.0):
     mono, rate = read_wav_mono(wav_path)
     result = {"wav": wav_path, "durationSeconds": round(len(mono) / rate, 3)}
@@ -434,51 +532,195 @@ def analyze_capture(wav_path, fade_seconds=3.0):
         if (fade_start is not None and fade_end is not None) else None
     )
     result["expectedFadeSeconds"] = fade_seconds
+    # 交叉窗口必须**有合理长度**：A 带在切歌时也会瞬间消失（关闭态的
+    # 换源空档），只凭「A 带消失」判定交叉会把关闭态误判成交叉态
+    # （实测误判出 fadeStart=17.78 / fadeEnd=17.83，仅 0.05 秒）。
+    # 真正的交叉淡化窗口 ≥ 1 秒，故用 1 秒作下限。
+    fade_len = (
+        fade_end - fade_start
+        if (fade_start is not None and fade_end is not None) else 0.0
+    )
+    if fade_start is not None and fade_end is not None and fade_len < 1.0:
+        result["fadeTooShort"] = True
+        fade_start = None
+        fade_end = None
     if fade_start is None or fade_end is None:
         # 没有交叉窗口（关闭态普通切歌 / 或交叉压根没发生）。
         #
-        # 两条口径并用，互相校验：
-        #  ① 宽带 RMS 内部静音（internal_silence_gap）—— 受录音底噪影响，
-        #     底噪高于峰值的 1% 时会把真实空档「填平」，只能作为辅助。
-        #  ② 窄带指纹边界（a_end → b_onset）—— 底噪是宽带的，单频 Goertzel
-        #     幅度很低，因此对底噪免疫，用它算切歌空档更可信。
+        # 口径：纯**槽位解码**（不再依赖「A 带消失」这一强假设）。
+        #
+        # 为什么不用 A 带：A 带是 440Hz 恒定音，在有环境噪声的录音里
+        # 无法可靠判定「A 何时消失」（实测底噪环境下 aEnd 会落在录音末尾）。
+        # 而 B 侧素材每个 0.5 秒槽有唯一指纹频率，直接解出「每个槽解出的
+        # 频率 → 槽号」，就能得到 B 的起播位置与首槽号，天然对底噪免疫
+        # （底噪是宽带的，单频幅度只有宽带 RMS 的约 1/80）。
         gap_ms, gap_at, _thr = internal_silence_gap(env)
         result["internalSilenceMs"] = round(gap_ms, 1)
         result["internalSilenceAt"] = gap_at
 
-        a_end = None
-        for t, av in zip(a_times, a_amps):
-            if av >= a_base * 0.10:
-                a_end = t
+        b_freqs = all_slot_freqs()
+        # ---- 逐槽解码：取「最强指纹频率」及其幅度 ----
+        slot_len = SLOT_SECONDS
+        slots = []
+        t = 0.0
+        while t + DETECT_FRAME_MS / 1000.0 <= t_voice_end:
+            p0 = int(t * rate)
+            best_f, best_amp = None, 0.0
+            for f in b_freqs:
+                amp = goertzel_amp(mono, p0, frame, f, rate)
+                if amp > best_amp:
+                    best_amp, best_f = amp, f
+            slots.append({
+                "time": round(t, 3),
+                "freq": best_f,
+                "amp": best_amp,
+                "slot": (int(round((best_f - FREQ_BASE) / FREQ_STEP))
+                         if best_f is not None else None),
+            })
+            t += slot_len
+        if not slots:
+            result["error"] = "录音太短，无法建立槽位解码"
+            return result
+
+        # ---- 噪声地板与阈值 ----
+        #
+        # 用**滑动中位**（窗口 9 槽）而非全局中位：录音前后段可能是
+        # 纯噪声、也可能全是信号，全局中位会随内容分布漂移。
+        # 滑动中位跟随局部环境，阈值更稳。
+        # 上限取「全局峰值的 20%」：信号段自身的幅度会抬高局部地板，
+        # 不设上限会把真正的信号段一起判掉（实测 slot=0 起手槽被误杀）。
+        win = 9
+        floor_at = []
+        for i in range(len(slots)):
+            lo = max(0, i - win // 2)
+            hi = min(len(slots), i + win // 2 + 1)
+            local = sorted(s["amp"] for s in slots[lo:hi])
+            floor_at.append(local[len(local) // 2])
+        peak_amp = max(s["amp"] for s in slots)
+        thr = max(
+            min(f * FINGERPRINT_FLOOR_MULTIPLE, peak_amp * 0.20)
+            for f in floor_at
+        )
+        thr = max(thr, peak_amp * 0.05)
+        result["noiseFloor"] = round(
+            sorted(s["amp"] for s in slots)[len(slots) // 2], 6
+        )
+        result["fingerprintPeak"] = round(peak_amp, 6)
+        result["fingerprintThreshold"] = round(thr, 6)
+
+        # ---- 强槽：连续性判据 ----
+        # 单个强槽可能是噪声偶然命中；要求**连续 3 个槽以上**构成
+        # 「频率单调 + 步进为 1」的递增序列，才认定为真实指纹段。
+        #
+        # 关键：A 素材是 440Hz 恒定音，在指纹频点上几乎无响应，
+        # 所以「A 播放期间」的解码是随机的、不会形成连续递增序列；
+        # 只有 B（槽位指纹）的播放段才会形成。这正是能在有环境噪声的
+        # 录音里定位切歌边界的原因。
+        # ---- 指纹段识别：纯靠「槽号连续递增」，不依赖幅度阈值 ----
+        #
+        # 这是能在有环境噪声的录音里工作的关键：
+        # ① A 素材是 440Hz 恒定音，在指纹频点上无响应 → 解出的槽号是随机的，
+        #    绝不会形成「逐槽 +1」的序列；
+        # ② B 素材每个槽用唯一频率（600 + 150×槽号）→ 解出的槽号必然逐槽 +1；
+        # ③ 环境噪声是宽带的，只能偶然命中某个频点 → 槽号随机，不成序列。
+        # 因此「连续 3 槽以上、槽号步进为 1」就是 B 播放段的强特征，
+        # 不需要任何幅度阈值 —— 也就不受环境噪声强度影响。
+        runs = []
+        cur = []
+        for s in slots:
+            if s["slot"] is None:
+                if len(cur) >= 3:
+                    runs.append(cur)
+                cur = []
+                continue
+            if not cur:
+                cur = [s]
+                continue
+            prev = cur[-1]
+            step = s["slot"] - prev["slot"]
+            # 步进必须**恰好为 1**（严格递增）：
+            # 噪声段解出的槽号是随机的，常出现「0,0,0」（600Hz 是最低指纹
+            # 频率，噪声落在它上面时会解出 slot=0），步进为 0 会被这里排除，
+            # 避免噪声段被误认成指纹段、把真正的 B 段首槽（slot=0）挤掉。
+            if step == 1 and (s["time"] - prev["time"]) <= slot_len * 1.6:
+                cur.append(s)
+            else:
+                if len(cur) >= 3:
+                    runs.append(cur)
+                cur = [s]
+        if len(cur) >= 3:
+            runs.append(cur)
+
         b_onset = None
-        b_first_freq = None
-        if a_end is not None:
-            b_freqs = all_slot_freqs()
-            probe_end = min(t_voice_end, a_end + 3.0)
-            t = max(0.0, a_end - 0.05)
-            while t + DETECT_FRAME_MS / 1000.0 <= probe_end:
-                p0 = int(t * rate)
-                best_f, best_amp = None, 0.0
-                for f in b_freqs:
-                    amp = goertzel_amp(mono, p0, frame, f, rate)
-                    if amp > best_amp:
-                        best_amp, best_f = amp, f
-                if best_amp >= a_base * 0.10:
-                    b_onset = t + DETECT_FRAME_MS / 2000.0
-                    b_first_freq = best_f
-                    break
-                t += 0.01
-        fingerprint_gap_ms = (
-            round((b_onset - a_end) * 1000, 1)
-            if (a_end is not None and b_onset is not None) else None
-        )
-        result["aEnd"] = round(a_end, 3) if a_end is not None else None
+        b_first_slot = None
+        best_run = None
+        if runs:
+            # 取**最长**的递增指纹段（B 播放期间槽号连续递增）
+            best_run = max(runs, key=len)
+            b_first_slot = best_run[0]["slot"]
+            # 起播点做**细粒度回扫**：槽粒度（0.5s）只能定位到 ±250ms，
+            # 而空档本身只有几十毫秒，必须回到 0.01s 精度。
+            # 判据：首个指纹频率在细扫中首次超过「噪声地板 × 倍数」。
+            first_freq = slot_freq(b_first_slot) if b_first_slot is not None else None
+            b_onset = best_run[0]["time"]
+            if first_freq is not None:
+                L = int(0.02 * rate)
+                step = 0.01
+                t = max(0.0, best_run[0]["time"] - slot_len)
+                prev_amp = 0.0
+                while t <= best_run[0]["time"] + slot_len:
+                    amp = goertzel_amp(mono, int(t * rate), L, first_freq, rate)
+                    if prev_amp < thr * 0.5 and amp >= thr:
+                        b_onset = t
+                        break
+                    prev_amp = amp
+                    t += step
         result["bOnset"] = round(b_onset, 3) if b_onset is not None else None
-        result["fingerprintGapMs"] = fingerprint_gap_ms
-        result["bFirstFreq"] = round(b_first_freq, 1) if b_first_freq else None
-        result["bStartsFromZero"] = (
-            bool(b_first_freq) and abs(b_first_freq - slot_freq(0)) <= FREQ_STEP / 2
+        result["bFirstSlot"] = b_first_slot
+        result["bFirstFreq"] = (
+            round(slot_freq(b_first_slot), 1) if b_first_slot is not None else None
         )
+        result["bStartsFromZero"] = b_first_slot == 0
+        result["fingerprintRunLength"] = (
+            max(len(r) for r in runs) if runs else 0
+        )
+
+        # ---- 空档：B 段起播前、上一个指纹段结束后的空白 ----
+        # 关闭态场景里 A 无槽位指纹，因此每段指纹都属 B；
+        # 两段之间的间隔即「切歌空档」。若只有一段（录音只含一次切歌），
+        # 则退化为「A 带结束 → B 开始」，用 A 带能量判据（噪声环境下不可靠，
+        # 此时如实标记为不可测）。
+        fingerprint_gap_ms = None
+        gap_basis = None
+        if best_run is not None:
+            prior = [r for r in runs if r[-1]["time"] < best_run[0]["time"]]
+            if prior:
+                prev_run = max(prior, key=lambda r: r[-1]["time"])
+                gap = (best_run[0]["time"] - prev_run[-1]["time"]) * 1000
+                fingerprint_gap_ms = round(gap, 1)
+                gap_basis = "fingerprint-segments"
+            else:
+                # 单段：B 起播点已知，A 结束点用 A 带能量（440Hz）估计。
+                # 必须**细粒度**（0.01s）回扫：粗采样（0.5s 槽）会把 A 的
+                # 结束点与 B 的起播点混在一起，误差可达 ±250ms；
+                # 实测细扫能定位到 A 在 17.82 掉零、B 在 17.90 起跳。
+                a_end_guess = None
+                if b_onset is not None:
+                    lo = max(0.0, b_onset - 2.0)
+                    step = 0.01
+                    L = int(0.02 * rate)
+                    t = lo
+                    while t < b_onset:
+                        amp = goertzel_amp(mono, int(t * rate), L, TRACK_A_FREQ, rate)
+                        if amp >= a_base * 0.10:
+                            a_end_guess = t + step
+                        t += step
+                if a_end_guess is not None and a_end_guess <= b_onset:
+                    fingerprint_gap_ms = round((b_onset - a_end_guess) * 1000, 1)
+                    gap_basis = "a-band-to-fingerprint"
+        result["fingerprintGapMs"] = fingerprint_gap_ms
+        result["fingerprintGapBasis"] = gap_basis
+        result["fingerprintRunCount"] = len(runs)
 
         # 无断层：优先用指纹口径；拿不到指纹边界时退回宽带口径。
         effective_gap = fingerprint_gap_ms if fingerprint_gap_ms is not None else gap_ms
@@ -647,7 +889,22 @@ def analyze_capture(wav_path, fade_seconds=3.0):
     gap_ms, gap_at, _gap_thr = internal_silence_gap(env)
     result["internalSilenceMs"] = round(gap_ms, 1)
     result["internalSilenceAt"] = gap_at
-    result["dropoutVerdict"] = gap_ms <= 60.0
+
+    # 窄带指纹口径的断层检测（对环境噪声免疫）。
+    # 宽带口径在底噪 > 信号 1% 时会把真实静音填平 → 漏报（实测 280ms 断层被判 0ms）。
+    fp_gap, fp_at, fp_thr, fp_floor = fingerprint_dropout_gap(
+        mono, rate, all_slot_freqs(), t_voice_start, t_voice_end
+    )
+    result["fingerprintSilenceMs"] = fp_gap
+    result["fingerprintSilenceAt"] = fp_at
+    result["fingerprintThreshold"] = round(fp_thr, 6)
+    result["fingerprintFloor"] = round(fp_floor, 6)
+    # 断层判定取两者中**更严格**的那个（更大的间隙）：
+    # 宽带口径在干净录音里更准（阈值 0ms 说明无缺陷），
+    # 窄带口径在噪声录音里才有效；两者取大可避免任一单独漏报。
+    effective_gap = max(gap_ms, fp_gap)
+    result["effectiveGapMs"] = round(effective_gap, 1)
+    result["dropoutVerdict"] = effective_gap <= 60.0
 
     # --- 重复起播：接续后内容位置应继续前进 ---
     #
