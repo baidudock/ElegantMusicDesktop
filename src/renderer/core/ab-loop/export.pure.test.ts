@@ -126,6 +126,18 @@ describe("AB 片段导出 · 字节区间计算", () => {
         assert.ok(short!.end - short!.start < long!.end - long!.start);
     });
 
+    it("防切帧余量：起点前移、终点后移各 0.05s，双向合计约 0.1s", () => {
+        // 端到端实测（scripts/verify-ab-export.js）证明偏差全部来自这里，
+        // 把这个契约写死，防止余量被误改回 0.25s（会让「选 10s 导出 10.5s」）。
+        const ratio = 1000000 / 100; // 10000 字节/秒
+        const margin = Math.floor(ratio * 0.05);
+        const range = computeByteRange({ a: 20, b: 60 }, 1000000, 100);
+        assert.ok(range);
+        assert.equal(range!.start, 20 * ratio - margin);
+        assert.equal(range!.end, Math.ceil(60 * ratio + ratio * 0.05));
+        assert.equal(range!.end - range!.start, 40 * ratio + 2 * margin);
+    });
+
     it("非法输入返回 null", () => {
         assert.equal(computeByteRange({ a: 20, b: 60 }, 0, 100), null);
         assert.equal(computeByteRange({ a: 20, b: 60 }, 1000000, 0), null);

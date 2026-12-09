@@ -9,6 +9,8 @@
  *
  * 这条路对**固定比特率**的容器（MP3 / AAC）是准确的；
  * 对 VBR（可变比特率）只能做到「大致」，因为「时间 → 字节」不是线性关系。
+ * 此外起点/终点各留 FRAME_MARGIN_SEC 防切帧余量，产出片段会比所选区间
+ * 长约 2 × FRAME_MARGIN_SEC（约 0.1s）—— **CBR 音源同样如此**。
  * 因此本模块的映射一律**保守取整**，宁可多给一点字节，
  * 也不要把区间切到内容中间 —— 多出来的部分仍然是合法音频帧，
  * 播放器会自己跳过，而少切会切掉半个帧导致爆音。
@@ -19,6 +21,18 @@
 
 /** 时间点取整精度（毫秒），与 AB 循环本身一致 */
 const ROUND_MS = 1000;
+
+/**
+ * 防切帧余量（秒）：起点向前、终点向后各留这么多，
+ * 避免把音频帧切在中间导致爆音。双向合计约 0.1 秒。
+ *
+ * 为什么是 0.05 而不是更早的 0.25：端到端实测（见
+ * scripts/verify-ab-export.js）证明偏差**全部**来自这个余量，
+ * 恒定且与区间长度无关，没有别的误差来源；0.05s 对 128kbps MP3
+ * 约等于 2 个帧（单帧 ~26ms），足够防切帧，又不会让用户
+ * 「选 10 秒导出 10.5 秒」。
+ */
+const FRAME_MARGIN_SEC = 0.05;
 
 /** 允许的最大片段时长（秒）。超过这个值多半是时间轴算错了 */
 export const AB_EXPORT_MAX_SPAN = 60 * 60;
@@ -115,7 +129,7 @@ export function timeToByteOffset(
     const ratio = size / dur;
     const offset = Math.floor(clamped * ratio);
     // 起点再往前让一点：宁可多给（开头多一点静音），不要切掉内容
-    const margin = Math.floor(ratio * 0.25);
+    const margin = Math.floor(ratio * FRAME_MARGIN_SEC);
     return Math.min(Math.max(offset - margin, 0), size);
 }
 
@@ -151,7 +165,7 @@ export function computeByteRange(
     const ratio = size / dur;
     const start = timeToByteOffset(range!.a, size, dur);
     const end = Math.min(
-        Math.ceil(range!.b * ratio + ratio * 0.25),
+        Math.ceil(range!.b * ratio + ratio * FRAME_MARGIN_SEC),
         size,
     );
     if (end <= start) {

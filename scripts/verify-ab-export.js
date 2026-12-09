@@ -7,8 +7,8 @@
  * 真实裁剪、真实落盘，再用 music-metadata 独立量产出文件时长。
  *
  * 判据来自设计契约：为避免把音频帧切在中间，起点向前、终点向后
- * 各留 0.25s 余量 → 产出恒比区间多约 0.5s，且**与区间长度无关**。
- * 帧对齐带来 ±0.03s 波动，故取正向余量带 (0.3, 0.7)，并额外要求
+ * 各留 0.05s 余量 → 产出恒比区间多约 0.1s，且**与区间长度无关**。
+ * 帧对齐带来 ±0.03s 波动，故取正向余量带 (0.02, 0.2)，并额外要求
  * 多个区间的偏差极差 < 0.1s（防「比例误差」伪装成余量）。
  *
  * 驱动层说明：Electron 的 contextBridge 暴露对象冻结且不可配置，
@@ -248,13 +248,13 @@ export default obj;
             measuredSec: measured === null ? null : +measured.toFixed(3),
             deltaSec: delta,
             codec,
-            // 契约：正向恒定余量（前 0.25s + 后 0.25s），与区间长度无关
+            // 契约：正向恒定余量（前 0.05s + 后 0.05s），与区间长度无关
             ok:
                 measured !== null &&
                 stat.size > 0 &&
                 stat.size < srcSize &&
-                delta > 0.3 &&
-                delta < 0.7,
+                delta > 0.02 &&
+                delta < 0.2,
         };
         rows.push(row);
         if (row.ok) pass += 1;
@@ -273,10 +273,10 @@ export default obj;
             : null;
     const constantOk = deltas.length === cases.length && spread < 0.1;
 
-    console.log(`\n${pass}/${cases.length} 通过（正向余量带 0.3–0.7s）`);
+    console.log(`\n${pass}/${cases.length} 通过（正向余量带 0.02–0.2s）`);
     console.log(
         `余量恒定性：${deltas.join(" / ")}s，极差 ${spread}s ` +
-            `${constantOk ? "PASS" : "FAIL"}（设计值 0.5s = 前 0.25s + 后 0.25s）`,
+            `${constantOk ? "PASS" : "FAIL"}（设计值 0.1s = 前 0.05s + 后 0.05s）`,
     );
     fs.writeFileSync(
         path.join(outDir, "report.json"),
