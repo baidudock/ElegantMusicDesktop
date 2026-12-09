@@ -1,4 +1,5 @@
 import AbLoopTuner from "./AbLoopTuner";
+import AbLoopExport from "./AbLoopExport";
 import AddMusicToSheet from "./AddMusicToSheet";
 import AddNewSheet from "./AddNewSheet";
 import AudioRecognition from "./AudioRecognition";
@@ -22,6 +23,7 @@ import WatchLocalDir from "./WatchLocalDir";
 export default {
     Base,
     AbLoopTuner,
+    AbLoopExport,
     ExitConfirm,
     AddNewSheet,
     AddMusicToSheet,

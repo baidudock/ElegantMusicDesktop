@@ -8,6 +8,7 @@ import Slider from "rc-slider";
 import { showModal } from "@/renderer/components/Modal";
 import classNames from "@/renderer/utils/classnames";
 import { getCurrentPanel, hidePanel, showPanel } from "@/renderer/components/Panel";
+import { showContextMenu } from "@/renderer/components/ContextMenu";
 import { useTranslation } from "react-i18next";
 import AppConfig from "@shared/app-config/renderer";
 import { isCN } from "@/shared/i18n/renderer";
@@ -406,7 +407,7 @@ function SleepTimerBtn() {
 
 /**
  * AB 片段循环：左键单击依次 off → 设 A → 设 B 循环 → off；
- * 右键打开精确微调弹窗（精确输入 / ±0.1s ±1s 步长 / 取当前进度）。
+ * 右键打开上下文菜单（精确微调 / 导出片段）。
  * 只用播放器公开 seekTo，不碰音频链路（见 core/ab-loop 设计文档）。
  */
 function AbLoopBtn() {
@@ -425,7 +426,7 @@ function AbLoopBtn() {
     } else {
         title = `${t("music_bar.ab_loop")} · ${t("music_bar.ab_loop_hint")}`;
     }
-    title = `${title} · ${t("music_bar.ab_loop_fine_tune_entry")}`;
+    title = `${title} · ${t("music_bar.ab_loop_ctx_entry")}`;
 
     return (
         <div
@@ -441,7 +442,26 @@ function AbLoopBtn() {
             }}
             onContextMenu={(e) => {
                 e.preventDefault();
-                showModal("AbLoopTuner");
+                showContextMenu({
+                    x: e.clientX,
+                    y: e.clientY,
+                    menuItems: [
+                        {
+                            title: t("music_bar.ab_loop_fine_tune_title"),
+                            icon: "pencil-square",
+                            onClick() {
+                                showModal("AbLoopTuner");
+                            },
+                        },
+                        {
+                            title: t("music_bar.ab_export_action"),
+                            icon: "array-download-tray",
+                            onClick() {
+                                showModal("AbLoopExport");
+                            },
+                        },
+                    ],
+                });
             }}
         >
             <SvgAsset iconName="ab-loop" title={title}></SvgAsset>

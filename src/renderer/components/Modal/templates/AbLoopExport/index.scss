@@ -1,0 +1,89 @@
+.modal--ab-export {
+  width: 520px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 1rem;
+
+  & .ab-export-summary {
+    display: flex;
+    gap: 1.2rem;
+    padding: 0.9rem 1.2rem 0.4rem;
+    font-size: 0.9rem;
+    color: var(--textColor);
+    opacity: 0.8;
+    flex-wrap: wrap;
+  }
+
+  & .ab-export-hint {
+    padding: 0.3rem 1.2rem;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    opacity: 0.75;
+  }
+
+  & .ab-export-progress {
+    padding: 0.6rem 1.2rem 0.2rem;
+    font-size: 0.85rem;
+    color: var(--primaryColor);
+  }
+
+  & .ab-export-error {
+    padding: 0.6rem 1.2rem 0.2rem;
+    font-size: 0.85rem;
+    line-height: 1.5;
+    color: #e5534b;
+  }
+
+  & .ab-export-saved {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 0.6rem 1.2rem 0.2rem;
+    font-size: 0.82rem;
+
+    & .ab-export-saved-path {
+      flex: 1;
+      min-width: 0;
+      opacity: 0.75;
+      word-break: break-all;
+      line-height: 1.4;
+    }
+
+    & .ab-export-reveal {
+      flex-shrink: 0;
+      border: 1px solid var(--dividerColor);
+      border-radius: 6px;
+      padding: 0.28rem 0.5rem;
+      font-size: 0.8rem;
+      white-space: nowrap;
+      user-select: none;
+    }
+  }
+
+  & .ab-export-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.6rem;
+    padding: 0.8rem 1.2rem 0;
+  }
+
+  & .ab-export-action {
+    border: 1px solid var(--dividerColor);
+    border-radius: 6px;
+    padding: 0.32rem 0.7rem;
+    font-size: 0.85rem;
+    white-space: nowrap;
+    user-select: none;
+
+    &[data-disabled="true"] {
+      opacity: 0.4;
+      cursor: default;
+    }
+  }
+
+  & .ab-export-action.primary {
+    border-color: var(--primaryColor);
+    color: var(--primaryColor);
+  }
+}
