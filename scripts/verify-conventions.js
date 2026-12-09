@@ -189,7 +189,7 @@ function verifyI18n() {
  * 3 & 4. pure 模块
  * ------------------------------------------------------------------ */
 
-/** 不允许出现在 pure.ts 里的依赖 */
+/** 不允许出现在 pure 模块里的依赖 */
 const forbiddenImports = [
     { pattern: /from\s+["']@\/[^"']+["']/, why: "@/ 别名" },
     { pattern: /from\s+["']@shared\/[^"']+["']/, why: "@shared/ 别名" },
@@ -224,7 +224,15 @@ function collectValueExports(text) {
 }
 
 function verifyPureModules() {
-    const pureFiles = walk(srcDir, (f) => path.basename(f) === "pure.ts");
+    // 纯逻辑模块有两种命名：`pure.ts`（模块主判定逻辑）
+    // 与 `xxx.pure.ts`（同一领域的第二份纯逻辑，如 crossfade.pure.ts）。
+    // 两者都必须是零依赖 + 有配套单测 + 导出被显式断言。
+    const pureFiles = walk(
+        srcDir,
+        (f) =>
+            path.basename(f) === "pure.ts" ||
+            path.basename(f).endsWith(".pure.ts"),
+    );
     if (!pureFiles.length) {
         console.log("  pure 模块：没有找到 pure.ts");
         return;
