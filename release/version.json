@@ -1,34 +1,9 @@
 {
-  "version": "1.0.0-beta.16",
+  "version": "1.0.0-beta.17",
   "changeLog": [
-    "## 本期更新",
-    "### 优化",
-    "- **AB 片段导出更贴近所选区间**：防切帧余量由起点/终点各 0.25 秒收紧为各 0.05 秒，导出片段从「比所选区间长约 0.5 秒」变为「约 0.1 秒」。实测 CBR 128 kbps MP3：选 2 / 10 / 20 秒，分别得到 2.09 / 10.08 / 20.09 秒，偏差恒定、与区间长度无关。",
-    "- **修正导出精度表述**：此前界面提示与使用说明写的「恒定比特率（CBR）音源精确」与实测不符 —— CBR 音源同样存在约 0.1 秒的防切帧余量。三语文案与播放器使用说明已如实更新。",
-    "### 工程与验收",
-    "- 新增 `scripts/verify-ab-export.js`（`npm run verify:ab-export`）：用真实 CBR MP3 驱动产品导出模块，真实读字节、裁剪、落盘，再用 `music-metadata` 独立量产出文件时长。优先复用真实素材，缺失时用 ffmpeg 自生成 150 秒 CBR MP3（夹具自包含），两种素材均 **4/4 通过**。",
-    "- 纯逻辑单测新增 1 项锁定余量契约（共 26 项），装配层 8 项，全套单测 **1256 项 0 失败**。",
-    "- 静态检查：TypeScript 0 错、仓库约定校验通过、lint 0 error。",
-    "- 版本升级至 **1.0.0-beta.16**。",
-    "> 说明：导出采用**字节级区间裁剪**，不重新编码，因此不改变音质；为避免把音频帧切在中间，片段首尾各多留约 0.05 秒。可变比特率（VBR）音源的时间点还可能有额外偏差。在线音源按 `Range` 只拉取需要的字节，HLS 流（`.m3u8`）不支持。",
-    "---",
-    "## 安装方式",
-    "| 资产 | 适用场景 |",
-    "| --- | --- |",
-    "| `MusicFreeSetup-Online-1.0.0-beta.16.exe` | 常规安装，体积小，需联网下载完整程序包 |",
-    "| `MusicFreeSetup-1.0.0-beta.16.exe` | 离线安装，无需联网 |",
-    "| `MusicFree-1.0.0-beta.16-win32-x64-portable.zip` | 便携版，解压即用，不写注册表 |",
-    "从 beta.15 升级可直接使用在线安装器覆盖安装，或解压便携版替换程序文件；歌单与设置保存在用户数据目录，不受影响。",
-    "---",
-    "## 资产 SHA256",
-    "```",
-    "4b139f90083830e5098f3160c359d0dfe1cfe3dd099e871cb87a34b397140ac2  MusicFree-payload.7z",
-    "edd5b510641b4d4ae5ed4339778911d902b2a7a0b3b7c87b992dfa1395319222  MusicFree-1.0.0-beta.16-win32-x64-portable.zip",
-    "706fe0b70001e45a9b7de71a696caa51746c8919efca1a19c908f6405d9bef5e  MusicFreeSetup-1.0.0-beta.16.exe",
-    "dd2a496b9368f5af738ad4f876457db79c14a0216569e4a381173ad7d97833ad  MusicFreeSetup-Online-1.0.0-beta.16.exe",
-    "```"
+    "**Full Changelog**: https://github.com/baidudock/ElegantMusicFreeDesktop/compare/mf-v1.0.0-beta.16...mf-v1.0.0-beta.17"
   ],
   "download": [
-    "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.16"
+    "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.17"
   ]
 }
