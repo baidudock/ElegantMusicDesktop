@@ -11,7 +11,12 @@ import { useTranslation } from "react-i18next";
 import { useSupportedPlugin } from "@shared/plugin-manager/renderer";
 import { toast } from "react-toastify";
 import { dialogUtil, fsUtil } from "@shared/utils/renderer";
-import { useLocateTarget } from "@/renderer/core/music-locate";
+import {
+    markMusicOriginSheet,
+    useLocateTarget,
+} from "@/renderer/core/music-locate";
+import trackPlayer from "@renderer/core/track-player";
+import AppConfig from "@shared/app-config/renderer";
 import {
     buildExportFileName,
     buildSheetBackupJson,
@@ -63,42 +68,94 @@ export default function MySheets() {
     }, [locateTarget?.nonce]);
 
     /**
-     * 双击歌单项：在歌单页的顶部（第一页）和底部（最后一页）之间切换。
-     * 双击的不是当前歌单时先切过去，新页面本来就在顶部。
+     * 双击歌单项：按设置里的「双击音乐列表时」选项处理。
+     *
+     * - `replace`：整张歌单替换播放队列并开始播放（等价于歌单页的「播放全部」）
+     * - `normal`：整张歌单追加到播放队列末尾，不打断当前播放
+     *
+     * 这里与歌曲列表的双击走同一套设置，用户只需要记一个规则。
      */
-    const lastDoubleClickRef = useRef<{
-        sheetId: string;
-        direction: "top" | "bottom";
-    } | null>(null);
-
-    const onSheetDoubleClick = (sheetId: string) => {
-        if (currentSheetId !== sheetId) {
-            navigate(
-                `/main/musicsheet/${encodeURIComponent(
-                    localPluginName,
-                )}/${encodeURIComponent(sheetId)}`,
-            );
-            lastDoubleClickRef.current = { sheetId, direction: "top" };
+    const onSheetDoubleClick = async (sheetId: string) => {
+        const songs = await getSheetSongs(sheetId);
+        if (!songs.length) {
+            toast.info(t("side_bar.sheet_is_empty"));
             return;
         }
-        const previous = lastDoubleClickRef.current;
-        const direction =
-            previous?.sheetId === sheetId && previous.direction === "top"
-                ? "bottom"
-                : "top";
-        lastDoubleClickRef.current = { sheetId, direction };
-        const container =
-            document.querySelector<HTMLElement>("#page-container");
-        if (!container) {
+        const mode = AppConfig.getConfig("playMusic.clickMusicList");
+        if (mode === "replace") {
+            await replaceQueueWithSheet(sheetId, songs);
             return;
         }
-        container.scrollTo({
-            top: direction === "top" ? 0 : container.scrollHeight,
-            behavior: "smooth",
-        });
+        appendSheetToQueue(sheetId, songs);
     };
 
     const importablePlugins = useSupportedPlugin("importMusicSheet");
+
+    /**
+     * 取整张歌单的歌。
+     *
+     * 本地歌单的歌曲全在 IndexedDB 里，`getSheetItemDetail` 会一次性取回来。
+     */
+    async function getSheetSongs(sheetId: string) {
+        try {
+            const detail =
+                await MusicSheet.frontend.getSheetItemDetail(sheetId);
+            return detail?.musicList ?? [];
+        } catch (e) {
+            toast.error(
+                t("side_bar.load_sheet_fail", {
+                    reason: e?.message ?? "",
+                }),
+            );
+            return [];
+        }
+    }
+
+    /**
+     * 用整张歌单替换播放队列并开始播放。
+     *
+     * 与歌单页「播放全部」按钮是同一套动作：把每首歌的来源歌单记下来，
+     * 这样在队列里点其中任意一首，定位都能回到这张歌单。
+     */
+    async function replaceQueueWithSheet(
+        sheetId: string,
+        songs: IMusic.IMusicItem[],
+    ) {
+        markMusicOriginSheet(sheetId, songs);
+        await trackPlayer.playMusicWithReplaceQueue(songs);
+        toast.success(
+            t("side_bar.sheet_replaced_queue", {
+                count: songs.length,
+            }),
+        );
+    }
+
+    /**
+     * 把整张歌单追加到播放队列末尾。
+     *
+     * 不打断当前播放；已在队列里的歌会被跳过。
+     */
+    function appendSheetToQueue(
+        sheetId: string,
+        songs: IMusic.IMusicItem[],
+    ) {
+        const { appendedCount, skippedCount } =
+            trackPlayer.appendToQueue(songs);
+        if (!appendedCount) {
+            toast.info(
+                t("side_bar.sheet_already_in_queue", {
+                    count: skippedCount,
+                }),
+            );
+            return;
+        }
+        markMusicOriginSheet(sheetId, songs);
+        toast.success(
+            t("side_bar.sheet_added_to_queue", {
+                count: appendedCount,
+            }),
+        );
+    }
 
     async function writeExportFile(sheets: any[], fileName: string) {
         const result = await dialogUtil.showSaveDialog({
@@ -344,6 +401,57 @@ export default function MySheets() {
                                     x: e.clientX,
                                     y: e.clientY,
                                     menuItems: [
+                                        {
+                                            title: t("side_bar.play_sheet"),
+                                            icon: "play",
+                                            onClick() {
+                                                void (async () => {
+                                                    const songs =
+                                                        await getSheetSongs(
+                                                            item.id,
+                                                        );
+                                                    if (!songs.length) {
+                                                        toast.info(
+                                                            t(
+                                                                "side_bar.sheet_is_empty",
+                                                            ),
+                                                        );
+                                                        return;
+                                                    }
+                                                    await replaceQueueWithSheet(
+                                                        item.id,
+                                                        songs,
+                                                    );
+                                                })();
+                                            },
+                                        },
+                                        {
+                                            title: t("side_bar.add_sheet_to_queue"),
+                                            icon: "plus",
+                                            onClick() {
+                                                void (async () => {
+                                                    const songs =
+                                                        await getSheetSongs(
+                                                            item.id,
+                                                        );
+                                                    if (!songs.length) {
+                                                        toast.info(
+                                                            t(
+                                                                "side_bar.sheet_is_empty",
+                                                            ),
+                                                        );
+                                                        return;
+                                                    }
+                                                    appendSheetToQueue(
+                                                        item.id,
+                                                        songs,
+                                                    );
+                                                })();
+                                            },
+                                        },
+                                        {
+                                            divider: true,
+                                        },
                                         {
                                             title: t("side_bar.export_sheet"),
                                             icon: "array-download-tray",

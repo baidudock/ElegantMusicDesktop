@@ -27,6 +27,7 @@ import logger from "@shared/logger/renderer";
 import voidCallback from "@/common/void-callback";
 import { delay } from "@/common/time-util";
 import { createUniqueMap } from "@/common/unique-map";
+import { appendToQueue } from "@/renderer/core/track-player/queue-append";
 import { getLinkedLyric, getLinkedLyricText } from "@renderer/core/link-lyric";
 import {
     applyLyricCandidate,
@@ -1327,6 +1328,48 @@ class TrackPlayer {
         ];
 
         this.setMusicQueue(newQueue);
+    }
+
+    /**
+     * 把一批歌**追加到队列末尾**，不打断当前播放。
+     *
+     * 与 `addNext` 的区别：那个是插到当前歌曲之后（下一首播这个），
+     * 这个是接到队尾（把这张歌单加到播放列表后面）。
+     *
+     * 已在队列里的歌会被跳过，不会重复添加。
+     *
+     * @returns 实际入队的数量与被跳过的数量，供调用方给用户反馈
+     */
+    public appendToQueue(musicItems: IMusic.IMusicItem | IMusic.IMusicItem[]) {
+        const _musicItems = Array.isArray(musicItems)
+            ? musicItems
+            : [musicItems];
+        if (!_musicItems.length) {
+            return { appendedCount: 0, skippedCount: 0 };
+        }
+
+        const { appended, skipped } = appendToQueue(
+            this.musicQueue,
+            _musicItems,
+        );
+        if (!appended.length) {
+            return { appendedCount: 0, skippedCount: skipped.length };
+        }
+
+        // 追加进来的歌要带上时间戳与排序下标，
+        // 否则「按加入时间排序」之类的操作会拿到 undefined
+        const now = Date.now();
+        const stamped = appended.map((item, index) => ({
+            ...item,
+            [timeStampSymbol]: now,
+            [sortIndexSymbol]: index,
+        }));
+
+        this.setMusicQueue([...this.musicQueue, ...stamped]);
+        return {
+            appendedCount: appended.length,
+            skippedCount: skipped.length,
+        };
     }
 
 
