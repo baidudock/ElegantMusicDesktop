@@ -14,6 +14,7 @@
         "lint-staged": "lint-staged --config package.json",
         "test": "node --test --no-warnings=MODULE_TYPELESS_PACKAGE_JSON \"src/**/*.test.ts\"",
         "deploy:portable": "node scripts/deploy-portable.js",
+        "clean": "node scripts/clean-artifacts.js",
         "build:portable": "node scripts/build-portable.js",
         "build:web": "node scripts/build-web.js",
         "build:web-server": "node scripts/build-web-server.js",
