@@ -103,6 +103,13 @@ export default function PlayStats() {
                     <button
                         type="button"
                         disabled={paged.page <= 1}
+                        onClick={() => setPage(1)}
+                    >
+                        {t("settings.play_stats.first_page")}
+                    </button>
+                    <button
+                        type="button"
+                        disabled={paged.page <= 1}
                         onClick={() => setPage((p) => Math.max(1, p - 1))}
                     >
                         {t("settings.play_stats.prev_page")}
@@ -121,6 +128,13 @@ export default function PlayStats() {
                         }
                     >
                         {t("settings.play_stats.next_page")}
+                    </button>
+                    <button
+                        type="button"
+                        disabled={paged.page >= paged.totalPages}
+                        onClick={() => setPage(paged.totalPages)}
+                    >
+                        {t("settings.play_stats.last_page")}
                     </button>
                 </div>
             ) : null}
