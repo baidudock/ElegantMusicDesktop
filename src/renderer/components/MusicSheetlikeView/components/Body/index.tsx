@@ -109,6 +109,12 @@ export default function Body(props: IProps) {
                         className="random-subset option-button"
                         title={t("music_sheet_like_view.random_subset")}
                         onClick={(evt) => {
+                            // ContextMenu 在 window 上挂了全局 click 监听器：任何 click
+                            // 都会关闭菜单。本按钮是全仓唯一用 onClick（左键）打开菜单的
+                            // 入口（其余都是 onContextMenu 右键，不冒泡 click）——不阻止
+                            // 冒泡的话，菜单刚打开就被同一次 click 关掉，表现为"点了没反应"。
+                            evt.stopPropagation();
+
                             // 抽样源取当前可见列表：搜索后点「随机子集」
                             // 应基于搜索结果，而不是无视搜索框从全歌单抽。
                             const source = filterMusicList ?? musicList;

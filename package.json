@@ -29,6 +29,7 @@
         "verify:release-chain": "node scripts/verify-release-chain.js",
         "verify:desktop": "node scripts/verify-desktop-smoke.js",
         "verify:sheet-double-click": "node scripts/verify-sheet-double-click.js",
+        "verify:random-subset": "node scripts/verify-random-subset.js",
         "verify:isolation": "node scripts/verify-window-isolation.js",
         "verify:stage0": "node scripts/verify-stage0-probe.js",
         "verify:web-deploy": "node scripts/verify-web-deploy-layout.js",
