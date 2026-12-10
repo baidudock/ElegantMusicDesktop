@@ -1,6 +1,6 @@
 # MusicFree Desktop 播放器使用说明
 
-> 适用版本：`1.0.0-beta.12`（本地定制版）· 更新日期：2026-12-09
+> 适用版本：`1.0.0-beta.16`（本地定制版）· 更新日期：2026-12-10
 > 本文以 **Windows 桌面版** 为主；网页版差异见第 10 节。
 > 项目地址：<https://github.com/baidudock/ElegantMusicFreeDesktop>
 

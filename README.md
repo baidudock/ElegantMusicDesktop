@@ -105,7 +105,7 @@
 
 ### 🛠 工程
 
-- **1222 个单元测试**（`node:test`），纯逻辑一律抽成零依赖模块，保证能被直接加载测试；
+- **1256 个单元测试**（`node:test`），纯逻辑一律抽成零依赖模块，保证能被直接加载测试；
 - **仓库约定自动校验**：三语 i18n key 必须一致、代码里引用的 key 必须存在、
   每个 `pure.ts` 必须零依赖且配有同名 `pure.test.ts`；
 - 桌面端与网页端各自有部署前体检脚本。
@@ -178,7 +178,8 @@ npm run package
 本仓库用 GitHub Actions 自动发版，推 tag 即可：
 
 1. 改 `package.json` 里的 `version`，提交并推送；
-2. 打同名 tag 并推送：`git tag mf-v1.0.0-beta.6 && git push origin mf-v1.0.0-beta.6`。
+2. 打同名 tag 并推送；版本号直接取自 `package.json`，避免写死的示例过期：
+   `TAG="mf-v$(node -p "require('./package.json').version")" && git tag "$TAG" && git push origin "$TAG"`。
 
 > tag 带 `mf-` 前缀是为了不和上游的 `v1.0.0-beta.N` 撞车。
 
