@@ -468,6 +468,9 @@
       "rank": "#",
       "song": "Song",
       "artist": "Artist",
+      "prev_page": "Previous",
+      "page_info": "Page {{page}} of {{total}}",
+      "next_page": "Next",
       "clear": "Clear stats",
       "clear_confirm": "Click again to confirm",
       "privacy_hint": "Stats stay on this device and are never uploaded"
