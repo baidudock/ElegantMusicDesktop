@@ -10,10 +10,6 @@
 1. 打包、二次分发 **请保留代码出处**：https://github.com/maotoumao/MusicFree
 2. 请不要用于商业用途，合法合规使用代码；
 3. 如果开源协议变更，将在此 Github 仓库更新，不另行通知
-<p align="center">
-  <img src="./src/assets/imgs/wechat_channel1.png" height="144px" title="微信公众号" style="display:inherit;"/>
-</p>
----
 
 ## 这是什么
 
