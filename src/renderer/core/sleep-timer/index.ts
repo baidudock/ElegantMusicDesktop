@@ -20,8 +20,8 @@ import {
     isExpired,
     isQueueFinished,
     remainingSeconds,
-    SleepTimerMode,
 } from "./pure";
+import type { SleepTimerMode } from "./pure";
 
 interface ISleepTimerState {
     mode: SleepTimerMode;
@@ -184,4 +184,18 @@ export function setupSleepTimer() {
             }
         }
     });
+
+    // AppConfig.setup() 在 bootstrap 更早执行并广播过一次全量配置，
+    // 那时本模块还没注册监听，会错过它。按设计文档 §「边界与取舍」，
+    // 重启后应按持久化的模式偏好重新武装：duration 重新计时、endOfQueue 重新待命。
+    // startDuration / startEndOfQueue 内部只在配置不同时才回写，不会触发配置回环。
+    const initialMode = AppConfig.getConfig("sleepTimer.mode") as
+        | SleepTimerMode
+        | null
+        | undefined;
+    if (initialMode === "duration") {
+        startDuration();
+    } else if (initialMode === "endOfQueue") {
+        startEndOfQueue();
+    }
 }
