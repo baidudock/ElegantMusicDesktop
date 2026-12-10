@@ -1,5 +1,4 @@
 import A from "@/renderer/components/A";
-import wxChannelImg from "@/assets/imgs/wechat_channel1.png";
 import checkUpdate from "@/renderer/utils/check-update";
 import { toast } from "react-toastify";
 import "./index.scss";
@@ -56,7 +55,6 @@ export default function About() {
                 </A>
                 <A href="https://twitter.com/upupfun">X@upupfun</A>
             </div>
-            <img className="wx-channel" src={wxChannelImg}></img>
 
             <div className="setting-row about-version">
                 <Trans
