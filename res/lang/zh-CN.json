@@ -30,7 +30,7 @@
     "clear": "清空",
     "open": "打开",
     "status": "状态",
-    "app_name": "BaiduDock（古楼亭）",
+    "app_name": "ElegantMusic",
     "app_title_visualization": "可视化"
   },
   "media": {
@@ -84,7 +84,7 @@
     "plugin_management": "插件管理",
     "choose_plugin": "选择插件",
     "install": "安装",
-    "musicfree_plugin": "BaiduDock（古楼亭）插件",
+    "musicfree_plugin": "ElegantMusic插件",
     "install_successfully": "插件安装成功",
     "install_failed": "安装失败",
     "invalid_plugin": "无效插件",
@@ -94,7 +94,7 @@
     "installing": "正在安装",
     "info_hint_install_placeholder": "请输入插件源地址(链接以json或js结尾)",
     "error_hint_plugin_should_end_with_js_or_json": "插件链接需要以json或者js结尾",
-    "info_hint_install_plugin": "插件需要满足 BaiduDock（古楼亭）特定的插件协议，具体可在<a>官方网站</a>中查看",
+    "info_hint_install_plugin": "插件需要满足 ElegantMusic特定的插件协议，具体可在<a>官方网站</a>中查看",
     "subscription_setting": "订阅设置",
     "update_subscription": "更新订阅",
     "update_successfully": "更新成功",
@@ -451,7 +451,7 @@
       "network": "网络",
       "backup": "备份与恢复",
       "visualization": "可视化",
-      "about": "关于 BaiduDock（古楼亭）",
+      "about": "关于 ElegantMusic",
       "play_stats": "播放统计"
     },
     "play_stats": {
@@ -638,7 +638,7 @@
       "resume_mode_append": "追加到已有歌单末尾",
       "resume_mode_overwrite": "覆盖已有歌单",
       "backup_by_file": "文件备份",
-      "musicfree_backup_file": "BaiduDock（古楼亭）备份文件",
+      "musicfree_backup_file": "ElegantMusic备份文件",
       "backup_to": "备份到...",
       "backup_by_webdav": "WebDAV 备份",
       "backup_success": "备份成功~",
@@ -736,7 +736,7 @@
     "install_theme": "安装主题",
     "update_theme": "更新主题",
     "uninstall_theme": "卸载主题",
-    "musicfree_theme": "BaiduDock（古楼亭）主题",
+    "musicfree_theme": "ElegantMusic主题",
     "all_files": "全部文件",
     "install_theme_success": "安装主题{{name}}成功~",
     "install_theme_fail": "安装主题失败: {{reason}}",

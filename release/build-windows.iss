@@ -6,7 +6,7 @@
 #define MyAppVersion "0.0.0-alpha.0"
 #endif
 #define MyAppPublisher "acientemple"
-#define MyAppURL "https://github.com/baidudock/ElegantMusicFreeDesktop"
+#define MyAppURL "https://github.com/baidudock/ElegantMusicDesktop"
 #define MyAppExeName "MusicFree.exe"
 #ifndef MyAppId
 #define MyAppId

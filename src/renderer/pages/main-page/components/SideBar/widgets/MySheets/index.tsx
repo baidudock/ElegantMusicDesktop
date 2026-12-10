@@ -163,7 +163,7 @@ export default function MySheets() {
             properties: ["showOverwriteConfirmation", "createDirectory"],
             filters: [
                 {
-                    name: "BaiduDock",
+                    name: "ElegantMusic",
                     extensions: ["json"],
                 },
             ],
@@ -240,7 +240,7 @@ export default function MySheets() {
             properties: ["openFile"],
             filters: [
                 {
-                    name: "BaiduDock",
+                    name: "ElegantMusic",
                     extensions: ["json"],
                 },
             ],

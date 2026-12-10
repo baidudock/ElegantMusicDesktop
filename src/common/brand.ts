@@ -1,7 +1,7 @@
 /**
  * 品牌名（显示层）。
  *
- * 本项目是 MusicFree 的衍生定制版，对外品牌为 **BaiduDock（古楼亭）**。
+ * 本项目是 MusicFree 的衍生定制版，对外品牌为 **ElegantMusic**。
  *
  * 重要边界：**只改显示层，不改技术标识**。
  *
@@ -20,10 +20,10 @@
  */
 
 /** 品牌英文名（英文界面、exe 之外的标识场景） */
-export const brandNameEn = "BaiduDock";
+export const brandNameEn = "ElegantMusic";
 
 /** 品牌中文名（中文界面，带副名） */
-export const brandNameZh = "BaiduDock（古楼亭）";
+export const brandNameZh = "ElegantMusic";
 
 /**
  * 按语言取品牌名。

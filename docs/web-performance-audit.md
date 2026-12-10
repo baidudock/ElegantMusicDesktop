@@ -144,7 +144,7 @@ Set-Cookie: Hm_Iuvt_xxx=...; path=/; expires=...
 | --- | --- | --- |
 | 前端 | `bytes=0-1`（音源预热） | 命中 |
 | 前端 | `maxBufferLength:60`（HLS buffer） | 命中 |
-| 前端 | `BaiduDock`（品牌改名） | 命中 |
+| 前端 | `ElegantMusic`（品牌改名） | 命中 |
 | 服务端 | `/api/health` 返回 `ready: true`（F4） | 命中 |
 | 服务端 | `/api/proxy` 无 `set-cookie`（本轮修复） | 命中 |
 

@@ -1,7 +1,7 @@
 # MusicFree 桌面版 · 本地定制版
 
 > 本仓库是上游 [maotoumao/MusicFreeDesktop](https://github.com/maotoumao/MusicFreeDesktop) 的**本地定制版**，
-> 遵循同样的 AGPL 3.0 协议。仓库地址：https://github.com/baidudock/ElegantMusicFreeDesktop
+> 遵循同样的 AGPL 3.0 协议。仓库地址：https://github.com/baidudock/ElegantMusicDesktop
 
 ## 项目使用约定：
 本项目基于 AGPL 3.0 协议开源，使用此项目时请遵守开源协议。  
@@ -21,8 +21,8 @@
 让可视化能当屏保用、把播放链路上那些坑自动填平、给无边框窗口补上缩放手感，
 再加上一套能在 iPhone 上直接用的网页版。
 
-维护者：GitHub@[古楼亭(BaiduDock)](https://github.com/baidudock) ·
-仓库：https://github.com/baidudock/ElegantMusicFreeDesktop
+维护者：GitHub@[ElegantMusic](https://github.com/baidudock) ·
+仓库：https://github.com/baidudock/ElegantMusicDesktop
 
 ---
 
@@ -131,10 +131,10 @@
 
 ## 下载地址
 
-- **本定制版**：见 [Releases](https://github.com/baidudock/ElegantMusicFreeDesktop/releases)，
+- **本定制版**：见 [Releases](https://github.com/baidudock/ElegantMusicDesktop/releases)，
   资产名为 `MusicFree-<版本>-win32-x64-portable.zip`（便携版，解压即用）；
 
-  也可以走[在线安装器](https://github.com/baidudock/ElegantMusicFreeDesktop/releases)，安装时自动下载并解压。
+  也可以走[在线安装器](https://github.com/baidudock/ElegantMusicDesktop/releases)，安装时自动下载并解压。
 - **上游版本**（不含本地定制）：[飞书云文档](https://r0rvr854dd1.feishu.cn/drive/folder/IrVEfD67KlWZGkdqwjecLHFNnBb?from=from_copylink)
 
 ## 主题包
@@ -156,8 +156,8 @@ themepacks/
 ## 启动项目
 
 ```bash
-git clone https://github.com/baidudock/ElegantMusicFreeDesktop.git
-cd ElegantMusicFreeDesktop
+git clone https://github.com/baidudock/ElegantMusicDesktop.git
+cd ElegantMusicDesktop
 npm install
 npm start
 ```

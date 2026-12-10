@@ -54,5 +54,5 @@ export function buildExportFileName(title?: string): string {
         .replace(/[. ]+$/, "")
         .trim()
         .slice(0, 60);
-    return `BaiduDock-${cleaned || "playlist"}-${date}.json`;
+    return `ElegantMusic-${cleaned || "playlist"}-${date}.json`;
 }

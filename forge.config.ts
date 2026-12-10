@@ -18,7 +18,7 @@ const config: ForgeConfig = {
     protocols: [
       {
         // 显示名用新品牌，scheme 保持 musicfree 不变（外部链接依赖）
-        name: "BaiduDock",
+        name: "ElegantMusic",
         schemes: ["musicfree"],
       },
     ],

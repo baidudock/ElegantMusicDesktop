@@ -30,7 +30,7 @@
     "clear": "Clear",
     "open": "Open",
     "status": "Status",
-    "app_name": "BaiduDock",
+    "app_name": "ElegantMusic",
     "app_title_visualization": "Visualization"
   },
   "media": {
@@ -84,7 +84,7 @@
     "plugin_management": "Plugin Management",
     "choose_plugin": "Choose Plugin",
     "install": "Install",
-    "musicfree_plugin": "BaiduDock Plugin",
+    "musicfree_plugin": "ElegantMusic Plugin",
     "install_successfully": "Plugin Installed Successfully",
     "install_failed": "Install Failed",
     "invalid_plugin": "Invalid Plugin",
@@ -94,7 +94,7 @@
     "installing": "Installing",
     "info_hint_install_placeholder": "Please enter the plugin source URL (link ends with .json or .js)",
     "error_hint_plugin_should_end_with_js_or_json": "Plugin URL must end with .json or .js",
-    "info_hint_install_plugin": "Plugins must comply with the BaiduDock plugin protocol. For details, visit the <a>official website</a>",
+    "info_hint_install_plugin": "Plugins must comply with the ElegantMusic plugin protocol. For details, visit the <a>official website</a>",
     "subscription_setting": "Subscription Settings",
     "update_subscription": "Update Subscription",
     "update_successfully": "Update Successful",
@@ -451,7 +451,7 @@
       "network": "Network",
       "backup": "Backup & Restore",
       "visualization": "Visualization",
-      "about": "About BaiduDock",
+      "about": "About ElegantMusic",
       "play_stats": "Listening stats"
     },
     "play_stats": {
@@ -638,7 +638,7 @@
       "resume_mode_append": "Append to existing playlist",
       "resume_mode_overwrite": "Overwrite existing playlist",
       "backup_by_file": "File Backup",
-      "musicfree_backup_file": "BaiduDock Backup File",
+      "musicfree_backup_file": "ElegantMusic Backup File",
       "backup_to": "Backup to...",
       "backup_by_webdav": "WebDAV Backup",
       "backup_success": "Backup Successful~",
@@ -736,7 +736,7 @@
     "install_theme": "Install Theme",
     "update_theme": "Update Theme",
     "uninstall_theme": "Uninstall Theme",
-    "musicfree_theme": "BaiduDock Theme",
+    "musicfree_theme": "ElegantMusic Theme",
     "all_files": "All Files",
     "install_theme_success": "Successfully installed theme {{name}}~",
     "install_theme_fail": "Failed to install theme: {{reason}}",
@@ -754,7 +754,7 @@
     "added_to_sheet": "Added to sheet {{sheet}}",
     "play_all": "Play all",
     "install_prompt_title": "Add to Home Screen",
-    "install_prompt_desc": "Tap the Share button in Safari → “Add to Home Screen” to use BaiduDock fullscreen like a native app",
+    "install_prompt_desc": "Tap the Share button in Safari → “Add to Home Screen” to use ElegantMusic fullscreen like a native app",
     "mobile_tab": {
       "search": "Search",
       "sheets": "Sheets"

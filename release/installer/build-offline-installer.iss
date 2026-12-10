@@ -1,4 +1,4 @@
-; BaiduDock（古楼亭）离线安装器（完整包）
+﻿; ElegantMusic 离线安装器（完整包）
 ; 与 build-online-installer.iss 共用同一个 AppId，两种包可以互相覆盖升级。
 ;
 ; 与在线安装器的分工：
@@ -10,10 +10,10 @@
 ; 前置：先跑 npm run package，产物在 ../../out/MusicFree-win32-x64
 
 ; 显示名用新品牌
-#define MyAppName "BaiduDock"
+#define MyAppName "ElegantMusic"
 #define MyAppVersion "1.0.0-beta.19"
 #define MyAppPublisher "acientemple"
-#define MyAppURL "https://github.com/baidudock/ElegantMusicFreeDesktop"
+#define MyAppURL "https://github.com/baidudock/ElegantMusicDesktop"
 ; exe 名保持 MusicFree：更新器资产命名与覆盖安装都依赖它
 #define MyAppExeName "MusicFree.exe"
 ; 安装目录保持旧值：改名会让新装落到别处，与既有安装版并存
@@ -47,8 +47,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "chinesesimplified"; MessagesFile: "languages\ChineseSimplified.isl"
 
 [CustomMessages]
-english.LaunchApp=&Launch BaiduDock
-chinesesimplified.LaunchApp=启动 BaiduDock(&L)
+english.LaunchApp=&Launch ElegantMusic
+chinesesimplified.LaunchApp=启动 ElegantMusic(&L)
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

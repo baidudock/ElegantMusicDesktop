@@ -132,7 +132,7 @@ export default function PluginManagerView() {
                   toast.warn(`安装失败: ${e.message ?? "无效插件"}`);
                 },
                 hints: [
-                  "插件需要满足 BaiduDock（古楼亭）特定的插件协议，具体可在官方网站中查看",
+                  "插件需要满足 ElegantMusic特定的插件协议，具体可在官方网站中查看",
                 ],
               });
             }}

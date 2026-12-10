@@ -704,7 +704,7 @@ setupRuntime()
 
 // 端口先开，初始化在后台跑 —— 见上面 runtimeReady 的说明
 server.listen(port, host, () => {
-    console.log(`[server] BaiduDock（古楼亭）Web 已启动: http://${host}:${port}`);
+    console.log(`[server] ElegantMusicWeb 已启动: http://${host}:${port}`);
     console.log(`[server] 前端目录: ${webRoot}`);
     if (!process.env.MUSICFREE_PROXY_ALLOWLIST) {
         console.warn(

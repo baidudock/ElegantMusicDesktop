@@ -32,7 +32,7 @@ export default function About() {
             <div className="setting-row about-version">
                 {t("settings.about.current_version_author")}{" "}
                 <A href="https://github.com/baidudock">
-                    GitHub@古楼亭(BaiduDock)
+                    GitHub@ElegantMusic
                 </A>
             </div>
 
@@ -42,8 +42,8 @@ export default function About() {
 
             <div className="setting-row about-version">
                 {t("settings.about.repository")}{" "}
-                <A href="https://github.com/baidudock/ElegantMusicFreeDesktop">
-                    https://github.com/baidudock/ElegantMusicFreeDesktop
+                <A href="https://github.com/baidudock/ElegantMusicDesktop">
+                    https://github.com/baidudock/ElegantMusicDesktop
                 </A>
             </div>
 
@@ -61,7 +61,7 @@ export default function About() {
                     i18nKey="settings.about.open_source_declaration"
                     components={{
                         Github: (
-                            <A href="https://github.com/baidudock/ElegantMusicFreeDesktop"></A>
+                            <A href="https://github.com/baidudock/ElegantMusicDesktop"></A>
                         ),
                     }}
                 ></Trans>

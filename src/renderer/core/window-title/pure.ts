@@ -9,7 +9,7 @@
 export type WindowTitleKind = "main" | "visualization";
 
 /** 品牌名缺失时的兜底 */
-export const BRAND_FALLBACK = "BaiduDock";
+export const BRAND_FALLBACK = "ElegantMusic";
 
 /** 可视化后缀缺失时的兜底 */
 export const VISUALIZATION_FALLBACK = "可视化";

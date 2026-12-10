@@ -1,7 +1,7 @@
 # 桌面播放器架构与功能审视报告
 
 审视日期：2026-12-05
-审视对象：MusicFreeDesktop（BaiduDock 定制版）
+审视对象：MusicFreeDesktop（ElegantMusic 定制版）
 代码规模：534 个 TS/TSX 源文件，60 个测试文件
 技术栈：Electron 25 / React 18 / TypeScript 5 / Dexie（IndexedDB）
 
