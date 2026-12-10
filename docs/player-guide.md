@@ -2,7 +2,7 @@
 
 > 适用版本：`1.0.0-beta.17`（本地定制版）· 更新日期：2026-12-10
 > 本文以 **Windows 桌面版** 为主；网页版差异见第 10 节。
-> 项目地址：<https://github.com/baidudock/ElegantMusicFreeDesktop>
+> 项目地址：<https://github.com/baidudock/ElegantMusicDesktop>
 
 ---
 
@@ -15,7 +15,7 @@
 | 便携版 | 下载 `MusicFree-<版本>-win32-x64-portable.zip`，解压后运行 `MusicFree.exe` | 解压即用，无需安装 |
 | 在线安装器 | 运行约 2.3 MB 的 stub 安装器 | 安装时自动下载 payload 并解压 |
 
-下载地址见仓库 [Releases](https://github.com/baidudock/ElegantMusicFreeDesktop/releases)。
+下载地址见仓库 [Releases](https://github.com/baidudock/ElegantMusicDesktop/releases)。
 
 ### 1.2 先装插件，才有音源
 

@@ -141,7 +141,7 @@ describe("资产地址解析 tag", () => {
     it("从 GitHub 资产地址解析出 release tag", () => {
         assert.equal(
             extractTagFromAssetUrl(
-                "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/download/mf-v1.0.0-beta.7/MusicFree-1.0.0-beta.7-win32-x64-portable.zip",
+                "https://github.com/baidudock/ElegantMusicDesktop/releases/download/mf-v1.0.0-beta.7/MusicFree-1.0.0-beta.7-win32-x64-portable.zip",
             ),
             "mf-v1.0.0-beta.7",
         );
@@ -159,7 +159,7 @@ describe("资产地址解析 tag", () => {
     it("不是资产地址时返回 null", () => {
         assert.equal(
             extractTagFromAssetUrl(
-                "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.7",
+                "https://github.com/baidudock/ElegantMusicDesktop/releases/tag/mf-v1.0.0-beta.7",
             ),
             null,
         );

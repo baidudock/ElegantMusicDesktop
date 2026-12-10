@@ -14,7 +14,7 @@ import {
 import type { IGithubAsset, IGithubRelease, IUpdateCandidate } from "./parse.ts";
 
 /**
- * 真实 Release 的资产清单（取自 baidudock/ElegantMusicFreeDesktop
+ * 真实 Release 的资产清单（取自 baidudock/ElegantMusicDesktop
  * 的 mf-v1.0.0-beta.6）。用真实数据做回归，防止发布命名约定与
  * 更新器的资产挑选逻辑脱节。
  */
@@ -22,7 +22,7 @@ const realAssets: IGithubAsset[] = [
     {
         name: "MusicFree-1.0.0-beta.6-win32-x64-portable.zip",
         browser_download_url:
-            "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/download/mf-v1.0.0-beta.6/MusicFree-1.0.0-beta.6-win32-x64-portable.zip",
+            "https://github.com/baidudock/ElegantMusicDesktop/releases/download/mf-v1.0.0-beta.6/MusicFree-1.0.0-beta.6-win32-x64-portable.zip",
         size: 116016549,
         digest:
             "sha256:15c3384a5d5faa4cf3a39e1a2e567502cd0168071af8ce4d5424c8ef01586c22",
@@ -30,7 +30,7 @@ const realAssets: IGithubAsset[] = [
     {
         name: "MusicFree-payload.7z",
         browser_download_url:
-            "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/download/mf-v1.0.0-beta.6/MusicFree-payload.7z",
+            "https://github.com/baidudock/ElegantMusicDesktop/releases/download/mf-v1.0.0-beta.6/MusicFree-payload.7z",
         size: 71843605,
         digest:
             "sha256:aefecea61ee79b5d16661a1476cf8391332d6bd0902d7c63b0909825057f145c",
@@ -38,7 +38,7 @@ const realAssets: IGithubAsset[] = [
     {
         name: "MusicFreeSetup-1.0.0-beta.6.exe",
         browser_download_url:
-            "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/download/mf-v1.0.0-beta.6/MusicFreeSetup-1.0.0-beta.6.exe",
+            "https://github.com/baidudock/ElegantMusicDesktop/releases/download/mf-v1.0.0-beta.6/MusicFreeSetup-1.0.0-beta.6.exe",
         size: 83215086,
         digest:
             "sha256:a0532ded7a332d2b2f06963095264c9e045b99fba5672c69ef08216d3e85657f",
@@ -46,7 +46,7 @@ const realAssets: IGithubAsset[] = [
     {
         name: "MusicFreeSetup-Online-1.0.0-beta.6.exe",
         browser_download_url:
-            "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/download/mf-v1.0.0-beta.6/MusicFreeSetup-Online-1.0.0-beta.6.exe",
+            "https://github.com/baidudock/ElegantMusicDesktop/releases/download/mf-v1.0.0-beta.6/MusicFreeSetup-Online-1.0.0-beta.6.exe",
         size: 2378748,
         digest:
             "sha256:225edccc5cb88df301a4a7133071054dedf38577899f96e06f5825c65e68c6f1",
@@ -61,7 +61,7 @@ const realRelease: IGithubRelease = {
     draft: false,
     published_at: "2026-12-02T14:22:13Z",
     html_url:
-        "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.6",
+        "https://github.com/baidudock/ElegantMusicDesktop/releases/tag/mf-v1.0.0-beta.6",
     assets: realAssets,
 };
 
@@ -181,14 +181,14 @@ describe("同版本候选的取舍", () => {
             version: "1.0.0-beta.7",
             changeLog: ["来自 version.json"],
             download: [
-                "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.7",
+                "https://github.com/baidudock/ElegantMusicDesktop/releases/tag/mf-v1.0.0-beta.7",
             ],
         };
         const fromGithub: IUpdateCandidate = {
             version: "1.0.0-beta.7",
             changeLog: ["来自 GitHub Release"],
             download: [
-                "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/download/mf-v1.0.0-beta.7/MusicFree-1.0.0-beta.7-win32-x64-portable.zip",
+                "https://github.com/baidudock/ElegantMusicDesktop/releases/download/mf-v1.0.0-beta.7/MusicFree-1.0.0-beta.7-win32-x64-portable.zip",
             ],
             assetName: "MusicFree-1.0.0-beta.7-win32-x64-portable.zip",
             assetDigest: "a".repeat(64),
@@ -259,7 +259,7 @@ describe("候选筛选", () => {
         assert.equal(best?.version, "1.0.0-beta.6");
         assert.equal(
             best?.download[0],
-            "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/download/mf-v1.0.0-beta.6/MusicFree-1.0.0-beta.6-win32-x64-portable.zip",
+            "https://github.com/baidudock/ElegantMusicDesktop/releases/download/mf-v1.0.0-beta.6/MusicFree-1.0.0-beta.6-win32-x64-portable.zip",
         );
     });
 });

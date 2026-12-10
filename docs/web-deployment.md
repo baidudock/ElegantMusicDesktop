@@ -231,8 +231,8 @@ npm run verify:web-deploy
 本机不用装 Docker Desktop：
 
 ```bash
-gh workflow run docker-verify.yml --repo baidudock/ElegantMusicFreeDesktop
-gh run watch   --repo baidudock/ElegantMusicFreeDesktop
+gh workflow run docker-verify.yml --repo baidudock/ElegantMusicDesktop
+gh run watch   --repo baidudock/ElegantMusicDesktop
 ```
 
 > 真正上线还是建议在有 Docker 的机器上 `docker build` 跑一遍 ——
@@ -515,7 +515,7 @@ other `GITHUB_TOKEN`-triggered events do not create workflow runs at all"）。
 curl -X POST \
   -H "Accept: application/vnd.github+json" \
   -H "Authorization: token <PAT，需 repo 权限>" \
-  https://api.github.com/repos/baidudock/ElegantMusicFreeDesktop/dispatches \
+  https://api.github.com/repos/baidudock/ElegantMusicDesktop/dispatches \
   -d '{"event_type":"keep-alive"}'
 ```
 

@@ -202,13 +202,13 @@ export const themePackStoreBaseUrl = [
 ];
 
 export const appUpdateSources = [
-    "https://raw.githubusercontent.com/baidudock/ElegantMusicFreeDesktop/master/release/version.json",
-    "https://cdn.jsdelivr.net/gh/baidudock/ElegantMusicFreeDesktop@master/release/version.json",
+    "https://raw.githubusercontent.com/baidudock/ElegantMusicDesktop/master/release/version.json",
+    "https://cdn.jsdelivr.net/gh/baidudock/ElegantMusicDesktop@master/release/version.json",
 ];
 
 /** GitHub Releases 接口：能拿到 1.0.0-beta 这类 version.json 里没有的版本 */
 export const githubReleaseApiBase =
-    "https://api.github.com/repos/baidudock/ElegantMusicFreeDesktop/releases";
+    "https://api.github.com/repos/baidudock/ElegantMusicDesktop/releases";
 
 /** GitHub API 要求带 User-Agent，否则返回 403 */
 export const githubRequestHeaders = {

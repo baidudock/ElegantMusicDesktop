@@ -4,7 +4,7 @@ MusicFree Desktop —— Electron + React 18 + TypeScript 的插件化音乐播�
 本文件是给所有 AI 编码代理（Codex / Cursor / OpenCode / Claude Code 等）的**自包含速查版**；
 **深度架构文档以 [`CLAUDE.md`](./CLAUDE.md) 为唯一权威版本**，动架构前请通读对应章节。
 
-仓库是上游 `maotoumao/MusicFreeDesktop` v0.0.8 的本地定制 fork（`origin` → `baidudock/ElegantMusicFreeDesktop`），
+仓库是上游 `maotoumao/MusicFreeDesktop` v0.0.8 的本地定制 fork（`origin` → `baidudock/ElegantMusicDesktop`），
 在上游基础上加了 MV 播放/搜索、唱卡拉OK、歌曲信息编辑与时长校正、播放队列定位到歌单、窗口置顶与自由缩放、
 音乐可视化、歌单导入导出等定制功能。
 
@@ -102,7 +102,7 @@ npm run deploy:portable            # 部署到 release/portable，可传目标�
   - 拉远端用 `git fetch --all`，**不要加 `--tags`**（历史遗留的 `v1.0.0-beta.4` 仍与上游同名）
 - 远端名：`origin` = 我们的 fork（发版目标）、`gitee` = 国内镜像、
   `maotoumao` = 上游。**不叫 `upstream`** —— 叫这个名字会让 `gh` 默认打到上游仓库去
-- 用 `gh` 时显式写 `-R baidudock/ElegantMusicFreeDesktop`
+- 用 `gh` 时显式写 `-R baidudock/ElegantMusicDesktop`
 
 ## Security
 
