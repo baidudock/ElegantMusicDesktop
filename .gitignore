@@ -135,6 +135,11 @@ undefinedelectron-log-preload.js
 release/portable/MusicFree.exe
 release/portable/portable/
 
+# 2025-11 的旧便携版压缩包（70MB）。它当初被误提交进了仓库，
+# 但构建流程与发布脚本都没有引用它，仓库里的真身随时能用
+# `electron-forge package` + `deploy:portable` 重建 —— 不入库。
+release/portable/MusicFree.exe.zip
+
 # 本地导出的歌单备份（含个人歌单数据，禁止入库）
 MusicFree-*.json
 
