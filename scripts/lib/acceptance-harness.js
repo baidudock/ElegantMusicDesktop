@@ -506,11 +506,31 @@ async function seedAndReload({ send, evaluate, audioDir, injectMediaHook = false
     return scanned;
 }
 
-/** 进本地音乐页双击第一首 */
+/**
+ * 进本地音乐页双击第一首。
+ *
+ * 保留原有的 1500ms 稳定期（它让列表数据与播放器音量都初始化完，
+ * 提前双击会读到不稳定的 volume 基准）。但高负载下 1500ms 可能不够、
+ * 表格行还没挂载，DOUBLE_CLICK_FIRST 会静默返回 false；旧代码丢弃该返回值，
+ * 随后 waitPlaying 必然 20s 超时 —— 表现为「本地音乐能正常播放」假阴性，
+ * 并连带整段采样落在切歌前、观测不到预加载/交叉（三个共用脚本都会中招）。
+ * 因此在稳定期后补一个「点到行为止」的轮询兜底：正常路径第一次即成功、
+ * 时序不变；仅打空时才继续等，不产生副作用。
+ */
 async function playFirst(evaluate) {
     await evaluate(EXP.ENTER_AND_PLAY);
     await sleep(1500);
-    await evaluate(EXP.DOUBLE_CLICK_FIRST);
+    let clicked = await evaluate(EXP.DOUBLE_CLICK_FIRST);
+    if (!clicked) {
+        const deadline = Date.now() + 15000;
+        while (!clicked && Date.now() < deadline) {
+            await sleep(300);
+            try {
+                clicked = await evaluate(EXP.DOUBLE_CLICK_FIRST);
+            } catch {}
+        }
+    }
+    if (!clicked) return false;
     return waitPlaying(evaluate);
 }
 

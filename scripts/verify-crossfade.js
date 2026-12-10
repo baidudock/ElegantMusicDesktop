@@ -10,15 +10,17 @@
  * 自动镜像出隔离实例，并自生成两首测试 WAV，不需要任何外部素材）。
  * 两个验收脚本共用调试端口 9230，不要并行运行。
  *
- * 判据（audio-dsp/README.md 里「可自动化」的四项，人耳项另由人判断）：
- *   1. 音量模型不违反 F1：交叉期间两路恒和 = userVolume × localGain
- *   2. 交叉结束后主元素音量精确恢复到 base
- *   3. 接续位置非 0（下一首不从头重播）
- *   4. 关闭态零差异：DOM 里不出现第二个带 src 的 <audio>
+ * 判据（共 15 项，随静默预交接/预加载机制上线由 12 项扩充；人耳项另由人判断）：
+ *   - 音量模型不违反 F1：交叉期间两路恒和 = userVolume × localGain（该基准
+ *     来自 localStorage 音量偏好，并非恒为 1 —— 见 PITFALLS B14）
+ *   - 交叉结束后主元素音量精确恢复到「交叉前基准」（非写死 1）
+ *   - 接续位置非 0（下一首不从头重播）
+ *   - 关闭态静默预交接：允许出现第二元素（下一首预加载），但切歌前必须
+ *     paused 且音量 0、主元素音量恒定；交叉后只剩一个带 src 的 <audio>
  *
  * 关键姿势：播种后必须 reload、进本地音乐页双击播放、seek 到接近结尾；
  * 且 seek 后交叉约 5 秒才发生（预取异步），必须持续采样直到第二元素出现
- * （PITFALLS B13）。
+ * （PITFALLS B13）。播放就绪用 waitPlaying 轮询而非固定 sleep（B38）。
  */
 /* eslint-disable @typescript-eslint/no-require-imports */
 
@@ -182,10 +184,17 @@ async function runRound(enabled, env) {
         round.afterCross = after;
         assert("交叉结束后：第二元素被摘除", after.audioWithSrc <= 1,
             `audioWithSrc=${after.audioWithSrc}`);
+        // 交叉基准 = 交叉前的 userVolume × localGain，来自 localStorage 的音量偏好
+        // （B14），并非恒为 1。envelope 首条 p+s 即该基准（交叉期两路恒和）。
+        // 旧判据写死 >0.9，在基准为 0.2 时把「正确恢复到 0.2」误判为失败。
+        const baseVolume = envelope.length
+            ? (Number(envelope[0].p) || 0) + (Number(envelope[0].s) || 0)
+            : 1;
+        round.baseVolume = baseVolume;
         assert(
             "交叉结束后：主元素音量精确恢复（无残留衰减）",
-            after.primary && after.primary.volume > 0.9,
-            `volume=${after.primary?.volume}`,
+            after.primary && Math.abs(after.primary.volume - baseVolume) < 0.05,
+            `volume=${after.primary?.volume} 基准=${baseVolume.toFixed(3)}`,
         );
         assert(
             "交叉结束后：主元素从接续位置继续（非 0）",
