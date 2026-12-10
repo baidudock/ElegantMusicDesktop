@@ -866,12 +866,18 @@ def analyze_capture(wav_path, fade_seconds=3.0):
         if d > max_jump:
             max_jump = d
             jump_at = i / rate
-    theo = AMPLITUDE * 2 * (
+    # 理论上限必须用**录音实测幅度** a_base，不能用素材生成幅度 AMPLITUDE：
+    # 录音经系统立体声混音后幅度被放大（实测 a_base≈0.51 = 素材 0.25 的 2.06 倍），
+    # 拿 AMPLITUDE 算出的 theo 偏小一半，会把起播/交叉处的正常跳变误判成爆音。
+    # 判据本身是「相对正弦理论上限的倍数」，幅度基准必须与 max_jump 同为录音尺度。
+    # （注入爆音对照仍能被检出：尖锐脉冲幅度远超该上限的 1.6 倍，见自检。）
+    theo = a_base * 2 * (
         math.sin(math.pi * TRACK_A_FREQ / rate) + math.sin(math.pi * max_f / rate)
     )
     result["maxSampleJump"] = round(max_jump, 5)
     result["maxJumpAt"] = round(jump_at, 3)
     result["theoreticalSineJump"] = round(theo, 5)
+    result["theoreticalSineBasis"] = round(a_base, 4)  # 诊断：判据采用的录音幅度基准
     result["clickVerdict"] = max_jump <= theo * 1.6
 
     # --- 断层：内部静音间隙 ---
