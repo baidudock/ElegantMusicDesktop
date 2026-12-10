@@ -168,7 +168,14 @@
     "import_sheet_invalid": "Not a valid playlist backup file",
     "import_sheet_empty": "No playlists in this file",
     "unstar_sheet": "Unstar",
-    "recently_play": "Recently Play"
+    "recently_play": "Recently Play",
+    "play_sheet": "Play whole playlist",
+    "add_sheet_to_queue": "Add to play queue",
+    "sheet_is_empty": "This playlist has no songs yet",
+    "load_sheet_fail": "Failed to load playlist: {{reason}}",
+    "sheet_replaced_queue": "Replaced the play queue with this playlist ({{count}} songs)",
+    "sheet_added_to_queue": "Added to the play queue ({{count}} songs)",
+    "sheet_already_in_queue": "These {{count}} songs are already in the play queue"
   },
   "app_header": {
     "nav_back": "Back",
@@ -520,9 +527,9 @@
       "when_play_error": "When playback error occurs",
       "pause": "Pause",
       "skip_to_next": "Automatically play next song",
-      "double_click_music_list": "When double-clicking the music list",
-      "add_music_to_playlist": "Add the selected song to the playback queue",
-      "replace_playlist_with_musiclist": "Replace playback queue with current music list",
+      "double_click_music_list": "When double-clicking a song or a playlist name",
+      "add_music_to_playlist": "Add the song or the whole playlist to the playback queue",
+      "replace_playlist_with_musiclist": "Replace the playback queue with the song or the whole playlist",
       "audio_output_device": "Audio output device",
       "when_device_removed": "When device is removed",
       "continue_playing": "Continue playing",

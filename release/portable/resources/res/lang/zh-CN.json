@@ -168,7 +168,14 @@
     "import_sheet_invalid": "不是有效的歌单备份文件",
     "import_sheet_empty": "文件里没有歌单",
     "unstar_sheet": "取消收藏",
-    "recently_play": "最近播放"
+    "recently_play": "最近播放",
+    "play_sheet": "播放整个歌单",
+    "add_sheet_to_queue": "添加到播放队列",
+    "sheet_is_empty": "歌单里还没有歌",
+    "load_sheet_fail": "读取歌单失败：{{reason}}",
+    "sheet_replaced_queue": "已用该歌单替换播放队列（{{count}} 首）",
+    "sheet_added_to_queue": "已添加到播放队列（{{count}} 首）",
+    "sheet_already_in_queue": "这 {{count}} 首歌已在播放队列里"
   },
   "app_header": {
     "nav_back": "后退",
@@ -520,9 +527,9 @@
       "when_play_error": "播放失败时",
       "pause": "暂停播放",
       "skip_to_next": "自动播放下一首",
-      "double_click_music_list": "双击音乐列表时",
-      "add_music_to_playlist": "将目标单曲添加到播放队列",
-      "replace_playlist_with_musiclist": "使用当前音乐列表替换播放队列",
+      "double_click_music_list": "双击歌曲或歌单名称时",
+      "add_music_to_playlist": "将目标单曲或整张歌单添加到播放队列",
+      "replace_playlist_with_musiclist": "用目标单曲或整张歌单替换播放队列",
       "audio_output_device": "音频输出设备",
       "when_device_removed": "音频设备移除时",
       "continue_playing": "继续播放",

@@ -168,7 +168,14 @@
     "import_sheet_invalid": "不是有效的歌單備份檔案",
     "import_sheet_empty": "檔案裡沒有歌單",
     "unstar_sheet": "取消收藏",
-    "recently_play": "最近播放"
+    "recently_play": "最近播放",
+    "play_sheet": "播放整個歌單",
+    "add_sheet_to_queue": "加入播放佇列",
+    "sheet_is_empty": "歌單裡還沒有歌",
+    "load_sheet_fail": "讀取歌單失敗：{{reason}}",
+    "sheet_replaced_queue": "已用該歌單取代播放佇列（{{count}} 首）",
+    "sheet_added_to_queue": "已加入播放佇列（{{count}} 首）",
+    "sheet_already_in_queue": "這 {{count}} 首歌已在播放佇列裡"
   },
   "app_header": {
     "nav_back": "返回",
@@ -520,9 +527,9 @@
       "when_play_error": "播放錯誤時",
       "pause": "暫停",
       "skip_to_next": "跳至下一首",
-      "double_click_music_list": "雙擊歌曲列表時",
-      "add_music_to_playlist": "添加歌曲到播放清單",
-      "replace_playlist_with_musiclist": "用當前歌單替換播放清單",
+      "double_click_music_list": "雙擊歌曲或歌單名稱時",
+      "add_music_to_playlist": "將目標單曲或整張歌單加入播放清單",
+      "replace_playlist_with_musiclist": "用目標單曲或整張歌單替換播放清單",
       "audio_output_device": "音頻輸出設備",
       "when_device_removed": "當音頻裝置被移除時",
       "continue_playing": "繼續播放",
