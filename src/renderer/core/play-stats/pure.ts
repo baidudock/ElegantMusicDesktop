@@ -17,6 +17,12 @@ export const MAX_PROGRESS_DELTA = 2;
 /** 按日聚合的保留天数，防止 days 无限膨胀 */
 export const DAY_KEEP_LIMIT = 400;
 
+/** Top 榜取数上限（保留前 10 页 × 每页 20 首 = 200 首） */
+export const TOP_TRACKS_LIMIT = 200;
+
+/** Top 榜每页条数 */
+export const TOP_TRACKS_PAGE_SIZE = 20;
+
 export interface ITrackIdentity {
     platform?: unknown;
     id?: unknown;
@@ -231,6 +237,29 @@ export function topTracks(stats: IPlayStatsData, limit: number): ITrackStat[] {
                 b.lastPlayedAt - a.lastPlayedAt,
         )
         .slice(0, n);
+}
+
+/**
+ * 分页切片：把有序列表切成第 page 页（1 起），返回该页数据与总页数。
+ * 零依赖纯函数；page 越界会钳制到 [1, totalPages]，空列表 totalPages 至少为 1。
+ */
+export function paginate<T>(items: T[], page: number, pageSize: number): {
+    items: T[];
+    page: number;
+    totalPages: number;
+    total: number;
+} {
+    const size = Math.max(1, Math.floor(Number(pageSize) || 0));
+    const total = items.length;
+    const totalPages = Math.max(1, Math.ceil(total / size));
+    const safePage = Math.min(Math.max(1, Math.floor(Number(page) || 1)), totalPages);
+    const start = (safePage - 1) * size;
+    return {
+        items: items.slice(start, start + size),
+        page: safePage,
+        totalPages,
+        total,
+    };
 }
 
 function zeroPeriod(): IPeriodStat {

@@ -6,7 +6,10 @@ import {
     usePlayStats,
 } from "@renderer/core/play-stats";
 import {
+    TOP_TRACKS_LIMIT,
+    TOP_TRACKS_PAGE_SIZE,
     formatDuration,
+    paginate,
     summarize,
     topTracks,
     type IPeriodStat,
@@ -23,9 +26,11 @@ export default function PlayStats() {
     const { t } = useTranslation();
     const stats = usePlayStats();
     const [confirming, setConfirming] = useState(false);
+    const [page, setPage] = useState(1);
 
     const summary = summarize(stats, Date.now());
-    const top = topTracks(stats, 10);
+    const top = topTracks(stats, TOP_TRACKS_LIMIT);
+    const paged = paginate(top, page, TOP_TRACKS_PAGE_SIZE);
 
     const cards: IPeriodCard[] = [
         { key: "today", label: t("settings.play_stats.today"), value: summary.today },
@@ -77,12 +82,12 @@ export default function PlayStats() {
                         <span>{t("settings.play_stats.play_count")}</span>
                         <span>{t("settings.play_stats.duration")}</span>
                     </div>
-                    {top.map((item, index) => (
+                    {paged.items.map((item, index) => (
                         <div
                             className="play-stats-row"
                             key={`${item.platform}:${item.id}`}
                         >
-                            <span>{index + 1}</span>
+                            <span>{(paged.page - 1) * TOP_TRACKS_PAGE_SIZE + index + 1}</span>
                             <span className="play-stats-cell-song">
                                 {item.title || item.id}
                             </span>
@@ -93,6 +98,32 @@ export default function PlayStats() {
                     ))}
                 </div>
             )}
+            {paged.totalPages > 1 ? (
+                <div className="play-stats-pagination">
+                    <button
+                        type="button"
+                        disabled={paged.page <= 1}
+                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                        {t("settings.play_stats.prev_page")}
+                    </button>
+                    <span className="play-stats-page-info">
+                        {t("settings.play_stats.page_info", {
+                            page: paged.page,
+                            total: paged.totalPages,
+                        })}
+                    </span>
+                    <button
+                        type="button"
+                        disabled={paged.page >= paged.totalPages}
+                        onClick={() =>
+                            setPage((p) => Math.min(paged.totalPages, p + 1))
+                        }
+                    >
+                        {t("settings.play_stats.next_page")}
+                    </button>
+                </div>
+            ) : null}
 
             <div className="play-stats-footer">
                 <span className="play-stats-privacy">

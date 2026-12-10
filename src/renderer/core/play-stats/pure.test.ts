@@ -6,12 +6,15 @@ import {
     MAX_PROGRESS_DELTA,
     MIN_EFFECTIVE_SECONDS,
     PLAY_STATS_VERSION,
+    TOP_TRACKS_LIMIT,
+    TOP_TRACKS_PAGE_SIZE,
     dayKey,
     emptyStats,
     formatDuration,
     makeTrackKey,
     mergePlay,
     normalizeStats,
+    paginate,
     pruneDays,
     shouldCountPlay,
     summarize,
@@ -46,6 +49,9 @@ describe("常量契约", () => {
         assert.equal(MIN_EFFECTIVE_SECONDS, 15);
         assert.equal(MAX_PROGRESS_DELTA, 2);
         assert.equal(DAY_KEEP_LIMIT, 400);
+        assert.equal(TOP_TRACKS_LIMIT, 200);
+        assert.equal(TOP_TRACKS_PAGE_SIZE, 20);
+        assert.equal(TOP_TRACKS_LIMIT / TOP_TRACKS_PAGE_SIZE, 10);
     });
 });
 
@@ -267,6 +273,42 @@ describe("topTracks", () => {
         assert.equal(topTracks(data, 0).length, 0);
         assert.equal(topTracks(data, -3).length, 0);
         assert.deepEqual(topTracks(emptyStats(), 10), []);
+    });
+});
+
+describe("paginate", () => {
+    const items = Array.from({ length: 45 }, (_, i) => i);
+
+    it("按页切片，page 从 1 起", () => {
+        const p1 = paginate(items, 1, 20);
+        assert.deepEqual(p1.items, items.slice(0, 20));
+        assert.equal(p1.page, 1);
+        assert.equal(p1.totalPages, 3);
+        assert.equal(p1.total, 45);
+
+        const p3 = paginate(items, 3, 20);
+        assert.deepEqual(p3.items, items.slice(40, 45));
+        assert.equal(p3.items.length, 5);
+    });
+
+    it("page 越界钳制到 [1, totalPages]", () => {
+        assert.equal(paginate(items, 0, 20).page, 1);
+        assert.equal(paginate(items, -5, 20).page, 1);
+        assert.equal(paginate(items, 99, 20).page, 3);
+        assert.equal(paginate(items, NaN, 20).page, 1);
+    });
+
+    it("空列表仍返回 1 页、空 items", () => {
+        const empty = paginate([], 1, 20);
+        assert.deepEqual(empty.items, []);
+        assert.equal(empty.totalPages, 1);
+        assert.equal(empty.total, 0);
+    });
+
+    it("pageSize 非法回退到 1，且向上取整页数", () => {
+        assert.equal(paginate(items, 1, 0).totalPages, 45);
+        assert.equal(paginate(items, 1, NaN).totalPages, 45);
+        assert.equal(paginate(items, 2, 20.9).items.length, 20);
     });
 });
 
