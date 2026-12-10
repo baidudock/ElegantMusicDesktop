@@ -1,45 +1,9 @@
 {
-  "version": "1.0.0-beta.17",
+  "version": "1.0.0-beta.18",
   "changeLog": [
-    "## 本期更新",
-    "",
-    "### 修复",
-    "- **睡眠定时：重启后按设置重新武装**。此前若在设置中选择了「指定时长」或「播完当前歌单」后关闭应用，下次启动虽然设置仍保留，但定时器不会重新启动、播放栏时钟图标也不高亮。根因是启动顺序：配置在全量广播后才注册睡眠定时的监听，错过了那次初始通知。现已改为注册监听后主动读取一次初始配置来武装，重启后倒计时恢复生效。真机验证：设置 1 分钟后重启，时钟立即显示约 `00:57` 并继续计时；选择「关闭」时不武装。",
-    "- 新增 5 项装配层测试覆盖重启武装三态、重复注册幂等、到点复位与配置回环防护；全套单测 **1261 项 0 失败**。",
-    "",
-    "### 文档",
-    "- 订正文档中过时的数字与发版示例（单测数、适用版本、tag 命令改为从 `package.json` 动态取版本）。",
-    "- 将交叉淡入的音量台阶调查结论沉淀为「已知边界」：现象在录音波形层真实存在，定位于应用音量属性到系统混音之间的音频栈，应用侧无代码路径可改，属已知遗留、不影响播放功能。",
-    "",
-    "### 工程与验收",
-    "- 静态检查：TypeScript 0 错、仓库约定校验通过、lint 0 error。",
-    "- 真机：睡眠定时重启武装 3/3、桌面冒烟 7/7 无回归。",
-    "- 版本升级至 **1.0.0-beta.17**。",
-    "",
-    "---",
-    "",
-    "## 安装方式",
-    "",
-    "| 资产 | 适用场景 |",
-    "| --- | --- |",
-    "| `MusicFreeSetup-Online-1.0.0-beta.17.exe` | 常规安装，体积小，需联网下载完整程序包 |",
-    "| `MusicFreeSetup-1.0.0-beta.17.exe` | 离线安装，无需联网 |",
-    "| `MusicFree-1.0.0-beta.17-win32-x64-portable.zip` | 便携版，解压即用，不写注册表 |",
-    "",
-    "从 beta.16 升级可直接使用在线安装器覆盖安装，或解压便携版替换程序文件；歌单与设置保存在用户数据目录，不受影响。",
-    "",
-    "---",
-    "",
-    "## 资产 SHA256",
-    "",
-    "```",
-    "2b8415069445da24ba88f90ad4a758b2dc7835bc7ef8f3a7df1f182ea4a971ef  MusicFree-payload.7z",
-    "86732104df583144182752460c7b9b154b620b88ca0ee58b45deb8bafe2f455e  MusicFree-1.0.0-beta.17-win32-x64-portable.zip",
-    "4cbd9bde559701a99512194f186f84c9f19d20186fe9ea4a7f9bbf3feea7ec1a  MusicFreeSetup-1.0.0-beta.17.exe",
-    "58a9c8b9b39d1464843a84fe82d446ea5c30684b1d5cb4794673dd2476f41c9f  MusicFreeSetup-Online-1.0.0-beta.17.exe",
-    "```"
+    "**Full Changelog**: https://github.com/baidudock/ElegantMusicFreeDesktop/compare/mf-v1.0.0-beta.17...mf-v1.0.0-beta.18"
   ],
   "download": [
-    "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.17"
+    "https://github.com/baidudock/ElegantMusicFreeDesktop/releases/tag/mf-v1.0.0-beta.18"
   ]
 }
