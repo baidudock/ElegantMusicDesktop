@@ -394,33 +394,40 @@ def internal_silence_gap(env):
 
 
 def fingerprint_dropout_gap(mono, rate, freqs, t_from, t_to,
-                            scan_step=0.1, frame_ms=20):
+                            scan_step=0.1, frame_ms=20,
+                            extra_freqs=None, band_ratio=0.4):
     """窄带指纹口径的「断层」检测：返回 (gap_ms, gap_at, 阈值, 地板)。
 
-    动机：宽带 RMS 判据在有环境噪声的录音里完全失效 —— 底噪（实测可达
-    0.07，是素材信号的 40%）会把真实静音间隙「填平」，导致 280ms 的
-    注入断层被判成 0ms（漏报）。
+    动机：宽带 RMS 判据在有环境噪声的录音里会失效 —— 底噪会把真实静音
+    间隙「填平」（漏报），也会把起播噪声起伏当成间隙（误报）。素材指纹
+    是单频的、环境噪声是宽带的，单频 Goertzel 幅度天然对噪声免疫。
 
-    而素材的指纹是**单频**的，环境噪声是**宽带**的：单频 Goertzel 幅度
-    只有宽带 RMS 的约 1/80。因此用「各指纹频点上的幅度」判断信号有无，
-    天然对环境噪声免疫。
-
-    做法：
-    1. 以 **scan_step（默认 0.1s）** 细粒度扫描，每点取「各指纹频点里
-       幅度最大的那个」的幅度。
-       粒度必须比槽长（0.5s）细得多 —— 断层往往正好落在两个槽采样点
-       之间（实测 300ms 断层在 0.5s 粒度下完全看不见，0.1s 粒度可见）。
-    2. 阈值参考「正常电平」= 全部采样点幅度的 70 分位（录音大部分时间
-       有信号），再乘 0.35；同时不低于地板 × 2。
-    3. 低于阈值且被高电平包围的连续段 = 真实断层。
+    口径演进（B41，2026-12-10 重构）：
+    旧版只扫 B 曲 slot 频率（600–4650Hz），且用宽带 voicedSpan 当扫描区间：
+      · 交叉前 A-only 段（440Hz）在所有 slot 频点上都是低电平 → 误报
+        「4.4s 断层 @10.8s」（该时刻其实正在播 A 曲，且早于 fadeStart）；
+      · 干净参考里 floor 恰等于信号幅度，阈值 floor*2 反而使所有点都低于
+        阈值 → 注入的 280ms 断层漏报。
+    现在：
+      1. 每点取 max(A 曲频率, 所有 slot 频率) 的 Goertzel 幅度 —— A-only、
+         B-only、交叉段都有信号，任一存在于即有声音。
+      2. 先用「峰值 × band_ratio（默认 0.4）」定界**有效信号区**：只有达到
+        稳定基线的段才纳入断层判定，排除真实录音里 0–9s 的起播前噪声
+        爬升（那段 A/B 指纹只有 0.01–0.15，是噪声不是音乐）。
+      3. 区内阈值用滑动中位（窗口 11 点 = 1.1s）× 0.35，**不设全局 floor
+        下限**（干净参考 floor=信号幅度，加下限会把信号全判成低电平）。
+      4. 低于阈值且前后都有高电平的连续段 = 断层。
+    四组样本标定（见 PITFALLS B41）：理想 0 / 注入断层 400ms@1.2s /
+    注入爆音 0 / 噪声真实录音 0。粒度 0.1s 远细于槽长 0.5s。
     """
     frame = int(frame_ms / 1000.0 * rate)
+    all_freqs = list(freqs) + list(extra_freqs or [])
     rows = []
     t = t_from
     while t + frame_ms / 1000.0 <= t_to:
         p0 = int(t * rate)
         best = 0.0
-        for f in freqs:
+        for f in all_freqs:
             amp = goertzel_amp(mono, p0, frame, f, rate)
             if amp > best:
                 best = amp
@@ -429,27 +436,30 @@ def fingerprint_dropout_gap(mono, rate, freqs, t_from, t_to,
     if len(rows) < 5:
         return 0.0, None, 0.0, 0.0
 
-    amps = sorted(a for _, a in rows)
-    floor = amps[len(amps) // 4]          # 25 分位 ≈ 噪声地板
+    amps = [a for _, a in rows]
+    peak = max(amps)
+    floor = sorted(amps)[len(amps) // 4]   # 25 分位，仅作诊断输出
 
-    # 阈值用**滑动中位**（窗口 11 点 = 1.1s）逐点计算，不能用全局分位数：
-    # 录音里 90% 是信号时，全局 70 分位落在信号电平上，
-    # 会把「信号刚开始的爬升段」整段判成低电平（实测断层因此漏报）。
-    # 局部中位跟随当前环境，信号区的高、中位高 → 阈值高；
-    # 断层区的中位低 → 阈值低，从而把断层凸显出来。
+    # 1) 峰值比例定界有效信号区：取所有 >= peak*band_ratio 的点的首尾，
+    #    排除起播前噪声爬升与结尾淡出（它们不是音乐播放区）。
+    gate = peak * band_ratio
+    stable = [i for i, a in enumerate(amps) if a >= gate]
+    if len(stable) < 3:
+        return 0.0, None, gate, floor
+    rows = rows[stable[0]:stable[-1] + 1]
+    amps = [a for _, a in rows]
+
+    # 2) 区内滑动中位阈值（无全局 floor 下限，见口径演进说明）。
     win = 11
     thr_at = []
     for i in range(len(rows)):
         lo = max(0, i - win // 2)
         hi_i = min(len(rows), i + win // 2 + 1)
-        local = sorted(a for _, a in rows[lo:hi_i])
-        local_med = local[len(local) // 2]
-        thr_at.append(max(local_med * 0.35, floor * 2.0))
+        local = sorted(amps[lo:hi_i])
+        thr_at.append(local[len(local) // 2] * 0.35)
     thr = max(thr_at) if thr_at else 0.0
 
-    # 找「被高电平包围的低电平连续段」。
-    # 必须要求空洞**前后都有高电平**：录音开头的噪声前导、
-    # 结尾的淡出都会形成「低电平段」，但它们不是断层。
+    # 3) 被高电平包围的低电平连续段 = 断层（首尾段不算，排除淡入淡出）。
     hi = [a >= thr_at[i] for i, (_, a) in enumerate(rows)]
     best_gap, best_at = 0.0, None
     i = 0
@@ -461,7 +471,6 @@ def fingerprint_dropout_gap(mono, rate, freqs, t_from, t_to,
         j = i
         while j < n and not hi[j]:
             j += 1
-        # 空洞 = rows[i:j)；要求 i > 0 且 j < n（即前后都有高电平）
         if i > 0 and j < n:
             gap = (rows[j][0] - rows[i - 1][0]) * 1000
             if gap > best_gap:
@@ -899,7 +908,8 @@ def analyze_capture(wav_path, fade_seconds=3.0):
     # 窄带指纹口径的断层检测（对环境噪声免疫）。
     # 宽带口径在底噪 > 信号 1% 时会把真实静音填平 → 漏报（实测 280ms 断层被判 0ms）。
     fp_gap, fp_at, fp_thr, fp_floor = fingerprint_dropout_gap(
-        mono, rate, all_slot_freqs(), t_voice_start, t_voice_end
+        mono, rate, all_slot_freqs(), t_voice_start, t_voice_end,
+        extra_freqs=[TRACK_A_FREQ],  # A 曲 440Hz：交叉前 A-only 段也要算有信号（B41）
     )
     result["fingerprintSilenceMs"] = fp_gap
     result["fingerprintSilenceAt"] = fp_at
