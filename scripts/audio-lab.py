@@ -513,6 +513,12 @@ def analyze_capture(wav_path, fade_seconds=3.0):
 
     a_base = max(a_amps)
     result["aBaseAmplitude"] = round(a_base, 4)
+    # A 带测量可信度诊断（B42）：A 曲素材幅度就是 AMPLITUDE(0.25)，经系统混音
+    # 后录音里的 A440 基线通常只有 0.01–0.05。若 a_base 反而超过素材幅度，
+    # 说明 A440 测量被 B 曲能量串扰（录音链路问题，非素材），此时 A 带包络
+    # 剧烈震荡、fadeStart 定位漂移，台阶跳变帧数不可信 —— 必须如实标记，
+    # 不能拿一个被污染的跳变帧数当产品缺陷结论，也不能为此改台阶判据。
+    result["aBandSuspicious"] = a_base > AMPLITUDE
 
     # 交叉起点：A 的**最后一次**淡出开始；终点：A 几乎消失
     #
