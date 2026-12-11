@@ -659,6 +659,7 @@
       "current_version": "當前版本：{{version}}",
       "current_version_author": "目前版本作者：",
       "repository": "倉庫地址：",
+      "plugin_repository": "插件倉庫：",
       "already_latest": "已是最新版本！",
       "check_update": "檢查更新",
       "upstream_software_author": "上游軟件作者：",

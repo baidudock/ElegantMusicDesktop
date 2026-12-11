@@ -659,6 +659,7 @@
       "current_version": "Current Version: {{version}}",
       "current_version_author": "Current Version Author:",
       "repository": "Repository:",
+      "plugin_repository": "Plugin Repository:",
       "already_latest": "Already up to date!",
       "check_update": "Check for Update",
       "upstream_software_author": "Upstream Software Author: ",
