@@ -202,3 +202,49 @@ lrclib.net 之外均视为需代理候选（见下）
 
 **结论边界**：本节结论基于 2026-12-03 10:18–10:20 本机实测样本（3 首曲目、
 7 个接口），不等同于对所有曲目与所有时段的普遍结论；上游服务状态需持续复测。
+
+## 9. 后续复核：音源健康探针自身的三处误判（2026-12-11）
+
+用户反馈设置页显示「vkeys 正常 / kuwo-openapi 失效 / meting 正常」。复核发现
+**上游都没问题，是探测代码写错了**；且健康快照只被设置页消费，
+`getRankedSources` 无调用方、插件也不读它，红点不影响任何播放行为。
+
+**实测**（2026-12-11 16:16–16:42，直连，均带 UA / referer）：
+
+| 探测目标 | 结果 | 判定 |
+|---|---|---|
+| vkeys `mid=004Z8Ihr0JIu5s&quality=4` | `code 0` + 有效 m4a 直链，直链 HTTP 206 可下载 | 真健康 ✅ |
+| 酷我 `mid=181394` | `code -1001 该歌曲已下线` | 曲目坏，非网关故障 |
+| 酷我 `mid=1318744` | `code -1 该歌曲为付费内容` | 曲目坏，非网关故障 |
+| 酷我 `mid=350122583` / `661044811` | `code 200 success` + mp3 直链，HTTP 206 可下载 | 网关健康 ✅ |
+| Meting `type=song`（旧探针） | 元数据数组恒带 `url` 字段 | 假阳性：url 指向二级接口 |
+| Meting `type=url&server=tencent/kugou` | HTTP 200、响应体为空 | 取链不可用 |
+| Meting `type=url&server=netease&id=417859631` | HTTP 302 → `music.126.net/*.mp3`，跟随下载 481,115 B | 真健康 ✅ |
+
+**三处根因**：
+
+1. `isHealthyResponse` 把酷我成功码写死为 `code === 0`，而酷我 openapi
+   成功码是 **200**（0 是 vkeys 的码）——即使返回有效直链也判失效。
+   与第 8 节 vkeys 误判同源：12-03 只修了 vkeys 探针，酷我探针遗漏。
+2. 酷我探针用两个固定 mid，随时间变成「已下线 / 转付费」，属于用失效曲目
+   代表整个上游，重蹈第 8 节的覆辙。
+3. Meting 探针只查 `type=song` 元数据数组里有没有 `url` 字段，而那个 url
+   是二级取链接口；实测 tencent/kugou 返回空，netease 才有 302 直链。
+
+**修复**（`src/main/source-health/`）：
+
+- 判定逻辑抽到 `pure.ts` 的 `isHealthyResponse`：酷我不再判 code、只看 `data.url`
+  （与 `kuwo-music.js` 的 `getMediaSource` 一致）；meting 要求真实直链字符串。
+- 新增 `pickPlayableKuwoRids`：探测前从 openapi 搜索接口现取可播 rid
+  （过滤 `isListenFee` / `cannotOnlinePlay`），静态 rid 仅作搜索故障时的兜底，
+  避免固定曲目再次老化。
+- Meting 改探 `type=url`，`maxRedirects: 0` + 允许 3xx，取 302 的 `Location`
+  作载荷；既不下载音频，也能区分「有直链」与「空响应」。两个平台任一给出
+  直链即判健康。
+- `pure.test.ts` 补齐三个源的判定与候选筛选测试；全套单测 1281/0 fail、
+  TS 0 错、约定校验通过、lint 0 error；临时夹具真实网络接口级验证 5/5。
+
+**生效边界**：健康探针在主进程，改源码后必须重新 `electron-forge package`
+并部署便携版才会反映到界面；本轮按用户选择**只改源码、不打包、不发版**，
+随下次发版一并交付。另：meting 目前仅 netease 平台可用，tencent/kugou 仍返回空，
+绿灯表示「至少有一条可取链路径」，不代表全平台可用。

@@ -1,8 +1,10 @@
 /**
  * 音源健康状态与降级选择（纯逻辑，零依赖）。
  *
- * 背景：QQ 取链依赖第三方 api.vkeys.cn（实测 2026-12-03 返回 code 110000），
- * 酷我依赖 www.kuwo.cn/openapi（实测 code -1001 已下线）。单一上游失效即整源不可用。
+ * 历史修正（2026-12-11）：早期注释写「酷我 openapi code -1001 已下线」是误判 ——
+ * 当时拿已下线 / 转付费的固定曲目去探，且判据把成功码写死为 0（酷我实际是 200），
+ * 于是网关明明活着却恒显示「失效」。vkeys 同类误判在 12-03 已修，酷我探针当时遗漏。
+ * 探测判据因此改为与插件取链逻辑一致、并动态挑选可播曲目，见 index.ts。
  *
  * 本模块维护每个音源的探活状态，并给出「按健康度排序后的取链顺序」，
  * 供插件与 UI 使用。判定规则保守：连续失败达到阈值才标记 unhealthy，
@@ -103,4 +105,56 @@ export function healthSnapshot(states: Record<SourceId, ISourceHealth>) {
             lastError: state?.lastError,
         };
     });
+}
+
+/**
+ * 判定一次探测响应是否表示该源可用。
+ *
+ * 各上游的成功格式不统一，判据必须与插件取链逻辑一致：
+ *  - vkeys：`code === 0` 且 `data.url` 有值；
+ *  - kuwo-openapi：成功码是 **200**（不是 0），响应里带 `data.url`。
+ *    早期写死 `code === 0`，即使拿到有效直链也判失效；这里不再判 code，
+ *    只看有没有 url，与 `kuwo-music.js` 的 `getMediaSource` 保持一致，
+ *    也避免上游码值再变造成误判。
+ *  - meting：`type=url` 应给出可播放直链（2xx 的纯文本 URL，或 302 的
+ *    Location，由调用方取出来传入）。只查 `type=song` 元数据数组里的 url
+ *    字段是假阳性 —— 那个 url 指向二级接口，实测可能返回空。
+ */
+export function isHealthyResponse(id: SourceId, data: unknown): boolean {
+    if (id === "vkeys") {
+        const d = data as { code?: number; data?: { url?: string } } | null;
+        return d?.code === 0 && !!d.data?.url;
+    }
+    if (id === "kuwo-openapi") {
+        const d = data as { data?: { url?: string }; url?: string } | null;
+        return !!(d?.data?.url || d?.url);
+    }
+    return typeof data === "string" && /^https?:\/\/\S+/i.test(data.trim());
+}
+
+/**
+ * 从酷我 openapi 搜索结果里挑出可试听的 rid。
+ *
+ * 固定 mid 会随时间失效（已下线 / 转付费），是 2026-12-11 误报的直接原因；
+ * 探测时改为现取现用。过滤付费与禁止在线播放的条目，最多返回 limit 个。
+ */
+export function pickPlayableKuwoRids(data: unknown, limit = 3): string[] {
+    if (limit <= 0) return [];
+    const list = (data as { data?: { list?: unknown[] } } | null)?.data?.list;
+    if (!Array.isArray(list)) return [];
+    const rids: string[] = [];
+    for (const item of list) {
+        const track = item as {
+            rid?: number | string;
+            isListenFee?: boolean;
+            payInfo?: { cannotOnlinePlay?: number };
+        };
+        if (track?.isListenFee === true) continue;
+        if (track?.payInfo?.cannotOnlinePlay === 1) continue;
+        if (track?.rid === undefined || track?.rid === null) continue;
+        const rid = String(track.rid);
+        if (rid && !rids.includes(rid)) rids.push(rid);
+        if (rids.length >= limit) break;
+    }
+    return rids;
 }

@@ -6,7 +6,9 @@ import {
     createSourceHealth,
     healthSnapshot,
     isHealthy,
+    isHealthyResponse,
     isUnhealthy,
+    pickPlayableKuwoRids,
     rankSources,
     recordProbe,
 } from "./pure.ts";
@@ -93,6 +95,99 @@ describe("healthSnapshot", () => {
         assert.equal(snap[0].lastError, "空");
         assert.equal(snap[2].healthy, true);
         assert.equal(snap[2].lastCheckAt, 456);
+    });
+});
+
+describe("isHealthyResponse", () => {
+    it("vkeys：code 0 且有直链才算健康", () => {
+        assert.equal(
+            isHealthyResponse("vkeys", { code: 0, data: { url: "https://x/a.m4a" } }),
+            true,
+        );
+        assert.equal(isHealthyResponse("vkeys", { code: 110000, data: {} }), false);
+        assert.equal(isHealthyResponse("vkeys", { code: 0, data: {} }), false);
+    });
+
+    it("kuwo：成功码是 200，只看 url，不再写死 code 0", () => {
+        // 2026-12-11 真实响应形状
+        assert.equal(
+            isHealthyResponse("kuwo-openapi", {
+                code: 200,
+                msg: "success",
+                data: { url: "https://kw-lv.kuwo.cn/a.mp3" },
+            }),
+            true,
+        );
+        assert.equal(
+            isHealthyResponse("kuwo-openapi", { code: 0, data: { url: "https://x/a.mp3" } }),
+            true,
+        );
+        assert.equal(isHealthyResponse("kuwo-openapi", { url: "https://x/a.mp3" }), true);
+        // 旧探针用坏曲目拿到的两种响应，都不该被当成网关失效
+        assert.equal(
+            isHealthyResponse("kuwo-openapi", { code: -1001, msg: "该歌曲已下线" }),
+            false,
+        );
+        assert.equal(
+            isHealthyResponse("kuwo-openapi", { code: -1, msg: "该歌曲为付费内容" }),
+            false,
+        );
+        assert.equal(isHealthyResponse("kuwo-openapi", { code: 200, data: {} }), false);
+    });
+
+    it("meting：必须是真实直链，元数据数组不再算健康", () => {
+        assert.equal(isHealthyResponse("meting", "https://m802.music.126.net/a.mp3?x=1"), true);
+        assert.equal(
+            isHealthyResponse("meting", "  https://m802.music.126.net/a.mp3  "),
+            true,
+        );
+        assert.equal(isHealthyResponse("meting", ""), false);
+        assert.equal(isHealthyResponse("meting", "   "), false);
+        assert.equal(isHealthyResponse("meting", "not a url"), false);
+        // 旧探针的假阳性载荷：type=song 返回的元数据数组
+        assert.equal(
+            isHealthyResponse("meting", [{ url: "https://api.injahow.cn/meting/?type=url&id=x" }]),
+            false,
+        );
+    });
+});
+
+describe("pickPlayableKuwoRids", () => {
+    const search = (list: unknown[]) => ({
+        code: 200,
+        data: { total: String(list.length), list },
+    });
+
+    it("挑出可试听 rid 并去重", () => {
+        const rids = pickPlayableKuwoRids(
+            search([
+                { rid: 350122583, isListenFee: false, payInfo: { cannotOnlinePlay: 0 } },
+                { rid: 350122583, isListenFee: false, payInfo: { cannotOnlinePlay: 0 } },
+                { rid: 661044811, isListenFee: false, payInfo: { cannotOnlinePlay: 0 } },
+            ]),
+        );
+        assert.deepEqual(rids, ["350122583", "661044811"]);
+    });
+
+    it("跳过付费与禁止在线播放的条目", () => {
+        const rids = pickPlayableKuwoRids(
+            search([
+                { rid: 1, isListenFee: true, payInfo: { cannotOnlinePlay: 0 } },
+                { rid: 2, isListenFee: false, payInfo: { cannotOnlinePlay: 1 } },
+                { rid: 3, isListenFee: false, payInfo: { cannotOnlinePlay: 0 } },
+            ]),
+        );
+        assert.deepEqual(rids, ["3"]);
+    });
+
+    it("受 limit 限制，异常结构返回空数组", () => {
+        assert.deepEqual(
+            pickPlayableKuwoRids(search([{ rid: 1 }, { rid: 2 }, { rid: 3 }, { rid: 4 }]), 2),
+            ["1", "2"],
+        );
+        assert.deepEqual(pickPlayableKuwoRids(null), []);
+        assert.deepEqual(pickPlayableKuwoRids({ data: {} }), []);
+        assert.deepEqual(pickPlayableKuwoRids(search([{ rid: 1 }]), 0), []);
     });
 });
 
