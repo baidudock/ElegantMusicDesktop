@@ -1,7 +1,31 @@
 {
   "version": "1.0.0-beta.22",
   "changeLog": [
-    "**Full Changelog**: https://github.com/baidudock/ElegantMusicDesktop/compare/mf-v1.0.0-beta.21...mf-v1.0.0-beta.22"
+    "## 本期更新",
+    "### 修复",
+    "- **修复「一部分 MV 黑屏」**：B 站 CDN 会把视频/音频流地址按调度 302 到备用线路，桌面转发服务此前不跟随重定向，把 302 的 HTML 直接交给 `<video>`；浏览器自行跟随时又丢掉插件给的 `Referer` / `User-Agent`，被 CDN 拒绝，表现为纯黑画面（`MEDIA_ERR_SRC_NOT_SUPPORTED`）。现在由转发服务在服务端跟随 3xx（最多 5 跳，每跳重算 Host、保留原始请求头与 `Range`），最终把 `206 video/mp4` 回给播放器；网页版转发服务同步修复。",
+    "- **MV 加载失败不再静默黑屏**：`<video>` 新增错误提示，显示「视频画面加载失败，可尝试切换画质或稍后重试」并附媒体错误码；三语文案同步。",
+    "### 工程与验收",
+    "- 新增确定性验证：本地构造 302→206 上游，断言转发响应为 206 video/mp4，且 Referer / Range / User-Agent / Host 均保留、CORS 头存在；Web 版代理补对应单测。",
+    "- 真机端到端：8 条真实 B 站 MV 视频流经修复后的转发服务喂给 Electron `<video>`，**8/8 全部可播**（其中 2 条本次返回 302，含此前黑屏样本）。",
+    "- 静态检查：TypeScript 0 错、仓库约定校验通过、lint 0 error；全套单测 **1282 项 0 失败、0 cancelled**。",
+    "- 版本升级至 **1.0.0-beta.22**。",
+    "---",
+    "## 安装方式",
+    "| 资产 | 适用场景 |",
+    "| --- | --- |",
+    "| `MusicFreeSetup-Online-1.0.0-beta.22.exe` | 常规安装，体积小，需联网下载完整程序包 |",
+    "| `MusicFreeSetup-1.0.0-beta.22.exe` | 离线安装，无需联网 |",
+    "| `MusicFree-1.0.0-beta.22-win32-x64-portable.zip` | 便携版，解压即用，不写注册表 |",
+    "从 beta.21 升级可直接使用在线安装器覆盖安装、用应用内「检查更新」，或解压便携版替换程序文件；歌单与设置保存在用户数据目录，不受影响。",
+    "---",
+    "## 资产 SHA256",
+    "```",
+    "cb380159e8aab7938bd2a2550353180da950126e44c5eb7c7d228841c1fbd16c  MusicFree-payload.7z",
+    "caaf717877c34e13d35a42fe871e75fb8ac730a3617a53e778ba8a8157651dd7  MusicFree-1.0.0-beta.22-win32-x64-portable.zip",
+    "a603ee80ab82d06676e6e0c3e624e9be5fd545169ba544c71caca17557ae9561  MusicFreeSetup-1.0.0-beta.22.exe",
+    "5b7506d5b35b1cd497badd18e29f6ebbf3d88876978846b11009ac5f4e3e76e1  MusicFreeSetup-Online-1.0.0-beta.22.exe",
+    "```"
   ],
   "download": [
     "https://github.com/baidudock/ElegantMusicDesktop/releases/tag/mf-v1.0.0-beta.22"
