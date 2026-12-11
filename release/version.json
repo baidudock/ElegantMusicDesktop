@@ -1,34 +1,9 @@
 {
-  "version": "1.0.0-beta.19",
+  "version": "1.0.0-beta.20",
   "changeLog": [
-    "## 本期更新",
-    "### 新功能",
-    "- **「最常听的歌曲」支持翻页**：此前播放统计页只显示前 10 首，现在按每页 20 首翻页浏览，保留前 200 首（共 10 页），带上一页/下一页与页码控件，序号跨页连续。判定逻辑下沉到纯模块并配了单元测试。",
-    "### 修复",
-    "- **修复歌单「随机子集」按钮点击无反应**：菜单组件在 window 上挂了全局 click 监听器，而该按钮是全项目唯一用鼠标左键打开菜单的入口——菜单刚弹出就被同一次点击冒泡到 window 关掉，表现为「点了没反应」。现在按钮点击时阻止事件冒泡，三种抽歌策略（纯随机 / 按歌手分层 / 已收藏）均可正常打开和使用。",
-    "- **移除「关于」页上游作者的微信搜一搜二维码**：图片引用与样式一并清除，AGPL 代码出处声明保留。",
-    "### 工程与验收",
-    "- 新增 `npm run verify:random-subset` 真机验收脚本（真实鼠标 CDP 事件）：含修复的新产物 8/8 全过，未修复的旧产物 4/7 且核心项失败——精确复现了原始缺陷，坐实诊断。",
-    "- 静态检查：TypeScript 0 错、仓库约定校验通过、lint 0 error；全套单测 **1275 项 0 失败**（新增 4 项分页逻辑测试）。",
-    "- 版本升级至 **1.0.0-beta.19**。",
-    "---",
-    "## 安装方式",
-    "| 资产 | 适用场景 |",
-    "| --- | --- |",
-    "| `MusicFreeSetup-Online-1.0.0-beta.19.exe` | 常规安装，体积小，需联网下载完整程序包 |",
-    "| `MusicFreeSetup-1.0.0-beta.19.exe` | 离线安装，无需联网 |",
-    "| `MusicFree-1.0.0-beta.19-win32-x64-portable.zip` | 便携版，解压即用，不写注册表 |",
-    "从 beta.18 升级可直接使用在线安装器覆盖安装，或解压便携版替换程序文件；歌单与设置保存在用户数据目录，不受影响。",
-    "---",
-    "## 资产 SHA256",
-    "```",
-    "a5d2b9854aac848038ade2a8330f67463e4a15e5d07bd535445a91ec49c2c881  MusicFree-payload.7z",
-    "76a94d2651ac05e2c1094ed23b89ea955a4fa0ed5d520aba92d7e0c5fdfe0201  MusicFree-1.0.0-beta.19-win32-x64-portable.zip",
-    "4f468beb2952297e288f1d09e7901e2dbc8098394ae9e400fa0760b3cdebe0f3  MusicFreeSetup-1.0.0-beta.19.exe",
-    "aeeca7753807053d343980116b8073592e1145f487c5cd746f2c036b639fd28c  MusicFreeSetup-Online-1.0.0-beta.19.exe",
-    "```"
+    "**Full Changelog**: https://github.com/baidudock/ElegantMusicDesktop/compare/mf-v1.0.0-beta.19...mf-v1.0.0-beta.20"
   ],
   "download": [
-    "https://github.com/baidudock/ElegantMusicDesktop/releases/tag/mf-v1.0.0-beta.19"
+    "https://github.com/baidudock/ElegantMusicDesktop/releases/tag/mf-v1.0.0-beta.20"
   ]
 }
