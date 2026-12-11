@@ -1,37 +1,9 @@
 {
-  "version": "1.0.0-beta.20",
+  "version": "1.0.0-beta.21",
   "changeLog": [
-    "## 本期更新",
-    "### 品牌与外观",
-    "- **正式启用 ElegantMusic 品牌**：界面内所有可见的 MusicFree 文字统一改为 ElegantMusic，涵盖设置「关于」页、窗口标题、各窗口 HTML 标题、歌单导出文件名、插件管理页、Web 版页面与安装器显示名；三语文案同步。左上角字标重做为纯路径矢量字标，缩放不糊。",
-    "- **更换托盘与任务栏图标**：以新图标替换 `res/logo.png` / `res/logo.ico`（多尺寸 ICO，16–256），小尺寸下播放键清晰可辨；便携版 exe 内嵌图标一并更新。",
-    "- **AGPL 合规边界**：上游代码出处声明与猫头猫署名、LICENSE 完整保留；本次只改显示层，不改技术标识（`MusicFree.exe`、`musicfree://`、AppId、`%APPDATA%\\MusicFree`），因此歌单、设置与升级链不受影响。",
-    "- **仓库改名**：`baidudock/ElegantMusicFreeDesktop` → `baidudock/ElegantMusicDesktop`，更新器与文档共 16 处 URL 同步，旧地址由 GitHub 自动重定向。",
-    "### 新功能",
-    "- **「最常听的歌曲」分页补齐首页/末页按钮**：在上一页/下一页之外新增直接跳到首页与末页，共 10 页、前 200 首；首尾页时按钮自动禁用，三语文案同步。",
-    "### 工程与验收",
-    "- 品牌与分页均做了 CDP 真机验收：品牌显示层检查通过，分页控件 9/9 通过。",
-    "- 静态检查：TypeScript 0 错、仓库约定校验通过、lint 0 error；全套单测 **1275 项 0 失败、0 cancelled**。",
-    "- 版本升级至 **1.0.0-beta.20**。",
-    "---",
-    "## 安装方式",
-    "| 资产 | 适用场景 |",
-    "| --- | --- |",
-    "| `MusicFreeSetup-Online-1.0.0-beta.20.exe` | 常规安装，体积小，需联网下载完整程序包 |",
-    "| `MusicFreeSetup-1.0.0-beta.20.exe` | 离线安装，无需联网 |",
-    "| `MusicFree-1.0.0-beta.20-win32-x64-portable.zip` | 便携版，解压即用，不写注册表 |",
-    "从 beta.19 升级可直接使用在线安装器覆盖安装、用应用内「检查更新」，或解压便携版替换程序文件；歌单与设置保存在用户数据目录，不受影响。",
-    "> 若升级后任务栏图标仍是旧图，属 Windows Explorer 图标缓存，重启资源管理器或注销后即可刷新；托盘图标为运行时加载，不受缓存影响。",
-    "---",
-    "## 资产 SHA256",
-    "```",
-    "471b4cd0305cc67bf366347b878e708fb363403dbd57dcf64d176b8c0571c657  MusicFree-payload.7z",
-    "69d1f72a82dc7de149675f0a73251d967da63385492cf5c12202b07263360b4b  MusicFree-1.0.0-beta.20-win32-x64-portable.zip",
-    "741a438b635316968117d004fceb11a9bd98a32c13cf7f9724ff38f73f72ceb6  MusicFreeSetup-1.0.0-beta.20.exe",
-    "770fcaec6b09a6ad7bdc9fdc2ec7b02896cc422060a1e12dfe3b862af494cb14  MusicFreeSetup-Online-1.0.0-beta.20.exe",
-    "```"
+    "**Full Changelog**: https://github.com/baidudock/ElegantMusicDesktop/compare/mf-v1.0.0-beta.20...mf-v1.0.0-beta.21"
   ],
   "download": [
-    "https://github.com/baidudock/ElegantMusicDesktop/releases/tag/mf-v1.0.0-beta.20"
+    "https://github.com/baidudock/ElegantMusicDesktop/releases/tag/mf-v1.0.0-beta.21"
   ]
 }
