@@ -146,6 +146,9 @@ export function buildForwardOptions(
     };
 }
 
+/** 跟随上游 3xx 的最大跳数，防止 Location 循环把连接占死 */
+export const MAX_PROXY_REDIRECTS = 5;
+
 /**
  * 把请求转发到目标地址，响应原样回给客户端。
  *
@@ -172,6 +175,7 @@ export function buildForwardOptions(
  * @param browserHeaders 浏览器发过来的头（会被过滤掉逐跳头与本地信息）
  * @param pluginHeaders  插件给的请求头（原样保留，QQ 音乐的 referer 靠它）
  * @param timeoutMs      这次转发的总超时上限
+ * @param redirectCount  已跟随的 3xx 跳数（内部递归使用）
  */
 export function forwardRequest(
     clientRes: http.ServerResponse,
@@ -180,6 +184,7 @@ export function forwardRequest(
     browserHeaders: Record<string, string>,
     pluginHeaders: Record<string, string> = {},
     timeoutMs: number = PROXY_TIMEOUT_MS,
+    redirectCount = 0,
 ) {
     const options = buildForwardOptions(url, method, browserHeaders, pluginHeaders);
     const totalTimeout = resolveProxyTimeout(timeoutMs);
@@ -239,11 +244,40 @@ export function forwardRequest(
             targetRes.destroy();
             return;
         }
+
+        const status = targetRes.statusCode ?? 0;
+        const location = targetRes.headers.location;
+
+        // 与桌面转发器同理：B 站 CDN 会把流地址 302 到备用线路，
+        // 浏览器自己跟随会丢掉插件给的 Referer / UA 而被 CDN 拒掉。
+        // 因此由服务端跟随，复用原始请求头（含 Range），最终响应才回给客户端。
+        if (status >= 300 && status < 400 && location && redirectCount < MAX_PROXY_REDIRECTS) {
+            targetRes.resume(); // 丢掉 3xx 的 body
+            let nextUrl: string | null = null;
+            try {
+                nextUrl = new URL(location, url).toString();
+            } catch {
+                // 非法 Location 按原样透传，不要吞掉错误
+            }
+            if (nextUrl) {
+                clientRes.off("close", onClientClose);
+                return forwardRequest(
+                    clientRes,
+                    nextUrl,
+                    method,
+                    browserHeaders,
+                    pluginHeaders,
+                    timeoutMs,
+                    redirectCount + 1,
+                );
+            }
+        }
+
         responded = true;
         // 剥掉 set-cookie 与逐跳头：上游的第三方统计 cookie 不该写进我们的域，
         // 逐跳头转发给客户端也没有意义（见 pure.ts 的说明）
         clientRes.writeHead(
-            targetRes.statusCode,
+            status,
             filterProxyResponseHeaders(targetRes.headers),
         );
         targetRes.pipe(clientRes, { end: true });
@@ -280,10 +314,12 @@ export function forwardRequest(
 
     // 客户端先走了就把上游也断掉，同时撤掉计时器 ——
     // 否则没人等的请求还会占着定时器直到超时。
-    clientRes.on("close", () => {
+    // 具名是为了跟随 3xx 递归时摘掉本层监听，避免层层累积。
+    function onClientClose() {
         clearTimers();
         req.destroy();
-    });
+    }
+    clientRes.on("close", onClientClose);
 
     req.end();
 }

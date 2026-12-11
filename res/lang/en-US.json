@@ -327,6 +327,7 @@
     "mv_player": "Watch MV",
     "mv_player_no_source": "This source has no video stream available",
     "mv_player_failed": "Failed to get the video source",
+    "mv_player_video_failed": "Failed to load the video. Try another quality or retry later",
     "mv_player_maximize": "Maximize",
     "mv_player_restore": "Restore window",
     "mv_player_minimize": "Minimize",

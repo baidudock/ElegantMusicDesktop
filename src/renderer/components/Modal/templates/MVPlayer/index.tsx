@@ -231,10 +231,23 @@ export default function MVPlayer() {
                             // MV 放完就关掉弹窗，不用手动去点关闭
                             hideMVPlayer();
                         }}
+                        onError={() => {
+                            // 以前这里没有任何反馈：视频加载失败就是一片纯黑。
+                            // 清空 videoUrl 才能从 <video> 切到错误提示区，
+                            // 顺带把媒体错误码带出来方便定位（4 = 源不支持）。
+                            const code = videoRef.current?.error?.code;
+                            setVideoUrl("");
+                            setError({
+                                key: "modal.mv_player_video_failed",
+                                message: code ? `(code=${code})` : undefined,
+                            });
+                        }}
                     ></video>
                 ) : error ? (
                     <div className="mv-player-error">
-                        {error.key ? t(error.key) : error.message}
+                        {[error.key ? t(error.key) : null, error.message]
+                            .filter(Boolean)
+                            .join(" ")}
                     </div>
                 ) : (
                     <Loading></Loading>

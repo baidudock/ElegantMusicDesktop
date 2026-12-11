@@ -7,15 +7,14 @@ const maxRetries = 20;
 
 let retryCount = 0;
 
-function forwardRequest(clientRes, url, method, headers) {
+/** 跟随上游 3xx 的最大跳数，防止 Location 循环把连接占死 */
+const MAX_REDIRECTS = 5;
 
-    // 确保 host 正确
-    let host = headers?.host;
+function forwardRequest(clientRes, url, method, headers, redirectCount = 0) {
 
-    if (!host || host.includes("localhost") || host.includes("127.0.0.1")) {
-        // 如果没有提供 host，且是本地请求，则使用目标 URL 的主机名
-        host = new URL(url).host;
-    }
+    // 每一跳都按当前目标 URL 重算 Host：B 站 CDN 的 302 会跳到另一台机器，
+    // 沿用上一跳的 Host 会被路由到错误节点；浏览器带来的 host 是 127.0.0.1 也要换掉。
+    const host = new URL(url).host;
 
     const options = {
         method: method,
@@ -28,11 +27,31 @@ function forwardRequest(clientRes, url, method, headers) {
     const protocol = url.startsWith("https") ? https : http;
 
     const req = protocol.request(url, options, (targetRes) => {
+        const status = targetRes.statusCode;
+        const location = targetRes.headers.location;
+
+        // B 站 CDN 会按调度把流地址 302 到备用线路。若把这个 302 原样交给
+        // <video>，浏览器自己跟随 Location 时不再带插件给的 Referer / UA，
+        // 会被 CDN 拒掉，表现为纯黑画面（error.code 4）。因此由服务端跟随，
+        // 并复用完全相同的原始请求头（含 Range），最终响应才回给客户端。
+        if (status >= 300 && status < 400 && location && redirectCount < MAX_REDIRECTS) {
+            targetRes.resume(); // 丢掉 302 的 HTML body
+            let nextUrl;
+            try {
+                nextUrl = new URL(location, url).toString();
+            } catch {
+                // Location 非法时按原样透传，不要吞掉错误
+            }
+            if (nextUrl) {
+                return forwardRequest(clientRes, nextUrl, method, headers, redirectCount + 1);
+            }
+        }
+
         // 将目标响应的状态码和头部转发到客户端
         // webSecurity:true 后，渲染进程的 fetch 必须拿到允许跨源的响应头。
         // 上游 CDN 自带的 ACAO 可能是具体域名（不含 file:// 的 null origin），
         // 直接透传会让转发响应被 Chromium 拒绝，因此本机 CORS 头最后覆盖。
-        clientRes.writeHead(targetRes.statusCode, {
+        clientRes.writeHead(status, {
             ...targetRes.headers,
             "access-control-allow-origin": "*",
             "access-control-allow-headers": "Range, Content-Type, Authorization, User-Agent, Referer",
@@ -60,6 +79,11 @@ function forwardRequest(clientRes, url, method, headers) {
 
     req.on("error", (error) => {
         console.error("Error forwarding request:", error);
+        // 已经跟随 3xx 交给下一跳时，本层错误不要再写 500，
+        // 否则会和最终响应抢 headers。
+        if (clientRes.headersSent) {
+            return;
+        }
         clientRes.writeHead(500, { "Content-Type": "text/plain" });
         clientRes.end("Internal Server Error");
     });

@@ -327,6 +327,7 @@
     "mv_player": "观看 MV",
     "mv_player_no_source": "该来源没有可用的视频画面",
     "mv_player_failed": "获取视频源失败",
+    "mv_player_video_failed": "视频画面加载失败，可尝试切换画质或稍后重试",
     "mv_player_maximize": "最大化",
     "mv_player_restore": "还原窗口",
     "mv_player_minimize": "最小化",

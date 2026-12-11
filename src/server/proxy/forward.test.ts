@@ -43,7 +43,7 @@ function startUpstream(
  * 那要求目标是真正的 Writable 流。假对象撑不住 `pipe`，
  * 所以这里起真服务、走真 socket —— 顺带把整条链路也验了。
  */
-function startFakeClient(): Promise<{
+function startFakeClient(pluginHeaders: Record<string, string> = {}): Promise<{
     url: string;
     /** 最近一次收到的请求的响应状态与体 */
     result: { status: number; body: string; headers: Record<string, string> };
@@ -58,6 +58,7 @@ function startFakeClient(): Promise<{
             target || "",
             "GET",
             req.headers as Record<string, string>,
+            pluginHeaders,
         );
         res.on("finish", () => {
             result.status = res.statusCode;
@@ -172,6 +173,56 @@ test("挂死的上游不会一直占着请求 —— 有明确的结束时刻", 
         assert.ok(
             elapsed < 20000,
             `应该在超时后很快结束，实际用了 ${elapsed}ms`,
+        );
+    } finally {
+        await client.close();
+        await upstream.close();
+    }
+});
+
+test("上游 302 时由服务端跟随，最终 206 视频流保留原始请求头", async () => {
+    const upstream = await startUpstream((req, res) => {
+        if (req.url === "/redirect") {
+            res.writeHead(302, { location: "/media" });
+            res.end("redirecting");
+            return;
+        }
+        // 跟随请求必须保留插件给的 Referer / UA 与浏览器带来的 Range，
+        // 且 Host 要换成目标 CDN 域名（不是本地转发服务的域名）。
+        res.writeHead(206, {
+            "content-type": "video/mp4",
+            "x-seen-referer": String(req.headers.referer || ""),
+            "x-seen-range": String(req.headers.range || ""),
+            "x-seen-ua": String(req.headers["user-agent"] || ""),
+            "x-seen-host": String(req.headers.host || ""),
+        });
+        res.end("VIDE");
+    });
+
+    // 复用 helper：真起一个「客户端」服务走真实 socket，
+    // forwardRequest 内部会对响应做 pipe，假对象撑不住。
+    const client = await startFakeClient({
+        referer: "https://www.bilibili.com/",
+        "user-agent": "MusicFree-Proxy-Test",
+    });
+
+    try {
+        const target = encodeURIComponent(`${upstream.url}redirect`);
+        const resp = await fetch(`${client.url}${target}`, {
+            headers: { range: "bytes=0-1023" },
+        });
+        assert.equal(resp.status, 206, "应拿到跟随后的 206，而不是 302");
+        assert.equal(resp.headers.get("content-type"), "video/mp4");
+        assert.equal(await resp.text(), "VIDE");
+        assert.equal(
+            resp.headers.get("x-seen-referer"),
+            "https://www.bilibili.com/",
+        );
+        assert.equal(resp.headers.get("x-seen-range"), "bytes=0-1023");
+        assert.equal(resp.headers.get("x-seen-ua"), "MusicFree-Proxy-Test");
+        assert.equal(
+            resp.headers.get("x-seen-host"),
+            new URL(upstream.url).host,
         );
     } finally {
         await client.close();
