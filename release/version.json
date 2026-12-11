@@ -1,7 +1,36 @@
 {
   "version": "1.0.0-beta.21",
   "changeLog": [
-    "**Full Changelog**: https://github.com/baidudock/ElegantMusicDesktop/compare/mf-v1.0.0-beta.20...mf-v1.0.0-beta.21"
+    "## 本期更新",
+    "### 设置「关于」页",
+    "- **当前版本作者**改为 `GitHub@BaiduDock（古楼亭）；ElegantMusic`；删掉重复显示的孤立一行 `ElegantMusic`；仓库地址保持 `https://github.com/baidudock/ElegantMusicDesktop` 不变。",
+    "- **新增「插件仓库」入口**：`https://github.com/baidudock/ElegantMusic`，三语文案同步（`插件仓库:` / `Plugin Repository:` / `插件倉庫：`）。",
+    "- 上游软件作者署名与 AGPL 开源声明完整保留，合规边界不变。",
+    "### 音源健康探针修正（设置页三个状态灯）",
+    "- 修复三处误判：① 酷我 openapi 成功码是 `200`，旧判据写死 `0`，网关明明正常却恒显示「失效」；② 两个固定探测曲目已下线 / 转付费，改为每次探测前从搜索接口动态取可播 rid（静态 rid 仅作搜索故障兜底）；③ Meting 只查元数据数组里的 `url` 字段是假阳性，改为真探 `type=url` 并校验 302 的 `Location` 直链。",
+    "- 判定逻辑抽为纯函数并补单测；设计文档追加第 9 节复核记录，保留原误判证据链。",
+    "- 修复后三个状态灯均可正确反映上游可用性。注意：**这些灯仅作显示**，不参与播放或降级决策，红不红都不影响放歌；Meting 当前仅 netease 平台可取链，绿灯表示「至少有一条可用路径」。",
+    "### 工程与验收",
+    "- 新增维护者文档 `docs/release-pipeline.md`：发布链路六阶段、四处版本号契约、四个资产清单、`verify:release-chain` 12 项判据与真机验收环境前置。",
+    "- 静态检查：TypeScript 0 错、仓库约定校验通过（688 个 i18n key）、lint 0 error；全套单测 **1281 项 0 失败、0 cancelled**。",
+    "- 音源健康修复用真实网络对判定路径做接口级验证 **5/5** 通过。",
+    "- 版本升级至 **1.0.0-beta.21**。",
+    "---",
+    "## 安装方式",
+    "| 资产 | 适用场景 |",
+    "| --- | --- |",
+    "| `MusicFreeSetup-Online-1.0.0-beta.21.exe` | 常规安装，体积小，需联网下载完整程序包 |",
+    "| `MusicFreeSetup-1.0.0-beta.21.exe` | 离线安装，无需联网 |",
+    "| `MusicFree-1.0.0-beta.21-win32-x64-portable.zip` | 便携版，解压即用，不写注册表 |",
+    "从 beta.20 升级可直接使用在线安装器覆盖安装、用应用内「检查更新」，或解压便携版替换程序文件；歌单与设置保存在用户数据目录，不受影响。",
+    "---",
+    "## 资产 SHA256",
+    "```",
+    "d82abce5872e07a15120e3996c9e8123ca2bfedb56585777dd0e189ee51fffc0  MusicFree-payload.7z",
+    "fc8e152ae61e0d0d2a8198a85d1e956f54ab91a2c7073724967b4d736ba633d7  MusicFree-1.0.0-beta.21-win32-x64-portable.zip",
+    "a503b04e4629d03ac14091beefa9048615117ca77db7493a65f4d58f30efe432  MusicFreeSetup-1.0.0-beta.21.exe",
+    "a5bc48cc7c841b7384b2a37369d4f36c6ef296452743c9463ea6e478b80da3db  MusicFreeSetup-Online-1.0.0-beta.21.exe",
+    "```"
   ],
   "download": [
     "https://github.com/baidudock/ElegantMusicDesktop/releases/tag/mf-v1.0.0-beta.21"
