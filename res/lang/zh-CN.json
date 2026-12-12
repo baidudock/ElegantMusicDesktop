@@ -243,7 +243,50 @@
     "pause": "暂停",
     "karaoke": "唱卡拉OK",
     "visualization": "可视化",
-    "sleep_timer": "睡眠定时"
+    "sleep_timer": "睡眠定时",
+    "audio_quality": {
+      "badge_title": "查看音质",
+      "panel_title": "音质信息",
+      "analyzing": "正在分析音质…",
+      "grade": {
+        "lossless": "无损",
+        "high": "高",
+        "medium": "中",
+        "low": "低",
+        "unknown": "未知"
+      },
+      "confidence": {
+        "high": "依据充分",
+        "medium": "估算",
+        "low": "粗略判断",
+        "none": "无数据"
+      },
+      "basis": {
+        "lossless_container": "{{value}} 无损格式",
+        "cbr_bitrate": "固定码率 {{value}} kbps",
+        "vbr_bitrate": "平均码率 {{value}} kbps",
+        "estimated_bitrate": "估算码率约 {{value}} kbps",
+        "codec_only": "仅识别到编码 {{value}}，码率未知",
+        "plugin_quality": "音源平台档位 {{value}}",
+        "no_data": "无法读取音频信息"
+      },
+      "field": {
+        "container": "容器",
+        "codec": "编码",
+        "sample_rate": "采样率",
+        "channels": "声道",
+        "bits": "位深",
+        "bitrate": "码率",
+        "grade": "等级",
+        "confidence": "置信度"
+      },
+      "disclaimer": "音质依据文件头信息判断；分片或加密音源可能只能给出估算值。",
+      "unit_hz": "Hz",
+      "unit_bit": "bit",
+      "unit_kbps": "kbps",
+      "channel_stereo": "立体声",
+      "channel_mono": "单声道"
+    }
   },
   "music_detail": {
     "search_lyric": "搜索歌词",

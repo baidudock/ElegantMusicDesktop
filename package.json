@@ -24,6 +24,8 @@
         "verify:visualization-coupling": "node --experimental-strip-types scripts/visualization-audit/run.mjs",
         "verify:conventions": "node scripts/verify-conventions.js",
         "verify:ab-export": "node scripts/verify-ab-export.js",
+        "verify:audio-quality": "node scripts/verify-audio-quality.js",
+        "verify:audio-quality:desktop": "node scripts/verify-audio-quality-desktop.js",
         "verify:crossfade": "node scripts/verify-crossfade.js",
         "verify:crossfade-audio": "node scripts/verify-crossfade-audio.js",
         "verify:visualization-two-state": "node scripts/verify-visualization-two-state.js",

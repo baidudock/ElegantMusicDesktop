@@ -1,6 +1,7 @@
 import AbLoopTuner from "./AbLoopTuner";
 import AbLoopExport from "./AbLoopExport";
 import AddMusicToSheet from "./AddMusicToSheet";
+import AudioQuality from "./AudioQuality";
 import AddNewSheet from "./AddNewSheet";
 import AudioRecognition from "./AudioRecognition";
 import Base from "./Base";
@@ -24,6 +25,7 @@ export default {
     Base,
     AbLoopTuner,
     AbLoopExport,
+    AudioQuality,
     ExitConfirm,
     AddNewSheet,
     AddMusicToSheet,

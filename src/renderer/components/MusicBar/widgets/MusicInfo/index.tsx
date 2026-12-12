@@ -14,6 +14,7 @@ import MusicDownloaded from "@renderer/components/MusicDownloaded";
 import PluginManager, { usePluginDisplayName } from "@shared/plugin-manager/renderer";
 import { useMemo } from "react";
 import { applyMusicMeta, useMusicMeta } from "@/renderer/core/music-meta";
+import AudioQualityBadge from "../AudioQualityBadge";
 
 export default function MusicInfo() {
     const musicItem = useCurrentMusic();
@@ -75,6 +76,7 @@ export default function MusicInfo() {
                                     >
                                         {platformDisplayName}
                                     </Tag>
+                                    <AudioQualityBadge></AudioQualityBadge>
                                 </div>
                                 <div className="music-artist">
                                     <div className="artist">{displayItem?.artist}</div>

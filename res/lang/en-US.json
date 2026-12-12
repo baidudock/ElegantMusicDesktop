@@ -243,7 +243,50 @@
     "pause": "Pause",
     "karaoke": "Karaoke",
     "visualization": "Visualization",
-    "sleep_timer": "Sleep timer"
+    "sleep_timer": "Sleep timer",
+    "audio_quality": {
+      "badge_title": "Check audio quality",
+      "panel_title": "Audio quality",
+      "analyzing": "Analyzing audio quality...",
+      "grade": {
+        "lossless": "Lossless",
+        "high": "High",
+        "medium": "Medium",
+        "low": "Low",
+        "unknown": "Unknown"
+      },
+      "confidence": {
+        "high": "Well-supported",
+        "medium": "Estimated",
+        "low": "Rough guess",
+        "none": "No data"
+      },
+      "basis": {
+        "lossless_container": "{{value}} lossless format",
+        "cbr_bitrate": "Constant bitrate {{value}} kbps",
+        "vbr_bitrate": "Average bitrate {{value}} kbps",
+        "estimated_bitrate": "Estimated bitrate ~{{value}} kbps",
+        "codec_only": "Only codec {{value}} detected, bitrate unknown",
+        "plugin_quality": "Source quality tier {{value}}",
+        "no_data": "Unable to read audio information"
+      },
+      "field": {
+        "container": "Container",
+        "codec": "Codec",
+        "sample_rate": "Sample rate",
+        "channels": "Channels",
+        "bits": "Bit depth",
+        "bitrate": "Bitrate",
+        "grade": "Grade",
+        "confidence": "Confidence"
+      },
+      "disclaimer": "Quality is judged from file headers; segmented or encrypted sources may only yield estimates.",
+      "unit_hz": "Hz",
+      "unit_bit": "bit",
+      "unit_kbps": "kbps",
+      "channel_stereo": "Stereo",
+      "channel_mono": "Mono"
+    }
   },
   "music_detail": {
     "search_lyric": "Search Lyric",
