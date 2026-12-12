@@ -6,9 +6,37 @@
 - CI 权威定义：`.github/workflows/release.yml`
 - 应用内更新器实现：`src/main/updater/`
 - 发布链验收脚本：`scripts/verify-release-chain.js`
+- **分阶段发版脚本：`scripts/release.js`（`npm run release -- <阶段>`）** —— 本文六阶段的自动化入口
 
 > 最近一次按本流程完整发布：**1.0.0-beta.22**（CI `48832531508`，发布链 12/12）。
 > 文中命令均在仓库根目录执行，路径均为仓库相对路径。
+
+### 用脚本发版（推荐）
+
+`scripts/release.js` 把下面六个阶段做成独立子命令，**每阶段跑完停下人工核对，再跑下一阶段**：
+
+```bash
+npm run release -- status                          # 只读总览：版本 / tag / 资产 / 线上 Release
+npm run release -- check                           # 阶段 0：静态验收 + 运行实例检查
+npm run release -- bump --version 1.0.0-beta.23    # 阶段 1：四处版本 bump
+# （人工提交本次源码改动：git add <你改的文件>）
+npm run release -- build                           # 阶段 2：打包 + 部署便携版 + 产物校验
+npm run release -- assets                          # 阶段 3：payload + 双安装器 + stub 入库
+npm run release -- commit                          # 阶段 4：提交暂存改动 + tag + push（逐项确认）
+npm run release -- finalize                        # 阶段 5：补资产 + 中文正文 + version.json
+npm run release -- verify                          # 阶段 6：发布链 12/12 验收
+```
+
+几点必须知道：
+
+1. **先 `npm run release -- --help`（或 `node scripts/release.js --help`）看完整选项**。
+2. `--dry-run` 可演练阶段 0–3（只打印不落盘）；阶段 4–6 依赖真实线上状态，dry-run 下只列命令预览。
+3. 脚本**从不 `git add -A`**：`bump`/`assets` 只精确暂存它改过的文件；阶段 4 只提交你已 `git add` 的源码改动。工作区里的导出歌单、图片等你的文件不会被碰到。
+4. 版本号校验格式 `1.0.0-beta.N` 且必须递增；阶段 4/5 的线上操作（push / tag / gh release）默认逐项要输入 `yes`，确认后再执行。
+5. 阶段 5 若 `tmp/release-notes-<版本>.md` 不存在，会先生成骨架（含 `<PENDING>` 占位），**填好本期中文描述后重跑**即可自动回填四个 SHA256。
+6. 下列手工步骤文档与脚本一致，脚本只是把命令串起来 —— 排障时仍按本文各阶段的校验点和「常见坑」一节处理。
+
+下面仍是**手工逐条执行的权威说明**（脚本出问题时按此排查）。
 
 ---
 
