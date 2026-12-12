@@ -11,7 +11,7 @@
 
 ; 显示名用新品牌
 #define MyAppName "ElegantMusic"
-#define MyAppVersion "1.0.0-beta.22"
+#define MyAppVersion "1.0.0-beta.23"
 #define MyAppPublisher "acientemple"
 #define MyAppURL "https://github.com/baidudock/ElegantMusicDesktop"
 ; exe 名保持 MusicFree：更新器资产命名与覆盖安装都依赖它
