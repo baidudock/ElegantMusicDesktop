@@ -140,9 +140,15 @@ function run(label, cmd, args, opts = {}) {
         console.log("  (dry-run，未执行)");
         return "";
     }
-    const r = spawnSync(cmd, args, {
+    const spawnOpts = {
         cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
-    });
+    };
+    let r = spawnSync(cmd, args, spawnOpts);
+    // Windows 上 npm/npx 是 .cmd 脚本，spawnSync 不带 shell 时找不到（ENOENT）。
+    // 仅在这类命令上回退到 shell；git/gh 能直接找到，保持原样以避开 jq 表达式转义问题。
+    if (r.error && (r.error.code === "ENOENT") && /^(npm|npx|pnpm|yarn|tasklist)$/i.test(cmd)) {
+        r = spawnSync(cmd, args, { ...spawnOpts, shell: true });
+    }
     if (r.error) {
         fail(`${label} 无法执行：${r.error.message}`);
     }

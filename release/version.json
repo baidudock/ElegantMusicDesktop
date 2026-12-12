@@ -1,7 +1,37 @@
 {
   "version": "1.0.0-beta.23",
   "changeLog": [
-    "**Full Changelog**: https://github.com/baidudock/ElegantMusicDesktop/compare/mf-v1.0.0-beta.22...mf-v1.0.0-beta.23"
+    "## 本期更新",
+    "### 新增",
+    "- **音质等级评价**：每首歌在播放栏显示一枚音质徽章，给出「无损 / 高 / 中 / 低 / 未知」分级；点开可看编码格式、码率、采样率、位深、声道与判定依据。",
+    "- **格式信息卡**：歌曲音质面板列出容器、编码、码率、采样率、位深、声道与置信度，让「为什么是这个等级」一目了然。",
+    "- 支持 MP3（CBR / VBR）、FLAC、WAV/PCM、AAC ADTS、OGG（Opus/Vorbis）、M4A、WebM 等常见格式的文件头解析。",
+    "### 设计取舍",
+    "- **绝不编造精度**：能读到真实码率就按码率分级；分片或加密音源读不到码率时，诚实落「未知」或按音源平台档位给低置信度判断，不冒充精确数值。",
+    "- **完全旁路只读**：音质判定只读取音频头部字节，不碰 `<audio>` 的 src / crossOrigin / volume，不改变音量模型，不影响播放（真机验收确认播放不中断）。",
+    "- 判定结果按歌曲缓存，首次播放异步分析，不阻塞界面。",
+    "### 工程与验收",
+    "- 判定逻辑抽成零依赖纯模块，16 项单测覆盖各格式解析与分级；全套单测 **1298 项 0 失败**。",
+    "- 真实音频端到端：ffmpeg 现场生成 320k/128k MP3、FLAC、PCM WAV、AAC，解析结果 **5/5 符合预期**（含一次真实 WAV 小端解析缺陷的发现与修复）。",
+    "- 真机 CDP 验收：本地 PCM WAV 播放后徽章判为「无损」，信息卡显示 WAV / PCM / 采样率 / 16bit，点击展开与播放不打断 **13/13 通过**。",
+    "- 静态检查：TypeScript 0 错、仓库约定校验通过、lint 0 error。",
+    "- 版本升级至 **1.0.0-beta.23**。",
+    "---",
+    "## 安装方式",
+    "| 资产 | 适用场景 |",
+    "| --- | --- |",
+    "| `MusicFreeSetup-Online-1.0.0-beta.23.exe` | 常规安装，体积小，需联网下载完整程序包 |",
+    "| `MusicFreeSetup-1.0.0-beta.23.exe` | 离线安装，无需联网 |",
+    "| `MusicFree-1.0.0-beta.23-win32-x64-portable.zip` | 便携版，解压即用，不写注册表 |",
+    "从 beta.22 升级可直接使用在线安装器覆盖安装、用应用内「检查更新」，或解压便携版替换程序文件；歌单与设置保存在用户数据目录，不受影响。",
+    "---",
+    "## 资产 SHA256",
+    "```",
+    "078a611905e435f5b6f2269cee8614d64d995e5f1d5f6854099a5856ea7bae19  MusicFree-payload.7z",
+    "1384445b9b7279cd138a72b665edf0a1f78d82847ba051535fe1610779f3dfc7  MusicFree-1.0.0-beta.23-win32-x64-portable.zip",
+    "b6aa1465f371ec6b9895a21b68abd501d5cb618f6e0c9cdc4e29354b133b9598  MusicFreeSetup-1.0.0-beta.23.exe",
+    "dbe7f4026121f6442f8538d220757dcef47b2a8d8191be4730cd8459259bff9b  MusicFreeSetup-Online-1.0.0-beta.23.exe",
+    "```"
   ],
   "download": [
     "https://github.com/baidudock/ElegantMusicDesktop/releases/tag/mf-v1.0.0-beta.23"
