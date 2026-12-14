@@ -226,6 +226,27 @@ env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS npm run verify:release-chain
 
 要求 **12/12**，详见第 4 节。
 
+### 阶段 7：同步 Release 到 Gitee
+
+**约定**：日常代码只推 GitHub（Gitee 自动镜像），但**每次发版必须把 tag 与 4 个资产
+同步到 Gitee Release**。
+
+```bash
+# 需要 Gitee 私人令牌（权限含 projects / repo），只放环境变量，绝不写盘
+GITEE_TOKEN=<token> node scripts/release.js gitee
+```
+
+脚本行为（幂等，可重复跑）：
+1. 令牌预检（`GET /user`）；
+2. `git push gitee mf-v<版本>`；
+3. 按 tag 查 Release，没有就用中文正文创建（beta 标记为 prerelease）；
+4. 上传 4 个资产：payload / 离线安装器 / 在线 stub / 便携 zip
+   （便携 zip 本地缺失时自动从 GitHub Release 拉取）；
+5. 复核线上资产列表并打印 Gitee Release 链接。
+
+同名资产已存在则跳过，不会重复上传。**Gitee 单附件有大小上限**，超限时脚本会
+明确指出是哪个文件；可先在 Gitee 页面手动补传或用其他分发方式。
+
 ---
 
 ## 4. 验收步骤
@@ -357,6 +378,8 @@ gh api repos/baidudock/ElegantMusicDesktop/releases/tags/mf-v1.0.0-beta.20 --jq 
 gh release edit mf-v1.0.0-beta.20 -R baidudock/ElegantMusicDesktop --notes-file tmp/release-notes-beta.20.md
 # 6 验收
 env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS npm run verify:release-chain
+# 7 同步 Gitee（tag + 4 资产）
+GITEE_TOKEN=<token> node scripts/release.js gitee
 ```
 
 ---
@@ -370,4 +393,5 @@ env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS npm run verify:release-chain
 3. Release 中文正文首行 `## 本期更新`，包含安装方式表与四个 SHA256；
 4. `release/version.json` 的 `version` / `changeLog` / `download` 与线上一致并已推到 master；
 5. `npm run verify:release-chain` **12/12**；
-6. `HEAD == origin/master`，三处版本号一致，便携版 userData 完好，工作区无意外改动。
+6. `HEAD == origin/master`，三处版本号一致，便携版 userData 完好，工作区无意外改动；
+7. Gitee Release 已同步 tag 与 4 个资产（`node scripts/release.js gitee` 复核通过）。
