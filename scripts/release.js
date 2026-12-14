@@ -627,6 +627,7 @@ async function stageFinalize() {
         run("git push", "git", gitArgs(["push", "origin", "master"]));
     }
     info("\n阶段 5 完成。下一步：node scripts/release.js verify");
+    info("  验收通过后：GITEE_TOKEN=<token> node scripts/release.js gitee（同步到 Gitee）");
 }
 
 function stageVerify() {
@@ -641,6 +642,157 @@ function stageVerify() {
     info("\n12/12 通过。发版链路完成！");
     info("  最后人工核对：HEAD == origin/master、三处版本一致、userData 完好、工作区无意外改动。");
     info("  并追加 docs/releases/<version>-rollback.md 回滚记录（见 docs/releases/1.0.0-beta.22-rollback.md）。");
+}
+
+// ---------------------------------------------------------------- Gitee 同步
+
+/** 从 gitee remote 解析 owner/repo；解析失败回退到已知仓库 */
+function giteeTarget() {
+    const url = run("git remote", "git", ["remote", "get-url", "gitee"], {
+        quiet: true, allowFailure: true,
+    }).trim();
+    const m = /gitee\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?$/.exec(url);
+    if (m) return { owner: m[1], repo: m[2] };
+    return { owner: "gastation", repo: "elegant-music-desktop" };
+}
+
+/** Gitee API v5 调用；json 走 JSON body，form 走 multipart */
+async function giteeFetch(method, apiPath, opts = {}) {
+    const { json, form } = opts;
+    const init = { method };
+    if (json) {
+        init.headers = { "Content-Type": "application/json;charset=UTF-8" };
+        init.body = JSON.stringify(json);
+    } else if (form) {
+        init.body = form;
+    }
+    const res = await fetch(`https://gitee.com/api/v5${apiPath}`, init);
+    const text = await res.text();
+    let data;
+    try {
+        data = JSON.parse(text);
+    } catch {
+        data = text;
+    }
+    return { status: res.status, ok: res.ok, data };
+}
+
+/**
+ * 阶段 7：把本次 Release 同步到 Gitee（tag + 4 个资产）。
+ * token 只从环境变量 GITEE_TOKEN 读取，绝不写盘、不进命令行、不打印。
+ */
+async function stageGitee() {
+    step("阶段 7：同步 Release 到 Gitee（线上操作，需确认）");
+    const v = currentVersion();
+    const tag = `${TAG_PREFIX}${v}`;
+    const { owner, repo } = giteeTarget();
+    const isBeta = /-beta\./.test(v);
+    const notesPath = getOpt("notes") || path.join(ROOT, `tmp/release-notes-${v}.md`);
+
+    const assetsDir = path.join(ROOT, "tmp", `gitee-${v}`);
+    const assets = [
+        { file: P.payload, name: "MusicFree-payload.7z" },
+        { file: path.join(P.outInstaller, `MusicFreeSetup-${v}.exe`), name: `MusicFreeSetup-${v}.exe` },
+        { file: path.join(P.installerDir, `MusicFreeSetup-Online-${v}.exe`), name: `MusicFreeSetup-Online-${v}.exe` },
+        { file: path.join(assetsDir, `MusicFree-${v}-win32-x64-portable.zip`), name: `MusicFree-${v}-win32-x64-portable.zip` },
+    ];
+
+    info(`  目标：https://gitee.com/${owner}/${repo}`);
+    info(`  tag：${tag}   prerelease：${isBeta}`);
+
+    if (state.dryRun) {
+        info("\n[dry-run] 将执行：");
+        info(`  git push gitee ${tag}`);
+        info(`  GET  /repos/${owner}/${repo}/releases/tags/${tag}`);
+        info(`  不存在则 POST /repos/${owner}/${repo}/releases`);
+        for (const a of assets) info(`  上传 ${a.name}`);
+        return;
+    }
+
+    const token = process.env.GITEE_TOKEN;
+    if (!token) {
+        fail("缺少 GITEE_TOKEN 环境变量。\n"
+            + "  Gitee「设置 → 私人令牌」生成（权限含 projects/repo），然后：\n"
+            + "  bash: GITEE_TOKEN=<token> node scripts/release.js gitee\n"
+            + "  ps:   $env:GITEE_TOKEN=\"<token>\"; node scripts/release.js gitee");
+    }
+
+    info("\n[7.1] 令牌预检");
+    const me = await giteeFetch("GET", `/user?access_token=${encodeURIComponent(token)}`);
+    if (!me.ok) fail(`Gitee 令牌无效或无权限（HTTP ${me.status}）：${JSON.stringify(me.data).slice(0, 300)}`);
+    info(`  OK：${me.data.login || me.data.name || "已验证"}`);
+
+    info("\n[7.2] 推送 tag 到 Gitee（mirror 只读时这里会失败，看输出）");
+    const pushOut = run("push tag -> gitee", "git", gitArgs(["push", "gitee", tag]), { allowFailure: true });
+    info("  " + (pushOut.trim() || "(无输出)").split("\n").join("\n  "));
+
+    info("\n[7.3] 查询 Gitee Release");
+    const res = await giteeFetch("GET", `/repos/${owner}/${repo}/releases/tags/${tag}?access_token=${encodeURIComponent(token)}`);
+    let releaseId;
+    if (res.status === 404) {
+        const body = fs.existsSync(notesPath) ? readText(notesPath) : `发布 ${v}`;
+        await confirm(`在 Gitee 创建 Release ${tag}（prerelease=${isBeta}）`);
+        const created = await giteeFetch("POST", `/repos/${owner}/${repo}/releases`, {
+            json: {
+                access_token: token,
+                tag_name: tag,
+                name: tag,
+                body,
+                target_commitish: "master",
+                prerelease: isBeta,
+            },
+        });
+        if (!created.ok) {
+            fail(`创建 Gitee Release 失败（HTTP ${created.status}）：${JSON.stringify(created.data).slice(0, 500)}\n`
+                + "  若提示 tag 不存在，可能是 Gitee 仓库为只读镜像、7.2 的 tag 未推上。");
+        }
+        releaseId = created.data.id;
+        info(`  已创建 release id=${releaseId}`);
+    } else if (res.ok) {
+        releaseId = res.data.id;
+        info(`  Release 已存在 id=${releaseId}，复用`);
+    } else {
+        fail(`查询 Gitee Release 失败（HTTP ${res.status}）：${JSON.stringify(res.data).slice(0, 500)}`);
+    }
+    if (!releaseId) fail("未能取得 Gitee Release id");
+
+    info("\n[7.4] 准备资产（便携 zip 缺失时从 GitHub 拉）");
+    if (!fs.existsSync(assets[3].file)) {
+        fs.mkdirSync(assetsDir, { recursive: true });
+        run("gh release download", "gh", [
+            "release", "download", tag, "-R", REPO,
+            "-p", "*portable.zip", "-D", rel(assetsDir), "--clobber",
+        ], { env: cleanProxyEnv() });
+    }
+    for (const a of assets) if (!fs.existsSync(a.file)) fail(`缺少资产：${rel(a.file)}`);
+
+    info("\n[7.5] 上传附件（同名已存在则跳过，保证可重复执行）");
+    const existing = new Set((res.data.assets || []).map((x) => x.name));
+    for (const a of assets) {
+        if (existing.has(a.name)) {
+            info(`  跳过（已存在）：${a.name}`);
+            continue;
+        }
+        const sizeMiB = (fs.statSync(a.file).size / 1024 / 1024).toFixed(1);
+        info(`  上传 ${a.name}（${sizeMiB} MiB）…`);
+        const blob = await fs.openAsBlob(a.file);
+        const form = new FormData();
+        form.append("access_token", token);
+        form.append("file", blob, a.name);
+        const up = await giteeFetch("POST", `/repos/${owner}/${repo}/releases/${releaseId}/attach_files`, { form });
+        if (!up.ok) {
+            fail(`上传 ${a.name} 失败（HTTP ${up.status}）：${JSON.stringify(up.data).slice(0, 500)}\n`
+                + "  常见原因：单附件超出 Gitee 限制。可先只传安装器，或到 Gitee 页面手动补传。");
+        }
+        info("    OK");
+    }
+
+    info("\n[7.6] 复核 Gitee Release 资产");
+    const final = await giteeFetch("GET", `/repos/${owner}/${repo}/releases/tags/${tag}?access_token=${encodeURIComponent(token)}`);
+    if (!final.ok) fail(`复核失败（HTTP ${final.status}）`);
+    const names = (final.data.assets || []).map((x) => x.name);
+    info(`  线上资产 ${names.length} 个：${names.join(", ") || "(无)"}`);
+    info(`\n阶段 7 完成：https://gitee.com/${owner}/${repo}/releases/tag/${tag}`);
 }
 
 // ---------------------------------------------------------------- 入口
@@ -658,6 +810,7 @@ const HELP = `ElegantMusic 分阶段发版脚本
   commit [--message <m>]     阶段4 提交 + tag + push（触发 CI）
   finalize [--notes <f>]     阶段5 补资产 + 中文正文 + version.json
   verify [--from <v>]        阶段6 发布链 12/12 验收
+  gitee                      阶段7 同步 tag + 4 资产到 Gitee Release（需 GITEE_TOKEN）
 
 选项：
   --dry-run     只打印不执行（可演练整条链路）
@@ -716,6 +869,7 @@ async function main() {
         case "commit": await stageCommit(); break;
         case "finalize": await stageFinalize(); break;
         case "verify": stageVerify(); break;
+        case "gitee": await stageGitee(); break;
         default: fail(`未知阶段：${command}\n\n${HELP}`);
     }
 }
