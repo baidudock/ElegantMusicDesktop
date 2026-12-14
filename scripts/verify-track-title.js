@@ -52,7 +52,9 @@ async function main() {
     const env = H.prepareEnvironment(
         {
             port: 9239,
-            sourceApp: path.join(H.repoRoot, "out/MusicFree-win32-x64/MusicFree.exe"),
+            sourceApp:
+                process.env.MUSICFREE_APP_PATH ||
+                path.join(H.repoRoot, "out/MusicFree-win32-x64/MusicFree.exe"),
         },
         "track-title",
         { skipAudio: true },
@@ -146,14 +148,19 @@ async function main() {
 
         // 7) 附加：设置页开关文案（i18n 三语 key 落地）
         await evaluate("location.hash = '#/setting'; location.reload(); true");
-        await H.sleep(2500);
-        const settingLabel = await evaluate(`(() => {
-            const hit = Array.from(document.querySelectorAll('.option-item-container'))
-                .find(e => (e.textContent || '').includes('智能歌名提取'));
-            return hit ? hit.textContent.trim() : null;
-        })()`);
-        assert("设置页开关文案已精确渲染", settingLabel !== null,
-            settingLabel || "未找到 .option-item-container 中的开关");
+        const settingReady = await waitFor(
+            evaluate,
+            `Array.from(document.querySelectorAll('.option-item-container'))
+                .some(e => (e.textContent || '').includes('智能歌名提取'))`,
+            15000,
+        );
+        const settingDiag = await evaluate(`(() => ({
+            hash: location.hash,
+            options: document.querySelectorAll('.option-item-container').length,
+            hasSetting: !!document.querySelector('.setting-view--container'),
+        }))()`);
+        assert("设置页开关文案已精确渲染", settingReady,
+            JSON.stringify(settingDiag));
     } finally {
         if (conn) conn.ws.close();
         if (child) H.killTree(child);

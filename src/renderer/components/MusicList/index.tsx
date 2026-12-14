@@ -312,12 +312,20 @@ export function showMusicContextMenu(
                 }
                 try {
                     const result = await autoCorrectMusicMeta(items);
+                    if (result.pendingArtists.length) {
+                        // 只提取到歌曲名的条目：弹歌手选择器让用户挑候选
+                        showModal("ArtistCandidatePicker", {
+                            entries: result.pendingArtists,
+                        });
+                    }
                     if (!result.corrected) {
-                        toast.info(
-                            i18n.t(
-                                "music_list_context_menu.auto_correct_meta_no_change",
-                            ),
-                        );
+                        if (!result.pendingArtists.length) {
+                            toast.info(
+                                i18n.t(
+                                    "music_list_context_menu.auto_correct_meta_no_change",
+                                ),
+                            );
+                        }
                         return;
                     }
                     toast.success(

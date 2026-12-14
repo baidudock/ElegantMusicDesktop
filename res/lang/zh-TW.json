@@ -141,7 +141,7 @@
     "fix_duration_fail": "校正時長失敗：{{reason}}",
     "fix_duration_unknown": "沒能拿到這首歌的時長，播放一次就會自動校正",
     "auto_correct_meta": "自動矯正歌曲名與歌手名",
-    "auto_correct_meta_success": "已自動矯正 {{count}} 首歌曲（{{titles}} 個歌名、{{artists}} 個作者）",
+    "auto_correct_meta_success": "已自動矯正 {{count}} 首歌曲（{{titles}} 個歌名、{{artists}} 位歌手）",
     "auto_correct_meta_no_change": "沒有需要矯正的歌曲名或作者",
     "auto_correct_meta_fail": "自動矯正失敗：{{reason}}"
   },
@@ -468,7 +468,17 @@
     "update_auto_install": "下載完成後將自動結束並覆蓋安裝，無需手動操作。",
     "update_no_digest_title": "該版本缺少校驗摘要，無法自動安裝",
     "update_no_digest_desc": "發布頁沒有提供 SHA256 校驗值，無法確認下載檔案的完整性，因此已停用一鍵更新。請到發布頁手動下載安裝。",
-    "update_digest_label": "校驗值 (SHA256)："
+    "update_digest_label": "校驗值 (SHA256)：",
+    "artist_candidate_title": "選擇歌手",
+    "artist_candidate_subtitle": "自動矯正只提取到歌曲名，請為以下 {{count}} 首歌選擇歌手（可手動輸入或暫不填寫）",
+    "artist_candidate_current": "目前歌手：{{artist}}",
+    "artist_candidate_no_artist": "目前沒有歌手",
+    "artist_candidate_searching": "正在從音源搜尋候選歌手…",
+    "artist_candidate_no_candidates": "暫無候選，可手動輸入",
+    "artist_candidate_manual_placeholder": "手動輸入歌手名",
+    "artist_candidate_skip": "暫不填寫",
+    "artist_candidate_saved": "已為 {{count}} 首歌套用歌手",
+    "artist_candidate_save_fail": "儲存歌手失敗：{{reason}}"
   },
   "panel": {
     "play_list_song_num": "播放清單（{{number}} 首歌曲）",

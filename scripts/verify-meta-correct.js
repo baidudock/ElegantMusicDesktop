@@ -11,7 +11,6 @@
 // 本文件由 Node 直接执行，是 CommonJS 脚本；require 是有意为之。
 /* eslint-disable @typescript-eslint/no-require-imports */
 const path = require("node:path");
-const fs = require("node:fs");
 const H = require("./lib/acceptance-harness.js");
 
 const results = [];
@@ -126,6 +125,32 @@ const READ_META = `(async () => {
 
 const MENU_LABEL = "自动矫正歌曲名和歌手名";
 
+/** 清掉隔离实例上一轮写入的歌词/歌单数据，只在 CDP 里操作，不删目录 */
+const CLEAN_STATE = `(async () => {
+    try {
+        localStorage.clear();
+        const dbs = await indexedDB.databases();
+        if (!dbs.some(d => d.name === 'musicSheetDB')) return true;
+        const db = await new Promise((res, rej) => {
+            const q = indexedDB.open('musicSheetDB');
+            q.onsuccess = () => res(q.result);
+            q.onerror = () => rej(q.error);
+        });
+        await new Promise((res) => {
+            const tx = db.transaction(['musicMeta', 'sheets', 'musicStore'], 'readwrite');
+            tx.objectStore('musicMeta').clear();
+            tx.objectStore('sheets').clear();
+            tx.objectStore('musicStore').clear();
+            tx.oncomplete = res;
+            tx.onerror = res;
+        });
+        db.close();
+        return true;
+    } catch (e) {
+        return String(e);
+    }
+})()`;
+
 async function openSheet(send, evaluate) {
     const pos = await box(
         evaluate,
@@ -165,21 +190,32 @@ async function main() {
     const env = H.prepareEnvironment(
         {
             port: 9240,
-            sourceApp: path.join(H.repoRoot, "out/MusicFree-win32-x64/MusicFree.exe"),
+            sourceApp:
+                process.env.MUSICFREE_APP_PATH ||
+                path.join(H.repoRoot, "out/MusicFree-win32-x64/MusicFree.exe"),
         },
         "meta-correct",
         { skipAudio: true },
     );
     // 隔离实例会被复用，上一轮写进 userData 的 musicMeta / 歌单会污染初始状态。
-    // 只清隔离副本自己的 userData（tmp/ 下），绝不碰入库便携版。
-    fs.rmSync(env.userDataDir, { recursive: true, force: true });
-    fs.mkdirSync(env.userDataDir, { recursive: true });
-    fs.writeFileSync(env.configPath, '{\n    "$schema-version": 1\n}\n', "utf8");
+    // 不删目录（目录大时安全删除工具会超时），改在 CDP 里清表后重启实例。
     let child = await H.ensureApp(env.exe, env.port);
     let conn;
     try {
         conn = await H.connect(env.port);
         let { send, evaluate } = conn;
+        await H.waitReady(evaluate);
+
+        const cleaned = await evaluate(CLEAN_STATE);
+        assert("隔离实例状态已重置", cleaned === true, String(cleaned));
+        // 表已清空，重启一次让应用内存里的歌单/meta 缓存也重建
+        conn.ws.close();
+        H.killTree(child);
+        await H.waitPortFree(env.port);
+        child = await H.ensureApp(env.exe, env.port);
+        conn = await H.connect(env.port);
+        send = conn.send;
+        evaluate = conn.evaluate;
         await H.waitReady(evaluate);
 
         const ready = await waitFor(
@@ -228,7 +264,10 @@ async function main() {
         );
         // 重启后重新注入可控语料（只改内存索引）
         await evaluate(
-            `globalThis.__elegantMusicTrackTitle.seedCorpus(${JSON.stringify(corpusEntries)})`,
+            `(async () => {
+                await globalThis.__elegantMusicTrackTitle.refresh();
+                return globalThis.__elegantMusicTrackTitle.seedCorpus(${JSON.stringify(corpusEntries)});
+            })()`,
         );
 
         const opened = await openSheet(send, evaluate);
@@ -284,7 +323,10 @@ async function main() {
         // （其中 v3 的歌手就是「某UP主」，导致提议值=原值、不被矫正）。
         // 批量断言依赖注入语料，故此处重新注入一次，消除竞态。
         await evaluate(
-            `globalThis.__elegantMusicTrackTitle.seedCorpus(${JSON.stringify(corpusEntries)})`,
+            `(async () => {
+                await globalThis.__elegantMusicTrackTitle.refresh();
+                return globalThis.__elegantMusicTrackTitle.seedCorpus(${JSON.stringify(corpusEntries)});
+            })()`,
         );
 
         const batch = await evaluate(

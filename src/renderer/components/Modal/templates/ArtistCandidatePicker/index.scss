@@ -1,0 +1,150 @@
+.modal--artist-candidate-container {
+  width: 560px;
+  max-height: 72vh;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+
+  & .header-title {
+    font-size: 1.2rem;
+    font-weight: 600;
+  }
+
+  & .header-subtitle {
+    font-size: 0.85rem;
+    opacity: 0.7;
+    margin-top: 4px;
+  }
+
+  & .artist-candidate-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 16px 24px 4px;
+
+    & .artist-candidate-item {
+      border: 1px solid var(--dividerColor);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+
+      & .item-title {
+        font-size: 1rem;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      & .item-current {
+        font-size: 0.82rem;
+        opacity: 0.65;
+        margin-top: 2px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      & .item-candidates {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+
+        & .candidate-chip,
+        & .skip-button {
+          font-size: 0.85rem;
+          padding: 0.4em 0.8em;
+          border-radius: 999px;
+          border: 1px solid var(--dividerColor);
+          background-color: transparent;
+          color: inherit;
+          cursor: pointer;
+          line-height: 1.2;
+
+          &:hover {
+            border-color: var(--primaryColor);
+            color: var(--primaryColor);
+          }
+
+          &[data-selected="true"] {
+            border-color: var(--primaryColor);
+            color: var(--primaryColor);
+            background-color: color-mix(
+              in srgb,
+              var(--primaryColor) 12%,
+              transparent
+            );
+          }
+        }
+
+        & .candidate-hint {
+          font-size: 0.8rem;
+          opacity: 0.6;
+          align-self: center;
+        }
+      }
+
+      & .item-manual {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 10px;
+
+        & input {
+          flex: 1;
+          min-width: 0;
+        }
+
+        & .skip-button {
+          flex-shrink: 0;
+          font-size: 0.85rem;
+          padding: 0.4em 0.8em;
+          border-radius: 999px;
+          border: 1px solid var(--dividerColor);
+          background-color: transparent;
+          color: inherit;
+          cursor: pointer;
+          line-height: 1.2;
+
+          &[data-selected="true"] {
+            border-color: var(--primaryColor);
+            color: var(--primaryColor);
+            background-color: color-mix(
+              in srgb,
+              var(--primaryColor) 12%,
+              transparent
+            );
+          }
+        }
+      }
+    }
+  }
+
+  & .artist-candidate-operation {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 8px 24px 20px;
+    flex-shrink: 0;
+
+    & .cancel-button {
+      font-size: 1em;
+      padding: 0.6em 1em;
+      border-radius: 8px;
+      color: var(--textColor);
+      border: 1px solid currentColor;
+      width: fit-content;
+      line-height: 1em;
+      background-color: color-mix(in srgb, currentColor 8%, transparent);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+
+      &:hover {
+        background-color: color-mix(in srgb, currentColor 15%, transparent);
+      }
+    }
+  }
+}

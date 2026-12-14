@@ -4,9 +4,11 @@ import { useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
 import {
     clearPlayStats,
+    rescanPlayStats,
     usePlayStats,
 } from "@renderer/core/play-stats";
 import { autoCorrectAllAndRescan } from "@renderer/core/music-meta/correct";
+import { showModal } from "@renderer/components/Modal";
 import {
     TOP_TRACKS_LIMIT,
     TOP_TRACKS_PAGE_SIZE,
@@ -93,10 +95,24 @@ export default function PlayStats() {
                 sheets: correct.sheets,
                 unique: correct.uniqueTracks,
             };
+            if (correct.pendingArtists?.length) {
+                // 只提取到歌曲名的歌：汇总待选清单，一次弹窗批量选歌手
+                showModal("ArtistCandidatePicker", {
+                    entries: correct.pendingArtists,
+                    onApplied: () => {
+                        // 选定歌手后按新 meta 再刷新一次统计，让榜单名字与歌手一致
+                        if (correct.pendingArtists?.length) {
+                            rescanPlayStats();
+                        }
+                    },
+                });
+            }
             if (!correct.corrected) {
-                toast.info(
-                    t("settings.play_stats.rescan_no_change", base),
-                );
+                if (!correct.pendingArtists?.length) {
+                    toast.info(
+                        t("settings.play_stats.rescan_no_change", base),
+                    );
+                }
                 return;
             }
             toast.success(

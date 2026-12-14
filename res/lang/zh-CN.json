@@ -141,7 +141,7 @@
     "fix_duration_fail": "校正时长失败：{{reason}}",
     "fix_duration_unknown": "没能拿到这首歌的时长，播放一次就会自动校正",
     "auto_correct_meta": "自动矫正歌曲名和歌手名",
-    "auto_correct_meta_success": "已自动矫正 {{count}} 首歌曲（{{titles}} 个歌名、{{artists}} 个作者）",
+    "auto_correct_meta_success": "已自动矫正 {{count}} 首歌曲（{{titles}} 个歌名、{{artists}} 个歌手）",
     "auto_correct_meta_no_change": "没有需要矫正的歌曲名或作者",
     "auto_correct_meta_fail": "自动矫正失败：{{reason}}"
   },
@@ -468,7 +468,17 @@
     "update_auto_install": "下载完成后将自动退出并覆盖安装，无需手动操作。",
     "update_no_digest_title": "该版本缺少校验摘要，无法自动安装",
     "update_no_digest_desc": "发布页没有提供 SHA256 校验值，无法确认下载文件的完整性，因此已禁用一键更新。请到发布页手动下载安装。",
-    "update_digest_label": "校验值 (SHA256)："
+    "update_digest_label": "校验值 (SHA256)：",
+    "artist_candidate_title": "选择歌手",
+    "artist_candidate_subtitle": "自动矫正只提取到歌曲名，请为以下 {{count}} 首歌选择歌手（可手动输入或暂不填写）",
+    "artist_candidate_current": "当前歌手：{{artist}}",
+    "artist_candidate_no_artist": "当前没有歌手",
+    "artist_candidate_searching": "正在从音源搜索候选歌手…",
+    "artist_candidate_no_candidates": "暂无候选，可手动输入",
+    "artist_candidate_manual_placeholder": "手动输入歌手名",
+    "artist_candidate_skip": "暂不填写",
+    "artist_candidate_saved": "已为 {{count}} 首歌应用歌手",
+    "artist_candidate_save_fail": "保存歌手失败：{{reason}}"
   },
   "panel": {
     "play_list_song_num": "播放列表 ({{number}}首)",

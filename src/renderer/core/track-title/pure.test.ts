@@ -9,6 +9,8 @@ import {
     cleanArtist,
     extractTrackTitle,
     getEffectiveTitle,
+    listCorpusArtistCandidates,
+    normalizeTrackKey,
     resolveEffectiveMusic,
     resolveTitleCorpus,
     type ICorpusEntry,
@@ -348,5 +350,50 @@ describe("resolveEffectiveMusic：统一出口", () => {
         });
         assert.equal(r.source, "meta");
         assert.equal(r.artist, "某歌手");
+    });
+});
+
+describe("normalizeTrackKey：归一化查找键", () => {
+    it("忽略大小写、空白与标点", () => {
+        assert.equal(
+            normalizeTrackKey("  Because I Love You! "),
+            normalizeTrackKey("because i love you"),
+        );
+        assert.notEqual(
+            normalizeTrackKey("Because I Love You"),
+            normalizeTrackKey("Yesterday Once More"),
+        );
+    });
+
+    it("空值返回空串", () => {
+        assert.equal(normalizeTrackKey(""), "");
+        assert.equal(normalizeTrackKey(null), "");
+    });
+});
+
+describe("listCorpusArtistCandidates：语料候选歌手列表", () => {
+    it("返回可信歌手并按票数排序，噪声歌手被过滤", () => {
+        const corpus = buildTitleCorpus([
+            { title: "Because I Love You", artist: "Shakin' Stevens" },
+            { title: "《Because I Love You》", artist: "Carpenters" },
+            { title: "Because I Love You", artist: "Carpenters" },
+            { title: "Because I Love You", artist: "全球典藏音乐" },
+        ]);
+        const list = listCorpusArtistCandidates(corpus, "Because I Love You");
+        assert.deepEqual(list, [
+            { name: "Carpenters", votes: 2 },
+            { name: "Shakin' Stevens", votes: 1 },
+        ]);
+    });
+
+    it("语料为空或歌名未命中时返回空数组", () => {
+        assert.deepEqual(listCorpusArtistCandidates(null, "Anything"), []);
+        const corpus = buildTitleCorpus([
+            { title: "Yesterday Once More", artist: "Carpenters" },
+        ]);
+        assert.deepEqual(
+            listCorpusArtistCandidates(corpus, "完全无关的歌名 XYZ"),
+            [],
+        );
     });
 });

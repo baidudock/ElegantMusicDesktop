@@ -72,7 +72,9 @@ async function main() {
     const env = H.prepareEnvironment(
         {
             port: 9237,
-            sourceApp: path.join(repoRoot, "out/MusicFree-win32-x64/MusicFree.exe"),
+            sourceApp:
+                process.env.MUSICFREE_APP_PATH ||
+                path.join(repoRoot, "out/MusicFree-win32-x64/MusicFree.exe"),
         },
         "play-stats-ui",
         { skipAudio: true },

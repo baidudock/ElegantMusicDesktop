@@ -137,7 +137,7 @@ function acceptedResult(
         !title ||
         title.length < 2 ||
         title.length > 80 ||
-        !corpusKey(title) || // 只剩标点 / 装饰符（如 "《》"）不算歌名
+        !normalizeTrackKey(title) || // 只剩标点 / 装饰符（如 "《》"）不算歌名
         QUOTED_REJECT.test(title) ||
         nfkc(title) === nfkc(originalTitle)
     ) {
@@ -261,7 +261,7 @@ export interface ICorpusGroup {
 }
 
 export interface ITitleCorpus {
-    /** corpusKey(title) -> 聚合信息 */
+    /** normalizeTrackKey(title) -> 聚合信息 */
     groups: Map<string, ICorpusGroup>;
 }
 
@@ -303,7 +303,7 @@ export const ARTIST_NOISE_WORDS = [
 ] as const;
 
 /** 归一化成紧凑键：NFKC + 小写 + 只保留字母数字与中日韩文字 */
-function corpusKey(value: unknown): string {
+export function normalizeTrackKey(value: unknown): string {
     return nfkc(toText(value))
         .toLowerCase()
         .replace(/[^a-z0-9一-鿿぀-ヿ가-힯]/g, "");
@@ -354,8 +354,8 @@ export function artistScore(artist: unknown, title: unknown): number {
     if (!name) {
         return 0;
     }
-    const key = corpusKey(name);
-    if (!key || key === corpusKey(title)) {
+    const key = normalizeTrackKey(name);
+    if (!key || key === normalizeTrackKey(title)) {
         return 0;
     }
     const lower = name.toLowerCase();
@@ -378,7 +378,7 @@ export function buildTitleCorpus(entries: ICorpusEntry[]): ITitleCorpus {
     const groups = new Map<string, ICorpusGroup>();
     for (const entry of entries ?? []) {
         const title = getEffectiveTitle(entry?.title);
-        const key = corpusKey(title);
+        const key = normalizeTrackKey(title);
         if (!key) {
             continue;
         }
@@ -447,7 +447,7 @@ export function resolveTitleCorpus(
     if (!corpus?.groups?.size) {
         return null;
     }
-    const key = corpusKey(title);
+    const key = normalizeTrackKey(title);
     if (!key) {
         return null;
     }
@@ -488,6 +488,60 @@ export function resolveTitleCorpus(
         confidence: 0.6 + 0.4 * bestScore,
         exact: false,
     };
+}
+
+export interface ICorpusArtistCandidate {
+    name: string;
+    votes: number;
+}
+
+/**
+ * 列出语料库中同一歌名下的全部可信歌手候选（按票数降序），供人工选择。
+ * 与 resolveTitleCorpus 使用同一套命中规则（精确键优先、bigram 模糊兜底），
+ * 但不只返回胜出者——噪声歌手（artistScore < 0.8）按设计被排除。
+ */
+export function listCorpusArtistCandidates(
+    corpus: ITitleCorpus | null,
+    title: unknown,
+): ICorpusArtistCandidate[] {
+    if (!corpus?.groups?.size) {
+        return [];
+    }
+    const key = normalizeTrackKey(title);
+    if (!key) {
+        return [];
+    }
+    let group = corpus.groups.get(key);
+    if (!group) {
+        const query = bigrams(key);
+        let bestScore = 0;
+        for (const groupKey of corpus.groups.keys()) {
+            const score = dice(query, bigrams(groupKey));
+            if (score > bestScore) {
+                bestScore = score;
+                group = corpus.groups.get(groupKey);
+            }
+        }
+        if (bestScore < 0.82) {
+            return [];
+        }
+    }
+    if (!group) {
+        return [];
+    }
+    const canonical = pickVariant(group.variants);
+    const list: ICorpusArtistCandidate[] = [];
+    for (const [name, votes] of group.artists) {
+        if (artistScore(name, canonical) < 0.8) {
+            continue;
+        }
+        list.push({ name, votes });
+    }
+    return list.sort(
+        (a, b) =>
+            b.votes - a.votes ||
+            (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+    );
 }
 
 export type TitleResolveSource = "meta" | "corpus" | "extract" | "raw";
