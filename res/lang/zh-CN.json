@@ -233,6 +233,8 @@
     "previous_music": "上一首",
     "next_music": "下一首",
     "locate_music_in_sheet": "定位到当前歌曲所在的歌单",
+    "original_title": "原始歌名：{{title}}",
+    "original_artist": "原始作者：{{artist}}",
     "mute": "静音",
     "unmute": "恢复音量",
     "playback_speed": "倍速播放",
@@ -519,7 +521,14 @@
       "last_page": "末页",
       "clear": "清空统计",
       "clear_confirm": "再点一次确认清空",
-      "privacy_hint": "统计仅保存在本机，不会上传"
+      "privacy_hint": "统计仅保存在本机，不会上传",
+      "merge_mode": "同名合并",
+      "merge_off": "不合并",
+      "merge_normalize": "仅写法差异",
+      "merge_aggressive": "含版本标注",
+      "merge_info": "已合并 {{groups}} 组，减少 {{count}} 条",
+      "merge_sources": "由 {{count}} 条同名记录合并",
+      "sort_hint": "点击表头可排序"
     },
     "visualization_usage": {
       "title": "使用强度",
@@ -587,7 +596,8 @@
       "sleep_timer_duration": "指定时长后暂停",
       "sleep_timer_end_of_queue": "播完当前歌单后暂停",
       "sleep_timer_minutes": "时长（分钟）",
-      "random_subset_size": "随机子集数量（首）"
+      "random_subset_size": "随机子集数量（首）",
+      "smart_track_title": "智能歌名提取（清洗音源噪声标题并统一歌手名）"
     },
     "download": {
       "download_folder": "下载目录",

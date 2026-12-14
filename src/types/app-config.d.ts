@@ -14,6 +14,8 @@ interface _IAppConfig {
 
     /** 歌单内搜索区分大小写 */
     "playMusic.caseSensitiveInSearch": boolean;
+    /** 智能歌名提取：清洗音源噪声标题并统一歌手名 */
+    "playMusic.smartTrackTitle": boolean;
     /** 默认播放音质 */
     "playMusic.defaultQuality": IMusic.IQualityKey;
     /** 默认播放音质缺失时 */

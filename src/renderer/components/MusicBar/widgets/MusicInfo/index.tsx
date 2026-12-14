@@ -13,20 +13,36 @@ import { hidePanel, showPanel } from "@renderer/components/Panel";
 import MusicDownloaded from "@renderer/components/MusicDownloaded";
 import PluginManager, { usePluginDisplayName } from "@shared/plugin-manager/renderer";
 import { useMemo } from "react";
-import { applyMusicMeta, useMusicMeta } from "@/renderer/core/music-meta";
+import { useMusicMeta } from "@/renderer/core/music-meta";
+import { resolveMusicItem, useTitleCorpusVersion } from "@renderer/core/track-title";
 import AudioQualityBadge from "../AudioQualityBadge";
 
 export default function MusicInfo() {
     const musicItem = useCurrentMusic();
     const musicDetailShown = useMusicDetailShown();
     const musicMeta = useMusicMeta();
-    /** 展示用：套用用户手动改过的信息 */
-    const displayItem = useMemo(
-        () => (musicItem ? applyMusicMeta(musicItem) : null),
-        [musicItem, musicMeta],
+    const corpusVersion = useTitleCorpusVersion();
+    /** 展示用：与播放统计共用同一套解析口径（语料库 + 启发式 + 用户手动改过的信息） */
+    const effective = useMemo(
+        () => (musicItem ? resolveMusicItem(musicItem) : null),
+        [musicItem, musicMeta, corpusVersion],
     );
 
     const { t } = useTranslation();
+
+    const effectiveTitle = effective?.title ?? "";
+    const effectiveArtist = effective?.artist ?? "";
+    /** 改写过才提示原始值，保证原始信息始终可查 */
+    const originalTooltip = effective
+        ? [
+            effective.title !== effective.originalTitle
+                ? t("music_bar.original_title", { title: effective.originalTitle })
+                : "",
+            effective.artist !== effective.originalArtist
+                ? t("music_bar.original_artist", { artist: effective.originalArtist })
+                : "",
+        ].filter(Boolean).join("\n")
+        : "";
 
     const platformDisplayName = usePluginDisplayName(musicItem?.platform);
 
@@ -67,7 +83,7 @@ export default function MusicInfo() {
                             <div className="music-info">
                                 <div className="music-title">
                                     <span role="button" onClick={toggleMusicDetail}
-                                        title={displayItem?.title}>{displayItem?.title}</span>
+                                        title={originalTooltip || effectiveTitle}>{effectiveTitle}</span>
                                     <Tag
                                         fill
                                         style={{
@@ -79,7 +95,7 @@ export default function MusicInfo() {
                                     <AudioQualityBadge></AudioQualityBadge>
                                 </div>
                                 <div className="music-artist">
-                                    <div className="artist">{displayItem?.artist}</div>
+                                    <div className="artist" title={originalTooltip || effectiveArtist}>{effectiveArtist}</div>
                                     <Progress></Progress>
                                     <MusicFavorite musicItem={musicItem} size={18}></MusicFavorite>
                                 </div>

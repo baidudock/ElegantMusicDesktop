@@ -7,6 +7,7 @@ const _defaultAppConfig: IAppConfig =  {
     "playMusic.defaultQuality": "standard",
     "playMusic.clickMusicList": "replace",
     "playMusic.caseSensitiveInSearch": false,
+    "playMusic.smartTrackTitle": true,
     "playMusic.playError": "skip",
     "playMusic.whenDeviceRemoved": "play",
     "playMusic.randomSubsetSize": 20,

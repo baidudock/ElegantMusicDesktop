@@ -23,6 +23,10 @@ export default function PlayMusic() {
                 keyPath="playMusic.caseSensitiveInSearch"
                 label={t("settings.play_music.case_sensitive_in_search")}
             ></CheckBoxSettingItem>
+            <CheckBoxSettingItem
+                keyPath="playMusic.smartTrackTitle"
+                label={t("settings.play_music.smart_track_title")}
+            ></CheckBoxSettingItem>
             <RadioGroupSettingItem
                 label={t("settings.play_music.default_play_quality")}
                 keyPath="playMusic.defaultQuality"

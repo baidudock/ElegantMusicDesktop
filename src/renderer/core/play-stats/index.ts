@@ -21,6 +21,7 @@ import {
     getUserPreferenceIDB,
     setUserPreferenceIDB,
 } from "@/renderer/utils/user-perference";
+import { resolveMusicItem } from "@renderer/core/track-title";
 
 import { emptyStats, type IPlayStatsData } from "./pure.ts";
 import {
@@ -51,8 +52,20 @@ export function setupPlayStats(): IPlayStatsRuntime {
 
     runtime = createPlayStatsRuntime({
         onMusicChanged(cb) {
-            const handler = (musicItem: IMusic.IMusicItem | null) =>
-                cb(musicItem as IRawTrack | null);
+            const handler = (musicItem: IMusic.IMusicItem | null) => {
+                if (!musicItem) {
+                    cb(null);
+                    return;
+                }
+                // 与播放栏共用同一套解析口径：新记录直接落干净歌名 / 规范歌手，
+                // 不改播放器里的原始 mediaItem，也不碰音频链路。
+                const effective = resolveMusicItem(musicItem);
+                cb({
+                    ...musicItem,
+                    title: effective.title,
+                    artist: effective.artist,
+                } as IRawTrack);
+            };
             trackPlayer.on(PlayerEvents.MusicChanged, handler);
             return () => trackPlayer.off(PlayerEvents.MusicChanged, handler);
         },
