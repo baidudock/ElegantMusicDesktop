@@ -9,9 +9,12 @@ import {
     TOP_TRACKS_LIMIT,
     TOP_TRACKS_PAGE_SIZE,
     formatDuration,
+    mergeEquivalentTracks,
     paginate,
+    sortTracks,
     summarize,
-    topTracks,
+    type MergeMode,
+    type TrackSortKey,
     type IPeriodStat,
 } from "@renderer/core/play-stats/pure";
 
@@ -21,16 +24,48 @@ interface IPeriodCard {
     value: IPeriodStat;
 }
 
-/** 播放统计分区：概览 + Top 歌曲榜 + 清空（两步确认）。 */
+/** 表头列：null 表示不可排序 */
+const columns: Array<{ key: TrackSortKey | null; labelKey: string }> = [
+    { key: null, labelKey: "rank" },
+    { key: "title", labelKey: "song" },
+    { key: "artist", labelKey: "artist" },
+    { key: "playCount", labelKey: "play_count" },
+    { key: "totalSeconds", labelKey: "duration" },
+];
+
+/** 播放统计分区：概览 + 可排序/可合并的 Top 歌曲榜 + 清空（两步确认）。 */
 export default function PlayStats() {
     const { t } = useTranslation();
     const stats = usePlayStats();
     const [confirming, setConfirming] = useState(false);
     const [page, setPage] = useState(1);
+    const [sortKey, setSortKey] = useState<TrackSortKey>("playCount");
+    const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
+    const [mergeMode, setMergeMode] = useState<MergeMode>("off");
 
     const summary = summarize(stats, Date.now());
-    const top = topTracks(stats, TOP_TRACKS_LIMIT);
-    const paged = paginate(top, page, TOP_TRACKS_PAGE_SIZE);
+    const allTracks = Object.values(stats.tracks);
+    // 合并只在内存里做展示层聚合，不改写持久化数据，关掉即可回到原口径
+    const merged = mergeEquivalentTracks(allTracks, mergeMode);
+    const ranked = sortTracks(merged, sortKey, sortDirection).slice(
+        0,
+        TOP_TRACKS_LIMIT,
+    );
+    const paged = paginate(ranked, page, TOP_TRACKS_PAGE_SIZE);
+    const mergedGroups = merged.filter((item) => item.mergedCount > 1).length;
+    const reducedCount = allTracks.length - merged.length;
+
+    function handleSort(next: TrackSortKey) {
+        if (next === sortKey) {
+            setSortDirection((dir) => (dir === "asc" ? "desc" : "asc"));
+        } else {
+            setSortKey(next);
+            setSortDirection(
+                next === "title" || next === "artist" ? "asc" : "desc",
+            );
+        }
+        setPage(1);
+    }
 
     const cards: IPeriodCard[] = [
         { key: "today", label: t("settings.play_stats.today"), value: summary.today },
@@ -66,21 +101,77 @@ export default function PlayStats() {
                 </div>
             </div>
 
-            <div className="play-stats-section-title">
-                {t("settings.play_stats.top_tracks")}
+            <div className="play-stats-toolbar">
+                <div className="play-stats-section-title">
+                    {t("settings.play_stats.top_tracks")}
+                </div>
+                <div className="play-stats-merge">
+                    <label htmlFor="play-stats-merge-mode">
+                        {t("settings.play_stats.merge_mode")}
+                    </label>
+                    <select
+                        id="play-stats-merge-mode"
+                        value={mergeMode}
+                        onChange={(evt) => {
+                            setMergeMode(evt.target.value as MergeMode);
+                            setPage(1);
+                        }}
+                    >
+                        <option value="off">
+                            {t("settings.play_stats.merge_off")}
+                        </option>
+                        <option value="normalize">
+                            {t("settings.play_stats.merge_normalize")}
+                        </option>
+                        <option value="aggressive">
+                            {t("settings.play_stats.merge_aggressive")}
+                        </option>
+                    </select>
+                </div>
             </div>
-            {top.length === 0 ? (
+            <div className="play-stats-hints">
+                <span>{t("settings.play_stats.sort_hint")}</span>
+                {mergeMode !== "off" ? (
+                    <span>
+                        {t("settings.play_stats.merge_info", {
+                            groups: mergedGroups,
+                            count: reducedCount,
+                        })}
+                    </span>
+                ) : null}
+            </div>
+            {ranked.length === 0 ? (
                 <div className="play-stats-empty">
                     {t("settings.play_stats.top_empty")}
                 </div>
             ) : (
                 <div className="play-stats-table">
                     <div className="play-stats-row play-stats-row--head">
-                        <span>{t("settings.play_stats.rank")}</span>
-                        <span>{t("settings.play_stats.song")}</span>
-                        <span>{t("settings.play_stats.artist")}</span>
-                        <span>{t("settings.play_stats.play_count")}</span>
-                        <span>{t("settings.play_stats.duration")}</span>
+                        {columns.map((col) =>
+                            col.key ? (
+                                <button
+                                    type="button"
+                                    className={`play-stats-sort${
+                                        sortKey === col.key
+                                            ? " play-stats-sort--active"
+                                            : ""
+                                    }`}
+                                    key={col.key}
+                                    onClick={() => handleSort(col.key as TrackSortKey)}
+                                >
+                                    {t(`settings.play_stats.${col.labelKey}`)}
+                                    {sortKey === col.key
+                                        ? sortDirection === "asc"
+                                            ? " ↑"
+                                            : " ↓"
+                                        : ""}
+                                </button>
+                            ) : (
+                                <span key="rank">
+                                    {t(`settings.play_stats.${col.labelKey}`)}
+                                </span>
+                            ),
+                        )}
                     </div>
                     {paged.items.map((item, index) => (
                         <div
@@ -90,6 +181,16 @@ export default function PlayStats() {
                             <span>{(paged.page - 1) * TOP_TRACKS_PAGE_SIZE + index + 1}</span>
                             <span className="play-stats-cell-song">
                                 {item.title || item.id}
+                                {item.mergedCount > 1 ? (
+                                    <span
+                                        className="play-stats-merged-badge"
+                                        title={t("settings.play_stats.merge_sources", {
+                                            count: item.mergedCount,
+                                        })}
+                                    >
+                                        +{item.mergedCount - 1}
+                                    </span>
+                                ) : null}
                             </span>
                             <span>{item.artist || "-"}</span>
                             <span>{item.playCount}</span>

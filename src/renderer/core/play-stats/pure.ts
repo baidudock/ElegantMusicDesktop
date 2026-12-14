@@ -3,7 +3,11 @@
  *
  * 只做「输入 → 输出」的判定与聚合，不碰播放器、不碰 DOM、不碰持久化。
  * 口径见 docs/superpowers/specs/2026-12-06-play-stats-design.md §3。
+ *
+ * 唯一例外是相对引用同为零依赖的歌名提取纯模块，保证合并口径与展示层一致。
  */
+
+import { extractTrackTitle } from "../track-title/pure.ts";
 
 /** 数据结构版本；读到不认识的版本由 normalizeStats 兜底 */
 export const PLAY_STATS_VERSION = 1;
@@ -350,4 +354,192 @@ export function formatDuration(seconds: number): string {
     const m = Math.floor((total % 3600) / 60);
     const s = total % 60;
     return h > 0 ? `${h}:${pad2(m)}:${pad2(s)}` : `${m}:${pad2(s)}`;
+}
+
+// ------------------------------------------------------------ 排序与同名合并
+
+/** 榜单可排序的列 */
+export type TrackSortKey = "playCount" | "totalSeconds" | "title" | "artist";
+
+/** 排序方向 */
+export type SortDirection = "asc" | "desc";
+
+/** 同名歌曲合并口径：off 不合并；normalize 只合并写法差异；aggressive 额外剥离版本标注 */
+export type MergeMode = "off" | "normalize" | "aggressive";
+
+/** 合并后的榜单条目：ITrackStat 的超集，额外携带来源信息便于诊断与回滚 */
+export interface IMergedTrack extends ITrackStat {
+    /** 合并进来的原始条目数；1 表示未发生过合并 */
+    mergedCount: number;
+    /** 被合并条目的原始 key（platform:id） */
+    sourceKeys: string[];
+}
+
+/** 文本归一化：NFKC 全半角统一 + 小写 + 空白压缩 + 去首尾装饰符 */
+export function normalizeTrackText(value: unknown): string {
+    if (typeof value !== "string") {
+        return "";
+    }
+    return value
+        .normalize("NFKC")
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .replace(/^[\s"'“”‘’·.,\-—_/\\|]+|[\s"'“”‘’·.,\-—_/\\|]+$/g, "")
+        .trim();
+}
+
+/** 歌手归一化：保守，只统一写法，不拆分多歌手（避免不同合唱组合被误并） */
+export function normalizeArtist(value: unknown): string {
+    return normalizeTrackText(value);
+}
+
+/**
+ * 标题归一化。
+ * - `aggressive=false`：只统一全半角 / 大小写 / 空白 / 首尾装饰符；
+ * - `aggressive=true`：额外剥离【前缀标签】、括号内的版本与来源标注
+ *   （Live / Remix / 伴奏 / From "…" 等）以及游离的常见版本词。
+ *
+ * 宽松档会先复用歌名提取（与展示层、统计写入共用同一口径），
+ * 这样历史遗留的「视频标题式」脏歌名能和新的干净歌名归到同一组。
+ */
+export function normalizeTrackTitle(
+    value: unknown,
+    aggressive: boolean = false,
+): string {
+    let text = normalizeTrackText(value);
+    if (!aggressive || !text) {
+        return text;
+    }
+    const extracted = extractTrackTitle(text);
+    if (extracted.changed) {
+        text = normalizeTrackText(extracted.title);
+    }
+    // 【贾斯汀汀布莱克】Justin Timberlake - Cry Me A River
+    text = text.replace(/^[【[][^】\]]{0,40}[】\]]\s*/g, "");
+    // 括号内一律按版本 / 来源标注处理："(Live)"、"（伴奏）"、"[Remix]"
+    text = text.replace(/[（(【[][^）)\]】]*[）)\]】]/g, " ");
+    // 没写在括号里的常见版本词
+    text = text.replace(
+        /(伴奏|纯音乐|试听版|完整版|原版|无损|中英字幕|字幕|动态简谱|演唱|mv版?|live版?|remix版?|remaster(?:ed)?|radio edit|explicit|instrumental|demo|cover)/gi,
+        " ",
+    );
+    return normalizeTrackText(text);
+}
+
+/** 生成合并分组键：标题 + 歌手同时相等才允许合并 */
+function mergeGroupKey(item: ITrackStat, aggressive: boolean): string {
+    let title = normalizeTrackTitle(item.title, aggressive);
+    const artist = normalizeArtist(item.artist);
+    if (aggressive && artist) {
+        // "歌名 - 歌手" 与 "歌手 - 歌名" 在 artist 一致时视为同一首
+        if (title.endsWith(` - ${artist}`)) {
+            title = title.slice(0, -(artist.length + 3)).trim();
+        }
+        if (title.startsWith(`${artist} - `)) {
+            title = title.slice(artist.length + 3).trim();
+        }
+    }
+    // 归一化后无标题的条目单独成组，避免一堆无名记录被错误聚合
+    return title
+        ? `${title}|${artist}`
+        : `__solo__|${makeTrackKey(item.platform, item.id)}`;
+}
+
+/**
+ * 展示层合并同名歌曲：只在内存里聚合，不改写持久化数据，可随时关掉回滚。
+ * 合并后 playCount / totalSeconds 求和、lastPlayedAt 取最大，
+ * 显示名取「播放次数最多 → 时长最长 → 最近播放」的代表条目。
+ */
+export function mergeEquivalentTracks(
+    tracks: ITrackStat[],
+    mode: MergeMode,
+): IMergedTrack[] {
+    const solo = (item: ITrackStat): IMergedTrack => ({
+        ...item,
+        mergedCount: 1,
+        sourceKeys: [makeTrackKey(item.platform, item.id)],
+    });
+    if (mode === "off") {
+        return tracks.map(solo);
+    }
+
+    const aggressive = mode === "aggressive";
+    const groups = new Map<string, ITrackStat[]>();
+    for (const item of tracks) {
+        const key = mergeGroupKey(item, aggressive);
+        const group = groups.get(key);
+        if (group) {
+            group.push(item);
+        } else {
+            groups.set(key, [item]);
+        }
+    }
+
+    const result: IMergedTrack[] = [];
+    for (const group of groups.values()) {
+        const representative = group
+            .slice()
+            .sort(
+                (a, b) =>
+                    b.playCount - a.playCount ||
+                    b.totalSeconds - a.totalSeconds ||
+                    b.lastPlayedAt - a.lastPlayedAt,
+            )[0];
+        let playCount = 0;
+        let totalSeconds = 0;
+        let lastPlayedAt = 0;
+        for (const item of group) {
+            playCount += Math.floor(nonNegative(item.playCount));
+            totalSeconds = round2(totalSeconds + nonNegative(item.totalSeconds));
+            lastPlayedAt = Math.max(lastPlayedAt, nonNegative(item.lastPlayedAt));
+        }
+        result.push({
+            platform: representative.platform,
+            id: representative.id,
+            title: representative.title,
+            artist: representative.artist,
+            playCount,
+            totalSeconds,
+            lastPlayedAt,
+            mergedCount: group.length,
+            sourceKeys: group.map((item) => makeTrackKey(item.platform, item.id)),
+        });
+    }
+    return result;
+}
+
+/** 稳定 tie-break，保证同一批数据每次排序结果一致 */
+function trackTieBreak(a: ITrackStat, b: ITrackStat): number {
+    return makeTrackKey(a.platform, a.id).localeCompare(
+        makeTrackKey(b.platform, b.id),
+    );
+}
+
+/** 榜单排序；文本列空值恒排最后，不随升降序反转 */
+export function sortTracks<T extends ITrackStat>(
+    tracks: T[],
+    key: TrackSortKey,
+    direction: SortDirection = "desc",
+): T[] {
+    const dir = direction === "asc" ? 1 : -1;
+    return tracks.slice().sort((a, b) => {
+        let cmp: number;
+        if (key === "title" || key === "artist") {
+            const av = normalizeTrackText(a[key]);
+            const bv = normalizeTrackText(b[key]);
+            if (!av || !bv) {
+                if (av === bv) {
+                    return trackTieBreak(a, b);
+                }
+                return av ? -1 : 1;
+            }
+            cmp = av.localeCompare(bv, "zh-Hans-CN", {
+                numeric: true,
+                sensitivity: "base",
+            });
+        } else {
+            cmp = nonNegative(a[key]) - nonNegative(b[key]);
+        }
+        return cmp !== 0 ? cmp * dir : trackTieBreak(a, b);
+    });
 }

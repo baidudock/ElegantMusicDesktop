@@ -12,11 +12,16 @@ import {
     emptyStats,
     formatDuration,
     makeTrackKey,
+    mergeEquivalentTracks,
     mergePlay,
+    normalizeArtist,
     normalizeStats,
+    normalizeTrackText,
+    normalizeTrackTitle,
     paginate,
     pruneDays,
     shouldCountPlay,
+    sortTracks,
     summarize,
     topTracks,
     validDelta,
@@ -395,5 +400,189 @@ describe("formatDuration", () => {
         assert.equal(formatDuration(-10), "0:00");
         assert.equal(formatDuration(NaN), "0:00");
         assert.equal(formatDuration(Infinity), "0:00");
+    });
+});
+
+function stat(overrides: Partial<ITrackStat> = {}): ITrackStat {
+    return {
+        platform: "local",
+        id: "s1",
+        title: "Song",
+        artist: "Artist",
+        playCount: 1,
+        totalSeconds: 100,
+        lastPlayedAt: NOW,
+        ...overrides,
+    };
+}
+
+describe("normalizeTrackText", () => {
+    it("NFKC 全半角 + 小写 + 空白压缩 + 去首尾装饰符", () => {
+        assert.equal(normalizeTrackText("  ＡＢＣ　ＤＥＦ  "), "abc def");
+        // NFKC 会把 … 折成 ...，再被首尾装饰符规则去掉
+        assert.equal(normalizeTrackText("\"Hello…\""), "hello");
+        assert.equal(normalizeTrackText("  A   B  "), "a b");
+    });
+
+    it("非字符串回退空串", () => {
+        assert.equal(normalizeTrackText(null), "");
+        assert.equal(normalizeTrackText(123), "");
+        assert.equal(normalizeTrackText(undefined), "");
+    });
+});
+
+describe("normalizeArtist", () => {
+    it("统一写法但不拆分多歌手", () => {
+        assert.equal(normalizeArtist(" 周杰伦 "), "周杰伦");
+        assert.equal(normalizeArtist("ＴＨＥ Beatles"), "the beatles");
+        assert.equal(normalizeArtist("A / B"), "a / b");
+    });
+});
+
+describe("normalizeTrackTitle", () => {
+    it("保守档只统一写法，保留括号里的版本信息", () => {
+        assert.equal(normalizeTrackTitle("  Ｓｏｎｇ  "), "song");
+        assert.equal(
+            normalizeTrackTitle("Hotel California (2013 Remaster)"),
+            "hotel california (2013 remaster)",
+        );
+    });
+
+    it("宽松档剥离前缀标签、括号标注与游离版本词", () => {
+        assert.equal(
+            normalizeTrackTitle("【贾斯汀】Cry Me A River 中英字幕", true),
+            "cry me a river",
+        );
+        assert.equal(
+            normalizeTrackTitle("Hotel California (2013 Remaster)", true),
+            "hotel california",
+        );
+        assert.equal(
+            normalizeTrackTitle("We Are the World (Demo)", true),
+            "we are the world",
+        );
+        assert.equal(normalizeTrackTitle("Just One Last Dance (自制版伴奏)", true),
+            "just one last dance");
+    });
+
+    it("宽松档不影响没有标注的普通标题", () => {
+        assert.equal(normalizeTrackTitle(" 晴天 ", true), "晴天");
+    });
+
+    it("历史视频标题式脏歌名能与新写入的干净歌名归到同一组", () => {
+        const dirty =
+            "奥斯卡金曲！《Because I Love You》因为我爱你，世界顶级音乐，百听不厌";
+        assert.equal(
+            normalizeTrackTitle(dirty, true),
+            normalizeTrackTitle("Because I Love You", true),
+        );
+        // 合并分组实际归为一组
+        const rows = [
+            { platform: "p", id: "a", title: dirty, artist: "", playCount: 1, totalSeconds: 1, lastPlayedAt: 1 },
+            { platform: "p", id: "b", title: "Because I Love You", artist: "", playCount: 1, totalSeconds: 1, lastPlayedAt: 1 },
+        ];
+        assert.equal(mergeEquivalentTracks(rows, "aggressive").length, 1);
+    });
+});
+
+describe("mergeEquivalentTracks", () => {
+    it("off 口径：逐条返回，字段原样、mergedCount 为 1", () => {
+        const input = [stat(), stat({ id: "s2", title: "Other" })];
+        const result = mergeEquivalentTracks(input, "off");
+        assert.equal(result.length, 2);
+        assert.equal(result[0].mergedCount, 1);
+        assert.deepEqual(result[0].sourceKeys, ["local:s1"]);
+        assert.equal(result[0].title, "Song");
+        assert.equal(result[0].playCount, 1);
+    });
+
+    it("normalize 口径：合并写法差异，求和并保留代表条目的显示名", () => {
+        const result = mergeEquivalentTracks(
+            [
+                stat({ id: "s1", title: "Ｓｏｎｇ", artist: "Ａｒｔｉｓｔ", playCount: 3, totalSeconds: 300, lastPlayedAt: NOW - 1000 }),
+                stat({ id: "s2", title: "  song  ", artist: "artist", playCount: 5, totalSeconds: 500, lastPlayedAt: NOW }),
+            ],
+            "normalize",
+        );
+        assert.equal(result.length, 1);
+        assert.equal(result[0].mergedCount, 2);
+        assert.equal(result[0].playCount, 8);
+        assert.equal(result[0].totalSeconds, 800);
+        assert.equal(result[0].lastPlayedAt, NOW);
+        assert.equal(result[0].title, "  song  "); // 播放次数多的作代表
+        assert.deepEqual(result[0].sourceKeys, ["local:s1", "local:s2"]);
+    });
+
+    it("歌手不同不合并；归一化后无标题的条目不参与合并", () => {
+        const result = mergeEquivalentTracks(
+            [
+                stat({ id: "s1", title: "Song", artist: "A" }),
+                stat({ id: "s2", title: "Song", artist: "B" }),
+                stat({ id: "s3", title: "", artist: "" }),
+                stat({ id: "s4", title: "", artist: "" }),
+            ],
+            "normalize",
+        );
+        assert.equal(result.length, 4);
+        assert.ok(result.every((item) => item.mergedCount === 1));
+    });
+
+    it("aggressive 口径：合并括号版本标注与「歌名 - 歌手」写法", () => {
+        const result = mergeEquivalentTracks(
+            [
+                stat({ id: "s1", title: "We Are the World (Demo)", artist: "Michael Jackson", playCount: 2 }),
+                stat({ id: "s2", title: "We Are The World (Demo) - Michael Jackson", artist: "Michael Jackson", playCount: 1 }),
+                stat({ id: "s3", title: "Michael Jackson - We Are the World", artist: "Michael Jackson", playCount: 1 }),
+            ],
+            "aggressive",
+        );
+        assert.equal(result.length, 1);
+        assert.equal(result[0].mergedCount, 3);
+        assert.equal(result[0].playCount, 4);
+    });
+
+    it("纯函数：不修改入参数组与条目", () => {
+        const input = [stat(), stat({ id: "s2", title: "Song" })];
+        const snapshot = JSON.stringify(input);
+        mergeEquivalentTracks(input, "normalize");
+        assert.equal(JSON.stringify(input), snapshot);
+    });
+});
+
+describe("sortTracks", () => {
+    const rows = [
+        stat({ id: "a", title: "banana", artist: "Zed", playCount: 5, totalSeconds: 50 }),
+        stat({ id: "b", title: "Apple", artist: "amy", playCount: 10, totalSeconds: 20 }),
+        stat({ id: "c", title: "", artist: "", playCount: 2, totalSeconds: 90 }),
+    ];
+
+    it("数值列升降序", () => {
+        assert.deepEqual(
+            sortTracks(rows, "playCount", "desc").map((r) => r.id),
+            ["b", "a", "c"],
+        );
+        assert.deepEqual(
+            sortTracks(rows, "totalSeconds", "asc").map((r) => r.id),
+            ["b", "a", "c"],
+        );
+    });
+
+    it("文本列升降序，空值恒排最后", () => {
+        const asc = sortTracks(rows, "title", "asc");
+        assert.deepEqual(asc.map((r) => r.id), ["b", "a", "c"]);
+        const desc = sortTracks(rows, "title", "desc");
+        assert.deepEqual(desc.map((r) => r.id), ["a", "b", "c"]);
+        assert.equal(desc[desc.length - 1].id, "c");
+        assert.deepEqual(sortTracks(rows, "artist", "asc").map((r) => r.id),
+            ["b", "a", "c"]);
+    });
+
+    it("tie-break 稳定且不修改入参数组", () => {
+        const tied = [stat({ id: "x" }), stat({ id: "y" })];
+        assert.deepEqual(sortTracks(tied, "playCount", "desc").map((r) => r.id),
+            ["x", "y"]);
+        assert.deepEqual(sortTracks(tied.slice().reverse(), "playCount", "desc").map((r) => r.id),
+            ["x", "y"]);
+        assert.deepEqual(rows.map((r) => r.id), ["a", "b", "c"]);
     });
 });
