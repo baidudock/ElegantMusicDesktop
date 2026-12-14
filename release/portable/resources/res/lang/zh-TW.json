@@ -233,6 +233,8 @@
     "previous_music": "上一首",
     "next_music": "下一首",
     "locate_music_in_sheet": "定位到目前歌曲所在的歌單",
+    "original_title": "原始歌名：{{title}}",
+    "original_artist": "原始作者：{{artist}}",
     "mute": "靜音",
     "unmute": "取消靜音",
     "playback_speed": "播放速度",
@@ -519,7 +521,14 @@
       "last_page": "末頁",
       "clear": "清空統計",
       "clear_confirm": "再點一次確認清空",
-      "privacy_hint": "統計僅儲存在本機，不會上傳"
+      "privacy_hint": "統計僅儲存在本機，不會上傳",
+      "merge_mode": "同名合併",
+      "merge_off": "不合併",
+      "merge_normalize": "僅寫法差異",
+      "merge_aggressive": "含版本標註",
+      "merge_info": "已合併 {{groups}} 組，減少 {{count}} 筆",
+      "merge_sources": "由 {{count}} 筆同名紀錄合併",
+      "sort_hint": "點擊表頭可排序"
     },
     "visualization_usage": {
       "title": "使用強度",
@@ -587,7 +596,8 @@
       "sleep_timer_duration": "指定時長後暫停",
       "sleep_timer_end_of_queue": "播完當前歌單後暫停",
       "sleep_timer_minutes": "時長（分鐘）",
-      "random_subset_size": "隨機子集數量（首）"
+      "random_subset_size": "隨機子集數量（首）",
+      "smart_track_title": "智慧歌名擷取（清理音源雜訊標題並統一歌手名）"
     },
     "download": {
       "download_folder": "下載文件夾",

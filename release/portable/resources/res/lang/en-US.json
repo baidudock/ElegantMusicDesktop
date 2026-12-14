@@ -233,6 +233,8 @@
     "previous_music": "Previous",
     "next_music": "Next",
     "locate_music_in_sheet": "Locate in playlist",
+    "original_title": "Original title: {{title}}",
+    "original_artist": "Original artist: {{artist}}",
     "mute": "Mute",
     "unmute": "Unmute",
     "playback_speed": "Playback Speed",
@@ -519,7 +521,14 @@
       "last_page": "Last",
       "clear": "Clear stats",
       "clear_confirm": "Click again to confirm",
-      "privacy_hint": "Stats stay on this device and are never uploaded"
+      "privacy_hint": "Stats stay on this device and are never uploaded",
+      "merge_mode": "Merge duplicates",
+      "merge_off": "Off",
+      "merge_normalize": "Spelling only",
+      "merge_aggressive": "Include editions",
+      "merge_info": "Merged {{groups}} groups, {{count}} fewer rows",
+      "merge_sources": "Combined from {{count}} matching entries",
+      "sort_hint": "Click a column header to sort"
     },
     "visualization_usage": {
       "title": "Usage intensity",
@@ -587,7 +596,8 @@
       "sleep_timer_duration": "Pause after a set time",
       "sleep_timer_end_of_queue": "Pause after current playlist",
       "sleep_timer_minutes": "Duration (minutes)",
-      "random_subset_size": "Random subset size (tracks)"
+      "random_subset_size": "Random subset size (tracks)",
+      "smart_track_title": "Smart title extraction (clean noisy source titles & unify artists)"
     },
     "download": {
       "download_folder": "Download Directory",

@@ -144,8 +144,12 @@ release/portable/**/*.log
 # `electron-forge package` + `deploy:portable` 重建 —— 不入库。
 release/portable/MusicFree.exe.zip
 
-# 本地导出的歌单备份（含个人歌单数据，禁止入库）
+# 本地导出的歌单备份（含个人歌单数据，禁止入库）。
+# 品牌改名后导出的文件名前缀变成 ElegantMusic，规则同步跟上；
+# Gemini 图标生成素材只在本机使用，成品已落到 res/logo.*。
 MusicFree-*.json
+ElegantMusic-*.json
+Gemini_Generated_Image_*.jpeg
 
 # AGENTS.md 的临时备份
 AGENTS.md.bak.*
