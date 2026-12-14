@@ -46,6 +46,8 @@
     "media_type_lyric": "Lyric",
     "media_type_comment": "Comment",
     "media_title": "Title",
+    "media_title_column": "Song",
+    "media_type_artist_column": "Artist",
     "media_platform": "Source",
     "media_duration": "Duration",
     "media_create_at": "Created At",
@@ -137,7 +139,11 @@
     "fix_duration": "Fix duration",
     "fix_duration_success": "Duration corrected to {{duration}}",
     "fix_duration_fail": "Failed to correct duration: {{reason}}",
-    "fix_duration_unknown": "Couldn't get the duration, it will be corrected after playing once"
+    "fix_duration_unknown": "Couldn't get the duration, it will be corrected after playing once",
+    "auto_correct_meta": "Auto-correct title and artist",
+    "auto_correct_meta_success": "Auto-corrected {{count}} songs ({{titles}} titles, {{artists}} artists)",
+    "auto_correct_meta_no_change": "No titles or artists need correcting",
+    "auto_correct_meta_fail": "Auto-correct failed: {{reason}}"
   },
   "search_result_page": {
     "search_result_title": "Search Results for"
@@ -528,7 +534,13 @@
       "merge_aggressive": "Include editions",
       "merge_info": "Merged {{groups}} groups, {{count}} fewer rows",
       "merge_sources": "Combined from {{count}} matching entries",
-      "sort_hint": "Click a column header to sort"
+      "sort_hint": "Click a column header to sort",
+      "rescan": "Correct song & artist names and rescan",
+      "rescan_confirm": "Click again to confirm: correct all playlists and rescan",
+      "rescan_running": "Correcting all playlists and rescanning…",
+      "rescan_success": "Scanned {{sheets}} playlists / {{unique}} songs: corrected {{count}} ({{titles}} titles, {{artists}} artists); merged {{merged}} stats rows, refreshed {{renamed}} names",
+      "rescan_no_change": "Scanned {{sheets}} playlists / {{unique}} songs; no song or artist names needed correcting. Stats have been rechecked against current names",
+      "rescan_fail": "Correction and rescan failed: {{reason}}"
     },
     "visualization_usage": {
       "title": "Usage intensity",

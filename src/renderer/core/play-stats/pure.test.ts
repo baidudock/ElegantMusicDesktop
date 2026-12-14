@@ -20,6 +20,7 @@ import {
     normalizeTrackTitle,
     paginate,
     pruneDays,
+    rebuildStatsAfterCorrection,
     shouldCountPlay,
     sortTracks,
     summarize,
@@ -584,5 +585,110 @@ describe("sortTracks", () => {
         assert.deepEqual(sortTracks(tied.slice().reverse(), "playCount", "desc").map((r) => r.id),
             ["x", "y"]);
         assert.deepEqual(rows.map((r) => r.id), ["a", "b", "c"]);
+    });
+});
+
+describe("rebuildStatsAfterCorrection", () => {
+    it("按 resolve 刷新歌名/歌手后，把同名同歌手的记录合并求和", () => {
+        const base = emptyStats();
+        const stats: IPlayStatsData = {
+            ...base,
+            tracks: {
+                "netease:1": stat({
+                    platform: "netease",
+                    id: "1",
+                    title: "奥斯卡金曲！《Because I Love You》百听不厌",
+                    artist: "全球典藏音乐",
+                    playCount: 2,
+                    totalSeconds: 100,
+                    lastPlayedAt: NOW - 1000,
+                }),
+                "kuwo:2": stat({
+                    platform: "kuwo",
+                    id: "2",
+                    title: "Because I Love You",
+                    artist: "Shakin' Stevens",
+                    playCount: 3,
+                    totalSeconds: 200,
+                    lastPlayedAt: NOW,
+                }),
+            },
+            days: { [TODAY]: { playCount: 5, totalSeconds: 300 } },
+        };
+        // 模拟矫正：第一条被刷新成与第二条的干净名字一致
+        const result = rebuildStatsAfterCorrection(
+            stats,
+            (t) =>
+                t.id === "1"
+                    ? { title: "Because I Love You", artist: "Shakin' Stevens" }
+                    : { title: t.title, artist: t.artist },
+            NOW,
+        );
+        assert.equal(result.beforeCount, 2);
+        assert.equal(result.afterCount, 1);
+        assert.equal(result.renamedCount, 1);
+        assert.equal(result.mergedGroups, 1);
+        assert.equal(result.mergedAway, 1);
+        const merged = Object.values(result.stats.tracks)[0];
+        assert.equal(merged.title, "Because I Love You");
+        assert.equal(merged.artist, "Shakin' Stevens");
+        assert.equal(merged.playCount, 5);
+        assert.equal(merged.totalSeconds, 300);
+        assert.equal(merged.lastPlayedAt, NOW);
+        // days 原样保留，历史趋势不丢
+        assert.deepEqual(result.stats.days, stats.days);
+    });
+
+    it("resolve 返回空串时回退原值，不把历史名字清掉", () => {
+        const stats: IPlayStatsData = {
+            ...emptyStats(),
+            tracks: {
+                "x:1": stat({ platform: "x", id: "1", title: "原名", artist: "原歌手" }),
+            },
+        };
+        const result = rebuildStatsAfterCorrection(
+            stats,
+            () => ({ title: "", artist: "" }),
+            NOW,
+        );
+        assert.equal(result.renamedCount, 0);
+        assert.equal(Object.values(result.stats.tracks)[0].title, "原名");
+        assert.equal(Object.values(result.stats.tracks)[0].artist, "原歌手");
+    });
+
+    it("幂等：名字已是矫正值时数据不变（仅 updatedAt 更新）", () => {
+        const stats: IPlayStatsData = {
+            ...emptyStats(),
+            updatedAt: 1,
+            tracks: {
+                "x:1": stat({ platform: "x", id: "1", title: "干净歌名", artist: "歌手" }),
+            },
+        };
+        const result = rebuildStatsAfterCorrection(
+            stats,
+            (t) => ({ title: t.title, artist: t.artist }),
+            NOW,
+        );
+        assert.equal(result.renamedCount, 0);
+        assert.equal(result.mergedAway, 0);
+        assert.deepEqual(result.stats.tracks, stats.tracks);
+        assert.equal(result.stats.updatedAt, NOW);
+    });
+
+    it("无标题记录单独成组，不与其它空标题记录合并", () => {
+        const stats: IPlayStatsData = {
+            ...emptyStats(),
+            tracks: {
+                "x:1": stat({ platform: "x", id: "1", title: "", artist: "" }),
+                "y:2": stat({ platform: "y", id: "2", title: "", artist: "" }),
+            },
+        };
+        const result = rebuildStatsAfterCorrection(
+            stats,
+            (t) => ({ title: t.title, artist: t.artist }),
+            NOW,
+        );
+        assert.equal(result.afterCount, 2);
+        assert.equal(result.mergedGroups, 0);
     });
 });

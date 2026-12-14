@@ -50,6 +50,7 @@ import {
     applyMusicMetaToList,
     useMusicMeta,
 } from "@/renderer/core/music-meta";
+import { autoCorrectMusicMeta } from "@/renderer/core/music-meta/correct";
 import {
     getDisplayDuration,
     normalizeDuration,
@@ -119,7 +120,7 @@ const columnDef: ColumnDef<IMusic.IMusicItem>[] = [
         enableResizing: false,
     }),
     columnHelper.accessor("title", {
-        header: () => i18n.t("media.media_title"),
+        header: () => i18n.t("media.media_title_column"),
         size: 250,
         maxSize: 300,
         minSize: 100,
@@ -132,7 +133,7 @@ const columnDef: ColumnDef<IMusic.IMusicItem>[] = [
     }),
 
     columnHelper.accessor("artist", {
-        header: () => i18n.t("media.media_type_artist"),
+        header: () => i18n.t("media.media_type_artist_column"),
         size: 130,
         maxSize: 200,
         minSize: 60,
@@ -193,6 +194,11 @@ export function showMusicContextMenu(
 ) {
     const menuItems: IContextMenuItem[] = [];
     const isArray = Array.isArray(musicItems);
+    /** 单选与多选统一成数组，自动矫正两走同一条批量链路 */
+    const toItems = (): IMusic.IMusicItem[] =>
+        Array.isArray(musicItems)
+            ? musicItems
+            : [musicItems as IMusic.IMusicItem];
     if (!isArray) {
         // 菜单里展示的是用户改过的信息，实际操作用原始条目
         const displayItem = applyMusicMeta(musicItems);
@@ -285,6 +291,48 @@ export function showMusicContextMenu(
                 } catch (e) {
                     toast.error(
                         i18n.t("music_list_context_menu.fix_duration_fail", {
+                            reason: e?.message ?? "",
+                        }),
+                    );
+                }
+            },
+        },
+        {
+            title: i18n.t("music_list_context_menu.auto_correct_meta"),
+            icon: "sparkles",
+            show: toItems().some((item) => !isLocalMusic(item)),
+            async onClick() {
+                // 本地音乐的歌名来自文件名，交给用户自己编辑更稳妥
+                const items = toItems().filter((item) => !isLocalMusic(item));
+                if (!items.length) {
+                    toast.info(
+                        i18n.t("music_list_context_menu.auto_correct_meta_no_change"),
+                    );
+                    return;
+                }
+                try {
+                    const result = await autoCorrectMusicMeta(items);
+                    if (!result.corrected) {
+                        toast.info(
+                            i18n.t(
+                                "music_list_context_menu.auto_correct_meta_no_change",
+                            ),
+                        );
+                        return;
+                    }
+                    toast.success(
+                        i18n.t(
+                            "music_list_context_menu.auto_correct_meta_success",
+                            {
+                                count: result.corrected,
+                                titles: result.titleCount,
+                                artists: result.artistCount,
+                            },
+                        ),
+                    );
+                } catch (e) {
+                    toast.error(
+                        i18n.t("music_list_context_menu.auto_correct_meta_fail", {
                             reason: e?.message ?? "",
                         }),
                     );

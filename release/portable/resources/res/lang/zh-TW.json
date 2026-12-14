@@ -46,6 +46,8 @@
     "media_type_lyric": "歌詞",
     "media_type_comment": "評論",
     "media_title": "標題",
+    "media_title_column": "歌曲",
+    "media_type_artist_column": "歌手",
     "media_platform": "來源",
     "media_duration": "時長",
     "media_create_at": "創建時間",
@@ -137,7 +139,11 @@
     "fix_duration": "校正時長",
     "fix_duration_success": "時長已校正為 {{duration}}",
     "fix_duration_fail": "校正時長失敗：{{reason}}",
-    "fix_duration_unknown": "沒能拿到這首歌的時長，播放一次就會自動校正"
+    "fix_duration_unknown": "沒能拿到這首歌的時長，播放一次就會自動校正",
+    "auto_correct_meta": "自動矯正歌曲名與歌手名",
+    "auto_correct_meta_success": "已自動矯正 {{count}} 首歌曲（{{titles}} 個歌名、{{artists}} 個作者）",
+    "auto_correct_meta_no_change": "沒有需要矯正的歌曲名或作者",
+    "auto_correct_meta_fail": "自動矯正失敗：{{reason}}"
   },
   "search_result_page": {
     "search_result_title": "搜尋結果"
@@ -528,7 +534,13 @@
       "merge_aggressive": "含版本標註",
       "merge_info": "已合併 {{groups}} 組，減少 {{count}} 筆",
       "merge_sources": "由 {{count}} 筆同名紀錄合併",
-      "sort_hint": "點擊表頭可排序"
+      "sort_hint": "點擊表頭可排序",
+      "rescan": "矯正歌曲名與歌手名並重新統計",
+      "rescan_confirm": "再點一次確認：將矯正所有歌單並重新統計",
+      "rescan_running": "正在矯正全部歌單並重新統計…",
+      "rescan_success": "已掃描 {{sheets}} 個歌單 / {{unique}} 首歌曲：矯正 {{count}} 首（歌名 {{titles}}、歌手 {{artists}}）；統計合併 {{merged}} 筆、重新整理名字 {{renamed}} 筆",
+      "rescan_no_change": "已掃描 {{sheets}} 個歌單 / {{unique}} 首歌曲，沒有需要矯正的歌曲名或歌手名；統計已按目前名字重新核對",
+      "rescan_fail": "矯正並重新統計失敗：{{reason}}"
     },
     "visualization_usage": {
       "title": "使用強度",

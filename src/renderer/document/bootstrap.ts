@@ -24,6 +24,7 @@ import { setupSleepTimer } from "@renderer/core/sleep-timer";
 import { setupLastFmScrobbler } from "@renderer/core/lastfm-scrobbler";
 import { setupPlayStats } from "@renderer/core/play-stats";
 import { setupTitleCorpus, installTrackTitleBridge } from "@renderer/core/track-title";
+import { installMetaCorrectBridge } from "@renderer/core/music-meta/correct";
 import { setupAbLoop } from "@renderer/core/ab-loop";
 import { installStage0Probe } from "@renderer/core/stage0-probe";
 import { installAudioQualityBridge } from "@renderer/core/audio-quality";
@@ -61,6 +62,8 @@ export default async function () {
     setupTitleCorpus();
     // 歌名解析只读诊断桥：供 CDP 验收检查语料库与解析结果
     installTrackTitleBridge();
+    // 自动矫正诊断桥：预演决策 / 真机验收批量链路（写当前实例 userData）
+    installMetaCorrectBridge();
     setupPlayStats();
     // AB 片段循环：只订阅进度事件 + 公开 seekTo 命令，不碰音频链路
     setupAbLoop();

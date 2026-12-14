@@ -1,10 +1,12 @@
 import "./index.scss";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { toast } from "react-toastify";
 import {
     clearPlayStats,
     usePlayStats,
 } from "@renderer/core/play-stats";
+import { autoCorrectAllAndRescan } from "@renderer/core/music-meta/correct";
 import {
     TOP_TRACKS_LIMIT,
     TOP_TRACKS_PAGE_SIZE,
@@ -38,6 +40,8 @@ export default function PlayStats() {
     const { t } = useTranslation();
     const stats = usePlayStats();
     const [confirming, setConfirming] = useState(false);
+    const [rescanConfirming, setRescanConfirming] = useState(false);
+    const [rescanning, setRescanning] = useState(false);
     const [page, setPage] = useState(1);
     const [sortKey, setSortKey] = useState<TrackSortKey>("playCount");
     const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
@@ -65,6 +69,63 @@ export default function PlayStats() {
             );
         }
         setPage(1);
+    }
+
+    async function handleRescan() {
+        if (rescanning) {
+            return;
+        }
+        if (!rescanConfirming) {
+            setRescanConfirming(true);
+            setTimeout(() => setRescanConfirming(false), 4000);
+            return;
+        }
+        setRescanConfirming(false);
+        setRescanning(true);
+        const loading = toast.info(t("settings.play_stats.rescan_running"), {
+            autoClose: false,
+            closeOnClick: false,
+        });
+        try {
+            const { correct, rescan } = await autoCorrectAllAndRescan();
+            toast.dismiss(loading);
+            const base = {
+                sheets: correct.sheets,
+                unique: correct.uniqueTracks,
+            };
+            if (!correct.corrected) {
+                toast.info(
+                    t("settings.play_stats.rescan_no_change", base),
+                );
+                return;
+            }
+            toast.success(
+                t("settings.play_stats.rescan_success", {
+                    ...base,
+                    count: correct.corrected,
+                    titles: correct.titleCount,
+                    artists: correct.artistCount,
+                    merged: rescan?.mergedAway ?? 0,
+                    renamed: rescan?.renamedCount ?? 0,
+                }),
+            );
+        } catch (e) {
+            toast.dismiss(loading);
+            toast.error(
+                t("settings.play_stats.rescan_fail", {
+                    reason: e?.message ?? "",
+                }),
+            );
+        } finally {
+            setRescanning(false);
+        }
+    }
+
+    let rescanLabel = t("settings.play_stats.rescan");
+    if (rescanning) {
+        rescanLabel = t("settings.play_stats.rescan_running");
+    } else if (rescanConfirming) {
+        rescanLabel = t("settings.play_stats.rescan_confirm");
     }
 
     const cards: IPeriodCard[] = [
@@ -244,6 +305,19 @@ export default function PlayStats() {
                 <span className="play-stats-privacy">
                     {t("settings.play_stats.privacy_hint")}
                 </span>
+                <div
+                    className={`play-stats-rescan${
+                        rescanConfirming ? " play-stats-rescan--confirm" : ""
+                    }`}
+                    role="button"
+                    data-type="normalButton"
+                    aria-busy={rescanning}
+                    onClick={() => {
+                        void handleRescan();
+                    }}
+                >
+                    {rescanLabel}
+                </div>
                 <div
                     className="play-stats-clear"
                     role="button"

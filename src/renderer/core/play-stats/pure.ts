@@ -543,3 +543,120 @@ export function sortTracks<T extends ITrackStat>(
         return cmp !== 0 ? cmp * dir : trackTieBreak(a, b);
     });
 }
+
+// ------------------------------------------------ 矫正后重建统计（持久化口径）
+
+/** 名字解析结果，由装配层注入（尊重 music-meta 覆盖 + 语料库） */
+export interface INameResolution {
+    title: string;
+    artist: string;
+}
+
+export interface IStatsRebuildResult {
+    /** 重建后的完整统计（可直接替换持久化数据） */
+    stats: IPlayStatsData;
+    /** 重建前的曲目条数 */
+    beforeCount: number;
+    /** 重建后的曲目条数 */
+    afterCount: number;
+    /** 歌名或歌手被刷新（矫正）的条目数 */
+    renamedCount: number;
+    /** 发生合并的分组数 */
+    mergedGroups: number;
+    /** 因合并减少的条目数 */
+    mergedAway: number;
+}
+
+/**
+ * 矫正后重建播放统计（零依赖纯函数）。
+ *
+ * 两步：
+ * 1. 用 `resolve(track)` 把每条历史记录的名字刷新到矫正后的值；
+ *    resolve 由装配层注入（读 music-meta 覆盖 + 歌名词料库）。
+ * 2. 按「歌名 + 歌手名都相同」把记录合并成一条，口径与展示层 normal 档一致：
+ *    playCount / totalSeconds 求和、lastPlayedAt 取最大，
+ *    显示名取组内播放次数最多的代表条目（矫正后的名字）。
+ *
+ * 约束：
+ * - 按日聚合 days 原样保留（重算歌名不改变每日总量，历史趋势不丢）；
+ * - 无标题记录不与其他记录合并（同 mergeGroupKey 的 solo 规则）；
+ * - resolve 返回空串时回退到原值，绝不因矫正把历史名字清掉。
+ */
+export function rebuildStatsAfterCorrection(
+    stats: IPlayStatsData,
+    resolve: (track: ITrackStat) => INameResolution,
+    now: number,
+): IStatsRebuildResult {
+    const source = Object.values(stats.tracks);
+    const groups = new Map<string, ITrackStat[]>();
+    let renamedCount = 0;
+
+    for (const track of source) {
+        const resolved = resolve(track) ?? { title: "", artist: "" };
+        const newTitle = asString(resolved.title) || track.title;
+        const newArtist = asString(resolved.artist) || track.artist;
+        if (newTitle !== track.title || newArtist !== track.artist) {
+            renamedCount++;
+        }
+        const refreshed: ITrackStat = {
+            ...track,
+            title: newTitle,
+            artist: newArtist,
+        };
+        const key = mergeGroupKey(refreshed, false);
+        const group = groups.get(key);
+        if (group) {
+            group.push(refreshed);
+        } else {
+            groups.set(key, [refreshed]);
+        }
+    }
+
+    const tracks: Record<string, ITrackStat> = {};
+    let mergedGroups = 0;
+    for (const group of groups.values()) {
+        if (group.length > 1) {
+            mergedGroups++;
+        }
+        const representative = group
+            .slice()
+            .sort(
+                (a, b) =>
+                    b.playCount - a.playCount ||
+                    b.totalSeconds - a.totalSeconds ||
+                    b.lastPlayedAt - a.lastPlayedAt ||
+                    trackTieBreak(a, b),
+            )[0];
+        let playCount = 0;
+        let totalSeconds = 0;
+        let lastPlayedAt = 0;
+        for (const item of group) {
+            playCount += Math.floor(nonNegative(item.playCount));
+            totalSeconds = round2(totalSeconds + nonNegative(item.totalSeconds));
+            lastPlayedAt = Math.max(lastPlayedAt, nonNegative(item.lastPlayedAt));
+        }
+        tracks[makeTrackKey(representative.platform, representative.id)] = {
+            platform: representative.platform,
+            id: representative.id,
+            title: representative.title,
+            artist: representative.artist,
+            playCount,
+            totalSeconds,
+            lastPlayedAt,
+        };
+    }
+
+    return {
+        stats: {
+            version: PLAY_STATS_VERSION,
+            updatedAt: now,
+            tracks,
+            days: { ...stats.days },
+        },
+        beforeCount: source.length,
+        afterCount: Object.keys(tracks).length,
+        renamedCount,
+        mergedGroups,
+        mergedAway: source.length - Object.keys(tracks).length,
+    };
+}

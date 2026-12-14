@@ -56,6 +56,11 @@ export interface IPlayStatsRuntime {
     flush(): void;
     /** 清空全部统计并持久化 */
     clear(): void;
+    /**
+     * 矫正后整体替换统计：先结算当前累计，避免丢失正在播放的秒数，
+     * 再用新数据覆盖内存与持久化。不重置正在播放的曲目基准。
+     */
+    replace(next: IPlayStatsData): void;
     getSnapshot(): IPlayStatsData;
 }
 
@@ -138,6 +143,15 @@ export function createPlayStatsRuntime(
         persistNow();
     }
 
+    function replace(next: IPlayStatsData) {
+        // 先结算当前累计，避免矫正丢失正在播放、尚未落盘的秒数
+        settle();
+        data = normalizeStats(next);
+        dirty = true;
+        deps.onChange(data);
+        persistNow();
+    }
+
     async function start() {
         if (started) {
             return;
@@ -212,6 +226,7 @@ export function createPlayStatsRuntime(
         settle,
         flush,
         clear,
+        replace,
         getSnapshot: () => data,
     };
 }

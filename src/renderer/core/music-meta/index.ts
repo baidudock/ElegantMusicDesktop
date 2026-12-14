@@ -117,3 +117,44 @@ export async function clearMusicMeta(musicItem: IMusic.IMusicItem) {
     metaMap.delete(key);
     notify();
 }
+
+/**
+ * 批量写入覆盖信息（语义与 setMusicMeta 完全一致）。
+ *
+ * 自动矫正可能一次处理整个歌单，逐条 notify 会让所有订阅 useMusicMeta
+ * 的组件重渲染上百次；这里全部写完后只通知一次。
+ */
+export async function setMusicMetaBatch(
+    entries: Array<{
+        musicItem: IMusic.IMusicItem;
+        override: Partial<Record<IMetaField, string>>;
+    }>,
+) {
+    let dirty = false;
+    for (const { musicItem, override } of entries) {
+        const key = getMediaPrimaryKey(musicItem);
+        const merged: IMusic.IMusicMetaItem = {
+            platform: musicItem.platform,
+            id: musicItem.id,
+        };
+        let changed = false;
+        metaFields.forEach((field) => {
+            const value = override[field];
+            if (value !== undefined) {
+                merged[field] = value;
+                changed = true;
+            }
+        });
+        if (changed) {
+            await songStore.meta.put(merged);
+            metaMap.set(key, merged);
+        } else {
+            await songStore.meta.remove(musicItem.platform, musicItem.id);
+            metaMap.delete(key);
+        }
+        dirty = true;
+    }
+    if (dirty) {
+        notify();
+    }
+}

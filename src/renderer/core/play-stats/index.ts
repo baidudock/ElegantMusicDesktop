@@ -23,7 +23,12 @@ import {
 } from "@/renderer/utils/user-perference";
 import { resolveMusicItem } from "@renderer/core/track-title";
 
-import { emptyStats, type IPlayStatsData } from "./pure.ts";
+import {
+    emptyStats,
+    rebuildStatsAfterCorrection,
+    type IPlayStatsData,
+    type IStatsRebuildResult,
+} from "./pure.ts";
 import {
     createPlayStatsRuntime,
     type IPlayStatsRuntime,
@@ -112,6 +117,28 @@ export function setupPlayStats(): IPlayStatsRuntime {
 
     void runtime.start();
     return runtime;
+}
+
+/**
+ * 矫正后重新统计：用与播放栏一致的 `resolveMusicItem` 口径刷新每条历史记录
+ * 的歌名 / 歌手，再把「歌名 + 歌手名都相同」的记录合并，整体替换并写盘。
+ * 供「全库矫正」流程在矫正完成后调用，也可单独触发。
+ */
+export function rescanPlayStats(): IStatsRebuildResult | null {
+    if (!runtime) {
+        return null;
+    }
+    const current = runtime.getSnapshot();
+    const result = rebuildStatsAfterCorrection(
+        current,
+        (track) => {
+            const effective = resolveMusicItem(track as IMusic.IMusicItem);
+            return { title: effective.title, artist: effective.artist };
+        },
+        Date.now(),
+    );
+    runtime.replace(result.stats);
+    return result;
 }
 
 /** 设置页「清空统计」按钮 */

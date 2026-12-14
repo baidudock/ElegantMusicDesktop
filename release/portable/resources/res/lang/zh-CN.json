@@ -46,6 +46,8 @@
     "media_type_lyric": "歌词",
     "media_type_comment": "评论",
     "media_title": "标题",
+    "media_title_column": "歌曲",
+    "media_type_artist_column": "歌手",
     "media_platform": "来源",
     "media_duration": "时长",
     "media_create_at": "创建时间",
@@ -137,7 +139,11 @@
     "fix_duration": "校正时长",
     "fix_duration_success": "时长已校正为 {{duration}}",
     "fix_duration_fail": "校正时长失败：{{reason}}",
-    "fix_duration_unknown": "没能拿到这首歌的时长，播放一次就会自动校正"
+    "fix_duration_unknown": "没能拿到这首歌的时长，播放一次就会自动校正",
+    "auto_correct_meta": "自动矫正歌曲名和歌手名",
+    "auto_correct_meta_success": "已自动矫正 {{count}} 首歌曲（{{titles}} 个歌名、{{artists}} 个作者）",
+    "auto_correct_meta_no_change": "没有需要矫正的歌曲名或作者",
+    "auto_correct_meta_fail": "自动矫正失败：{{reason}}"
   },
   "search_result_page": {
     "search_result_title": "的搜索结果"
@@ -528,7 +534,13 @@
       "merge_aggressive": "含版本标注",
       "merge_info": "已合并 {{groups}} 组，减少 {{count}} 条",
       "merge_sources": "由 {{count}} 条同名记录合并",
-      "sort_hint": "点击表头可排序"
+      "sort_hint": "点击表头可排序",
+      "rescan": "矫正歌曲名与歌手名并重新统计",
+      "rescan_confirm": "再点一次确认：将矫正所有歌单并重新统计",
+      "rescan_running": "正在矫正全部歌单并重新统计…",
+      "rescan_success": "已扫描 {{sheets}} 个歌单 / {{unique}} 首歌曲：矫正 {{count}} 首（歌名 {{titles}}、歌手 {{artists}}）；统计合并 {{merged}} 条、刷新名字 {{renamed}} 条",
+      "rescan_no_change": "已扫描 {{sheets}} 个歌单 / {{unique}} 首歌曲，没有需要矫正的歌曲名或歌手名；统计已按当前名字重新核对",
+      "rescan_fail": "矫正并重新统计失败：{{reason}}"
     },
     "visualization_usage": {
       "title": "使用强度",
