@@ -328,4 +328,25 @@ describe("resolveEffectiveMusic：统一出口", () => {
         assert.equal(r.originalTitle, "《Viva La Vida》动态歌词排版字幕");
         assert.equal(r.originalArtist, "Coldplay");
     });
+
+    it("显式清空歌手（metaArtist 为空字符串）时不被原始值覆盖", () => {
+        const r = resolveEffectiveMusic("Because I Love You", "全球典藏音乐", {
+            metaTitle: "Because I Love You",
+            metaArtist: "",
+            corpus,
+        });
+        assert.equal(r.source, "meta");
+        assert.equal(r.title, "Because I Love You");
+        assert.equal(r.artist, "");
+        assert.equal(r.originalArtist, "全球典藏音乐");
+    });
+
+    it("未设置 metaArtist（undefined）时仍回退到原始歌手", () => {
+        const r = resolveEffectiveMusic("某歌", "某歌手", {
+            metaTitle: "我改的歌名",
+            corpus,
+        });
+        assert.equal(r.source, "meta");
+        assert.equal(r.artist, "某歌手");
+    });
 });

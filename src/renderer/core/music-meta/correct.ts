@@ -15,10 +15,14 @@ import { getMediaPrimaryKey } from "@/common/media-util";
 import { getMusicMeta, setMusicMetaBatch } from "@/renderer/core/music-meta";
 import { exportAllSheetDetails } from "@renderer/core/music-sheet/frontend";
 import {
+    corpusArtistFor,
     getTitleCorpus,
     refreshTitleCorpus,
 } from "@renderer/core/track-title";
-import { resolveEffectiveMusic } from "@renderer/core/track-title/pure.ts";
+import {
+    artistScore,
+    resolveEffectiveMusic,
+} from "@renderer/core/track-title/pure.ts";
 import {
     getPlayStatsSnapshot,
     rescanPlayStats,
@@ -57,16 +61,38 @@ export function decideAutoCorrect(
     musicItem: IMusic.IMusicItem,
 ): ICorrectionDecision {
     const meta = getMusicMeta(musicItem);
-    const effective = resolveEffectiveMusic(musicItem.title, musicItem.artist, {
+    const rawTitle = musicItem.title;
+    const rawArtist = musicItem.artist;
+    const effective = resolveEffectiveMusic(rawTitle, rawArtist, {
         // 显式动作强制开启；语料库与 meta 仍然照常参与
         enabled: true,
         metaTitle: meta?.title,
         metaArtist: meta?.artist,
         corpus: getTitleCorpus(),
     });
+
+    // 噪声歌手清空判定：歌名可信 + 原歌手是噪声名 + 语料确实没给出可信歌手 +
+    // 用户没手动改过歌手。四者同时满足才清空。
+    // 注意：resolveEffectiveMusic 在 meta 命中时不再查语料，所以「语料有无干净
+    // 歌手」必须单独用 corpusArtistFor 查，不能看 effective.artist（它会回退原值）。
+    // 全库矫正数据源已套用 meta，历史矫正过的条目 rawTitle 就是干净歌名，
+    // 此时靠 source==="meta" 识别歌名可信，不能只看 title 是否变化。
+    const titleTrusted =
+        effective.source === "meta" ||
+        (!!effective.title && effective.title !== String(rawTitle ?? ""));
+    const artistIsNoise = artistScore(rawArtist, effective.title) < 0.8;
+    const corpusArtist = corpusArtistFor(effective.title || rawTitle);
+    const userSetArtist = typeof meta?.artist === "string" && meta.artist.trim() !== "";
+    const clearNoiseArtist = !!(
+        titleTrusted &&
+        !userSetArtist &&
+        artistIsNoise &&
+        !corpusArtist // 语料没有可信替代歌手
+    );
+
     return decideMusicMetaCorrection({
-        rawTitle: musicItem.title,
-        rawArtist: musicItem.artist,
+        rawTitle,
+        rawArtist,
         effectiveTitle: effective.title,
         effectiveArtist: effective.artist,
         existing: meta
@@ -76,6 +102,7 @@ export function decideAutoCorrect(
                 album: meta.album,
             }
             : null,
+        clearNoiseArtist,
     });
 }
 

@@ -522,13 +522,18 @@ export function resolveEffectiveMusic(
     const originalTitle = toText(rawTitle);
     const originalArtist = cleanArtist(rawArtist);
     const enabled = options.enabled !== false;
+    // 区分「字段没设置」与「显式清空为空字符串」：自动矫正会把明显的噪声歌手
+    // （如「全球典藏音乐」）清空为 ""，此时必须让 "" 生效，不能用 || 回退到
+    // 原始噪声值，否则表现为「写了覆盖但显示没变」。undefined 才表示未设置。
+    const hasMetaTitle = options.metaTitle !== undefined && options.metaTitle !== null;
+    const hasMetaArtist = options.metaArtist !== undefined && options.metaArtist !== null;
     const metaTitle = toText(options.metaTitle);
     const metaArtist = cleanArtist(options.metaArtist);
 
-    if (metaTitle || metaArtist) {
+    if (hasMetaTitle || hasMetaArtist) {
         return {
-            title: metaTitle || originalTitle,
-            artist: metaArtist || originalArtist,
+            title: hasMetaTitle ? metaTitle : originalTitle,
+            artist: hasMetaArtist ? metaArtist : originalArtist,
             originalTitle,
             originalArtist,
             source: "meta",

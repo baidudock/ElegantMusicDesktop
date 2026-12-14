@@ -17,11 +17,24 @@ import { getMusicMeta } from "@renderer/core/music-meta";
 
 import {
     buildTitleCorpus,
+    extractTrackTitle,
     resolveEffectiveMusic,
+    resolveTitleCorpus,
     type ICorpusEntry,
     type IEffectiveMusic,
     type ITitleCorpus,
 } from "./pure.ts";
+
+/**
+ * 只读取证：语料库能否为这首歌给出可信歌手（不含 meta、不含开关）。
+ * 供自动矫正判断「歌手是噪声且语料确实没有候选」使用——resolveEffectiveMusic
+ * 在 meta 命中时不再查语料，无法回答这个问题，故单独查一次。
+ */
+export function corpusArtistFor(title: unknown): string {
+    const extracted = extractTrackTitle(String(title ?? ""));
+    const hit = resolveTitleCorpus(corpus, extracted.title);
+    return hit?.artist ?? "";
+}
 
 /** 语料版本号：每次重建 +1，供界面订阅 */
 const corpusVersionStore = new Store<number>(0);

@@ -102,7 +102,7 @@ export default function EditMusicMeta(props: IProps) {
                 <div className="edit-music-meta-body">
                     <div className="edit-music-meta-item">
                         <div className="label">
-                            {t("media.media_title")}
+                            {t("media.media_title_column")}
                         </div>
                         <input
                             autoFocus
@@ -114,7 +114,7 @@ export default function EditMusicMeta(props: IProps) {
                     </div>
                     <div className="edit-music-meta-item">
                         <div className="label">
-                            {t("media.media_type_artist")}
+                            {t("media.media_type_artist_column")}
                         </div>
                         <input
                             value={artist}

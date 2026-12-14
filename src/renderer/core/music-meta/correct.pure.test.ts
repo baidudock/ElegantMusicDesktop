@@ -174,4 +174,68 @@ describe("decideMusicMetaCorrection", () => {
         assert.equal(decide({}).reason, "unchanged");
         assert.equal(decide({ existing: null }).override, null);
     });
+
+    describe("清空噪声歌手", () => {
+        it("歌名已矫正 + 噪声歌手无候选 → 写入 artist 空字符串", () => {
+            const r = decide({
+                rawTitle: "奥斯卡金曲！《Because I Love You》百听不厌",
+                rawArtist: "全球典藏音乐",
+                effectiveTitle: "Because I Love You",
+                effectiveArtist: "全球典藏音乐", // 解析回退成原值，无干净候选
+                existing: { title: "Because I Love You" },
+                clearNoiseArtist: true,
+            });
+            assert.equal(r.reason, "corrected");
+            assert.deepEqual(r.changedFields, ["artist"]);
+            assert.equal(r.override?.artist, "");
+        });
+
+        it("未置 clearNoiseArtist 时不写盘（保持旧契约）", () => {
+            const r = decide({
+                rawTitle: "干净歌名",
+                rawArtist: "全球典藏音乐",
+                effectiveTitle: "干净歌名",
+                effectiveArtist: "全球典藏音乐",
+            });
+            assert.equal(r.reason, "unchanged");
+            assert.equal(r.override, null);
+        });
+
+        it("用户手动改过的歌手绝不清空", () => {
+            const r = decide({
+                rawTitle: "干净歌名",
+                rawArtist: "全球典藏音乐",
+                effectiveTitle: "干净歌名",
+                effectiveArtist: "我指定的歌手", // 真实流程里 meta 歌手优先
+                existing: { artist: "我指定的歌手" },
+                clearNoiseArtist: true,
+            });
+            assert.equal(r.reason, "unchanged");
+            assert.equal(r.override, null);
+        });
+
+        it("幂等：已有空 artist 覆盖不再写盘", () => {
+            const r = decide({
+                rawTitle: "干净歌名",
+                rawArtist: "全球典藏音乐",
+                effectiveTitle: "干净歌名",
+                effectiveArtist: "全球典藏音乐",
+                existing: { artist: "" },
+                clearNoiseArtist: true,
+            });
+            assert.equal(r.reason, "unchanged");
+            assert.equal(r.override, null);
+        });
+
+        it("本来就空歌手无需写盘", () => {
+            const r = decide({
+                rawTitle: "干净歌名",
+                rawArtist: "",
+                effectiveTitle: "干净歌名",
+                effectiveArtist: "",
+                clearNoiseArtist: true,
+            });
+            assert.equal(r.reason, "unchanged");
+        });
+    });
 });
