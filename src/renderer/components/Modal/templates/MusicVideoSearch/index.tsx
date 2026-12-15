@@ -12,12 +12,18 @@ import { hideModal } from "../..";
 import { showMVPlayer } from "../MVPlayer/store";
 import { getMediaPrimaryKey, isSameMedia } from "@/common/media-util";
 import { applyMusicMeta } from "@/renderer/core/music-meta";
-import { clearMusicMv, setMusicMv, useMusicMv } from "@/renderer/core/music-mv";
+import { clearMusicMv, setMusicMv, useMusicMv } from "@renderer/core/music-mv";
+import { getSongForMvMatch, searchMvCandidates } from "@renderer/core/mv-match";
+import { rankMvCandidates } from "@renderer/core/mv-match/pure.ts";
 import trackPlayer from "@renderer/core/track-player";
 import SvgAsset from "@/renderer/components/SvgAsset";
 
 interface IProps {
     musicItem?: IMusic.IMusicItem;
+    /** 自动匹配低置信度时带过来的候选，省掉一次重复检索 */
+    initialItems?: IMusic.IMusicItem[];
+    /** 由自动匹配流程打开：显示「请手动选择」提示 */
+    autoMatchHint?: boolean;
 }
 
 function formatDuration(duration?: number | null) {
@@ -30,7 +36,7 @@ function formatDuration(duration?: number | null) {
 }
 
 export default function MusicVideoSearch(props: IProps) {
-    const { musicItem } = props;
+    const { musicItem, initialItems, autoMatchHint } = props;
     const { t } = useTranslation();
     /** 展示用：套用用户手动改过的信息，插件调用仍用原始条目 */
     const displayItem = useMemo(
@@ -48,6 +54,8 @@ export default function MusicVideoSearch(props: IProps) {
         null,
     );
     const inputRef = useRef<HTMLInputElement>(null);
+    /** initialItems 只吃一次，之后换关键词就走真实检索 */
+    const initialAppliedRef = useRef(false);
 
     /** 默认检索词：歌名 + 作者 */
     const defaultKeyword = useMemo(() => {
@@ -60,6 +68,7 @@ export default function MusicVideoSearch(props: IProps) {
     useEffect(() => {
         setKeyword(defaultKeyword);
         setSubmittedKeyword(null);
+        initialAppliedRef.current = false;
     }, [defaultKeyword]);
 
     const plugins = useSupportedPlugin("getMusicVideoCandidates");
@@ -73,6 +82,17 @@ export default function MusicVideoSearch(props: IProps) {
     const mvMap = useMusicMv();
     const boundMv = musicItem ? mvMap[getMediaPrimaryKey(musicItem)] : undefined;
 
+    /** 匹配用的歌曲信息（含用户改过的名字与实测时长） */
+    const song = useMemo(
+        () => (musicItem ? getSongForMvMatch(musicItem) : null),
+        [musicItem?.platform, musicItem?.id],
+    );
+    /** 候选按匹配度排序，并附上分数，供人工改选时参考 */
+    const ranked = useMemo(
+        () => rankMvCandidates(song ?? {}, items),
+        [song, items],
+    );
+
     useEffect(() => {
         let canceled = false;
         const target = musicItem;
@@ -84,41 +104,33 @@ export default function MusicVideoSearch(props: IProps) {
         setLoading(true);
         setItems([]);
         setEmptyText(null);
+        // 自动匹配低置信度时直接用算好的候选，别再让插件搜一遍
+        if (
+            !initialAppliedRef.current &&
+            submittedKeyword === null &&
+            initialItems?.length
+        ) {
+            initialAppliedRef.current = true;
+            setLoading(false);
+            setItems(initialItems);
+            return;
+        }
         (async () => {
-            const supports = PluginManager.getSupportedPlugin(
-                "getMusicVideoCandidates",
+            const result = await searchMvCandidates(
+                target,
+                submittedKeyword?.trim() || undefined,
             );
-            if (!supports.length) {
-                if (!canceled) {
-                    setLoading(false);
-                    setEmptyText(t("modal.music_video_search_unsupported"));
-                }
-                return;
-            }
-            const settled = await Promise.allSettled(
-                supports.map((plugin) =>
-                    PluginManager.callPluginDelegateMethod(
-                        { platform: plugin.platform, hash: plugin.hash },
-                        "getMusicVideoCandidates",
-                        target,
-                        1,
-                        submittedKeyword?.trim() || undefined,
-                    ),
-                ),
-            );
-            const merged: IMusic.IMusicItem[] = [];
-            for (const result of settled) {
-                if (result.status === "fulfilled" && result.value?.data) {
-                    merged.push(...result.value.data);
-                }
-            }
             if (canceled) {
                 return;
             }
             setLoading(false);
-            setItems(merged);
-            if (!merged.length) {
-                setEmptyText(t("modal.music_video_search_empty"));
+            setItems(result.items);
+            if (!result.items.length) {
+                setEmptyText(
+                    result.pluginCount
+                        ? t("modal.music_video_search_empty")
+                        : t("modal.music_video_search_unsupported"),
+                );
             }
         })();
         return () => {
@@ -193,11 +205,17 @@ export default function MusicVideoSearch(props: IProps) {
                         </span>
                     ) : null}
                 </div>
+                {autoMatchHint ? (
+                    <div className="video-search-hint">
+                        {t("modal.music_video_search_auto_match_low")} ·{" "}
+                        {t("modal.music_video_search_sorted")}
+                    </div>
+                ) : null}
                 <div className="video-search-body">
                     {loading ? (
                         <Loading></Loading>
-                    ) : items.length ? (
-                        items.map((item) => {
+                    ) : ranked.length ? (
+                        ranked.map(({ item, score }, index) => {
                             const duration = formatDuration(item.duration);
                             const isBound =
                                 !!boundMv &&
@@ -219,7 +237,7 @@ export default function MusicVideoSearch(props: IProps) {
                                         ) {
                                             trackPlayer.playMusic(musicItem);
                                         }
-                                        // 记住挑过的 MV，下次直接看同一个
+                                        // 记住挑过的 MV（人工改选会覆盖自动匹配结果）
                                         if (musicItem) {
                                             setMusicMv(musicItem, item).catch(
                                                 console.error,
@@ -244,6 +262,23 @@ export default function MusicVideoSearch(props: IProps) {
                                         </div>
                                     </div>
                                     <div className="video-tags">
+                                        {index === 0 && score.confident ? (
+                                            <div className="recommended-tag">
+                                                {t(
+                                                    "modal.music_video_search_recommended",
+                                                )}
+                                            </div>
+                                        ) : null}
+                                        <div className="match-score-tag">
+                                            {t(
+                                                "modal.music_video_search_match_score",
+                                                {
+                                                    score: Math.round(
+                                                        score.score * 100,
+                                                    ),
+                                                },
+                                            )}
+                                        </div>
                                         {item.isOfficialMv ? (
                                             <div className="official-tag">
                                                 {t(

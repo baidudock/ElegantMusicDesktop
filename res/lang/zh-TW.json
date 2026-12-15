@@ -143,7 +143,8 @@
     "auto_correct_meta": "自動矯正歌曲名與歌手名",
     "auto_correct_meta_success": "已自動矯正 {{count}} 首歌曲（{{titles}} 個歌名、{{artists}} 位歌手）",
     "auto_correct_meta_no_change": "沒有需要矯正的歌曲名或作者",
-    "auto_correct_meta_fail": "自動矯正失敗：{{reason}}"
+    "auto_correct_meta_fail": "自動矯正失敗：{{reason}}",
+    "auto_match_mv": "自動匹配 MV"
   },
   "search_result_page": {
     "search_result_title": "搜尋結果"
@@ -322,7 +323,8 @@
     "auto_bilingual_matching": "正在匹配雙語字幕…",
     "auto_bilingual_matched": "已匹配雙語字幕（{{count}} 行）",
     "auto_bilingual_notfound": "找不到雙語字幕，點擊重試",
-    "auto_bilingual_disabled": "自動匹配雙語字幕已關閉（可在設定-歌詞中開啟）"
+    "auto_bilingual_disabled": "自動匹配雙語字幕已關閉（可在設定-歌詞中開啟）",
+    "auto_match_mv": "自動匹配 MV"
   },
   "bottom_loading_state": {
     "reached_end": "~~~ 沒有更多了 ~~~",
@@ -483,7 +485,14 @@
     "update_auto_install": "下載完成後將自動結束並覆蓋安裝，無需手動操作。",
     "update_no_digest_title": "該版本缺少校驗摘要，無法自動安裝",
     "update_no_digest_desc": "發布頁沒有提供 SHA256 校驗值，無法確認下載檔案的完整性，因此已停用一鍵更新。請到發布頁手動下載安裝。",
-    "update_digest_label": "校驗值 (SHA256)："
+    "update_digest_label": "校驗值 (SHA256)：",
+    "music_video_search_recommended": "推薦",
+    "music_video_search_match_score": "匹配度 {{score}}%",
+    "music_video_search_sorted": "依匹配度排序",
+    "music_video_search_auto_matching": "正在自動匹配 MV…",
+    "music_video_search_auto_matched": "已自動匹配 MV：{{title}}（{{score}}%，點擊改選）",
+    "music_video_search_auto_match_low": "沒有足夠可信的 MV，請手動選擇",
+    "music_video_search_auto_match_fail": "自動匹配 MV 失敗：{{reason}}"
   },
   "panel": {
     "play_list_song_num": "播放清單（{{number}} 首歌曲）",

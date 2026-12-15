@@ -63,6 +63,13 @@
     }
   }
 
+  & .video-search-hint {
+    padding: 2px 24px 4px;
+    font-size: 0.85rem;
+    opacity: 0.75;
+    color: var(--primaryColor);
+  }
+
   & .video-search-body {
     flex: 1;
     min-height: 0;
@@ -118,6 +125,16 @@
         align-items: center;
         gap: 8px;
         flex-shrink: 0;
+
+        & .recommended-tag {
+          font-size: 0.9rem;
+          color: var(--successColor);
+        }
+
+        & .match-score-tag {
+          font-size: 0.9rem;
+          opacity: 0.7;
+        }
 
         & .in-use-tag {
           font-size: 0.9rem;

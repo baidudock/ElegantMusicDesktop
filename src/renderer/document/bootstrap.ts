@@ -26,6 +26,8 @@ import { setupPlayStats } from "@renderer/core/play-stats";
 import { setupTitleCorpus, installTrackTitleBridge } from "@renderer/core/track-title";
 import { installMetaCorrectBridge } from "@renderer/core/music-meta/correct";
 import { installBilingualBridge } from "@renderer/core/bilingual-lyric";
+import { installMvMatchBridge } from "@renderer/core/mv-match";
+import "@renderer/core/mv-match/run";
 import { setupAbLoop } from "@renderer/core/ab-loop";
 import { installStage0Probe } from "@renderer/core/stage0-probe";
 import { installAudioQualityBridge } from "@renderer/core/audio-quality";
@@ -67,6 +69,8 @@ export default async function () {
     installMetaCorrectBridge();
     // 双语字幕自动匹配诊断桥：预演对齐 / 真机验收详情页双语渲染
     installBilingualBridge();
+    // MV 自动匹配桥：只读评分/预演 + 真机验收用的完整动作
+    installMvMatchBridge();
     setupPlayStats();
     // AB 片段循环：只订阅进度事件 + 公开 seekTo 命令，不碰音频链路
     setupAbLoop();

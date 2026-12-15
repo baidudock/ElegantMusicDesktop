@@ -143,7 +143,8 @@
     "auto_correct_meta": "Auto-correct title and artist",
     "auto_correct_meta_success": "Auto-corrected {{count}} songs ({{titles}} titles, {{artists}} artists)",
     "auto_correct_meta_no_change": "No titles or artists need correcting",
-    "auto_correct_meta_fail": "Auto-correct failed: {{reason}}"
+    "auto_correct_meta_fail": "Auto-correct failed: {{reason}}",
+    "auto_match_mv": "Auto-match MV"
   },
   "search_result_page": {
     "search_result_title": "Search Results for"
@@ -322,7 +323,8 @@
     "auto_bilingual_matching": "Matching bilingual subtitles…",
     "auto_bilingual_matched": "Bilingual subtitles matched ({{count}} lines)",
     "auto_bilingual_notfound": "No bilingual subtitles found, click to retry",
-    "auto_bilingual_disabled": "Auto bilingual matching is off (enable it in Settings > Lyric)"
+    "auto_bilingual_disabled": "Auto bilingual matching is off (enable it in Settings > Lyric)",
+    "auto_match_mv": "Auto-match MV"
   },
   "bottom_loading_state": {
     "reached_end": "~~~ End ~~~",
@@ -483,7 +485,14 @@
     "update_auto_install": "The app will close and overwrite itself once the download finishes. No manual action is needed.",
     "update_no_digest_title": "This release has no checksum, auto-install is disabled",
     "update_no_digest_desc": "The release page provides no SHA256 checksum, so the downloaded file cannot be verified. One-click update is disabled. Please download and install it manually from the release page.",
-    "update_digest_label": "Checksum (SHA256): "
+    "update_digest_label": "Checksum (SHA256): ",
+    "music_video_search_recommended": "Suggested",
+    "music_video_search_match_score": "Match {{score}}%",
+    "music_video_search_sorted": "Sorted by match score",
+    "music_video_search_auto_matching": "Auto-matching MV…",
+    "music_video_search_auto_matched": "Auto-matched MV: {{title}} ({{score}}%) — click to change",
+    "music_video_search_auto_match_low": "No confident MV match; pick one manually",
+    "music_video_search_auto_match_fail": "Auto-match MV failed: {{reason}}"
   },
   "panel": {
     "play_list_song_num": "Playlist ({{number}} songs)",

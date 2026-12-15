@@ -143,7 +143,8 @@
     "auto_correct_meta": "自动矫正歌曲名和歌手名",
     "auto_correct_meta_success": "已自动矫正 {{count}} 首歌曲（{{titles}} 个歌名、{{artists}} 个歌手）",
     "auto_correct_meta_no_change": "没有需要矫正的歌曲名或作者",
-    "auto_correct_meta_fail": "自动矫正失败：{{reason}}"
+    "auto_correct_meta_fail": "自动矫正失败：{{reason}}",
+    "auto_match_mv": "自动匹配 MV"
   },
   "search_result_page": {
     "search_result_title": "的搜索结果"
@@ -322,7 +323,8 @@
     "auto_bilingual_matching": "正在匹配双语字幕…",
     "auto_bilingual_matched": "已匹配双语字幕（{{count}} 行）",
     "auto_bilingual_notfound": "未找到双语字幕，点击重试",
-    "auto_bilingual_disabled": "自动匹配双语字幕已关闭（可在设置-歌词中开启）"
+    "auto_bilingual_disabled": "自动匹配双语字幕已关闭（可在设置-歌词中开启）",
+    "auto_match_mv": "自动匹配 MV"
   },
   "bottom_loading_state": {
     "reached_end": "~~~ 到底啦 ~~~",
@@ -483,7 +485,14 @@
     "update_auto_install": "下载完成后将自动退出并覆盖安装，无需手动操作。",
     "update_no_digest_title": "该版本缺少校验摘要，无法自动安装",
     "update_no_digest_desc": "发布页没有提供 SHA256 校验值，无法确认下载文件的完整性，因此已禁用一键更新。请到发布页手动下载安装。",
-    "update_digest_label": "校验值 (SHA256)："
+    "update_digest_label": "校验值 (SHA256)：",
+    "music_video_search_recommended": "推荐",
+    "music_video_search_match_score": "匹配度 {{score}}%",
+    "music_video_search_sorted": "按匹配度排序",
+    "music_video_search_auto_matching": "正在自动匹配 MV…",
+    "music_video_search_auto_matched": "已自动匹配 MV：{{title}}（{{score}}%），点击改选",
+    "music_video_search_auto_match_low": "没找到足够可信的 MV，请手动选择",
+    "music_video_search_auto_match_fail": "自动匹配 MV 失败：{{reason}}"
   },
   "panel": {
     "play_list_song_num": "播放列表 ({{number}}首)",

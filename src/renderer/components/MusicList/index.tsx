@@ -51,6 +51,7 @@ import {
     useMusicMeta,
 } from "@/renderer/core/music-meta";
 import { autoCorrectMusicMeta } from "@/renderer/core/music-meta/correct";
+import { runAutoMatchMv } from "@renderer/core/mv-match/run";
 import {
     getDisplayDuration,
     normalizeDuration,
@@ -261,6 +262,14 @@ export function showMusicContextMenu(
                 showModal("MusicVideoSearch", {
                     musicItem: musicItems as IMusic.IMusicItem,
                 });
+            },
+        },
+        {
+            title: i18n.t("music_list_context_menu.auto_match_mv"),
+            icon: "sparkles",
+            show: !isArray && !isLocalMusic(musicItems),
+            onClick() {
+                void runAutoMatchMv(musicItems as IMusic.IMusicItem);
             },
         },
         {

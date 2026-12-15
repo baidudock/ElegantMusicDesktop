@@ -16,6 +16,7 @@ import { useSupportedPlugin, usePluginDisplayName } from "@shared/plugin-manager
 import SvgAsset from "@renderer/components/SvgAsset";
 import { applyMusicMeta, useMusicMeta } from "@renderer/core/music-meta";
 import { useMusicMv } from "@renderer/core/music-mv";
+import { runAutoMatchMv } from "@renderer/core/mv-match/run";
 import { getMediaPrimaryKey } from "@/common/media-util";
 import isLocalMusic from "@renderer/utils/is-local-music";
 
@@ -175,6 +176,19 @@ function MusicDetail() {
                                 >
                                     <SvgAsset iconName="film"></SvgAsset>
                                     <span>{t("music_detail.search_mv")}</span>
+                                </div>
+                            ) : null}
+                            {canSearchMv ? (
+                                <div
+                                    className="music-option-button"
+                                    role="button"
+                                    title={t("music_detail.auto_match_mv")}
+                                    onClick={() => {
+                                        void runAutoMatchMv(musicItem);
+                                    }}
+                                >
+                                    <SvgAsset iconName="sparkles"></SvgAsset>
+                                    <span>{t("music_detail.auto_match_mv")}</span>
                                 </div>
                             ) : null}
                             {canEditMeta ? (
