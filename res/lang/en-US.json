@@ -144,6 +144,13 @@
     "auto_correct_meta_success": "Auto-corrected {{count}} songs ({{titles}} titles, {{artists}} artists)",
     "auto_correct_meta_no_change": "No titles or artists need correcting",
     "auto_correct_meta_fail": "Auto-correct failed: {{reason}}",
+    "recognize_artist": "Recognize Artist by Audio",
+    "recognize_artist_running": "Recognizing artist for {{count}} song(s)…",
+    "recognize_artist_success": "Updated artist for {{count}} song(s) by audio recognition",
+    "recognize_artist_partial": "Done: {{applied}} updated, {{failed}} failed, {{skipped}} unchanged",
+    "recognize_artist_no_change": "No artist needs updating",
+    "recognize_artist_no_token": "Please set the audio recognition token (audd.io) in Settings - Lyrics first",
+    "recognize_artist_fail": "Recognition failed for {{reason}} song(s), check the source and service",
     "auto_match_mv": "Auto-match MV"
   },
   "search_result_page": {

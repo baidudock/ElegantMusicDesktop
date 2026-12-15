@@ -144,6 +144,13 @@
     "auto_correct_meta_success": "已自动矫正 {{count}} 首歌曲（{{titles}} 个歌名、{{artists}} 个歌手）",
     "auto_correct_meta_no_change": "没有需要矫正的歌曲名或作者",
     "auto_correct_meta_fail": "自动矫正失败：{{reason}}",
+    "recognize_artist": "通过声音识别歌手",
+    "recognize_artist_running": "正在通过声音识别 {{count}} 首歌的歌手…",
+    "recognize_artist_success": "已通过声音识别更新 {{count}} 首歌的歌手",
+    "recognize_artist_partial": "识别完成：{{applied}} 首已更新，{{failed}} 首失败，{{skipped}} 首无需改动",
+    "recognize_artist_no_change": "没有需要更新的歌手",
+    "recognize_artist_no_token": "请先在设置-歌词中填写声音识别 Token（audd.io）",
+    "recognize_artist_fail": "声音识别失败（{{reason}} 首），请检查音源与识别服务",
     "auto_match_mv": "自动匹配 MV"
   },
   "search_result_page": {

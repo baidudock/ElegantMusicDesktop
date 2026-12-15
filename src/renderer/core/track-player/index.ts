@@ -52,6 +52,7 @@ import {
 } from "@renderer/core/music-full-version";
 import {
     findPlayableSource,
+    seedFallbackResult,
     shouldReplaceQueueItem,
 } from "@renderer/core/source-fallback";
 import { withHardTimeout } from "@renderer/core/source-fallback/timeout";
@@ -1795,7 +1796,8 @@ class TrackPlayer {
                  * 换成了别的平台的版本：队列里的条目也要换 ——
                  * 否则队列里留着一个播不了的条目，用户点「下一首」还会撞上它。
                  *
-                 * 歌单不动（用户收藏的是「这首歌」，不是「这个平台的这个版本」）。
+                 * 歌单里也替换掉（与完整版替换同一口径）：否则下次从歌单播，
+                 * 还拿着原来播不了的条目重新搜一遍。
                  */
                 const fallbackCount = this.sourceFallbackCount;
                 const triedItems = new Set(this.triedFallbackItems);
@@ -1814,6 +1816,11 @@ class TrackPlayer {
                 seekTo: position,
                 autoPlay: true,
             });
+            if (shouldReplaceQueueItem(musicItem, result.musicItem)) {
+                // 本地歌单里的同一首也换掉，下次从歌单播不用重新搜索。
+                // 放在开始播放之后 await：写盘不该挡住出声。
+                await replaceInSheets(musicItem, result.musicItem);
+            }
             toast.info(
                 i18n.t("playback.source_switched", {
                     platform:
@@ -1994,7 +2001,110 @@ class TrackPlayer {
         return isSameMedia(musicItem, this.currentMusic);
     }
 
+    /**
+     * 仅供 CDP 真机验收：触发换源并返回是否成功。
+     * 隔离实例里没有可用插件/网络，验收脚本会先注入可控换源结果再调用它，
+     * 走的是产品同一套队列替换 + 歌单回写逻辑。
+     */
+    public async switchToPlayableSourceForTest(
+        musicItem?: IMusic.IMusicItem | null,
+    ): Promise<boolean> {
+        return await this.switchToPlayableSource(musicItem);
+    }
 }
 
+const trackPlayer = new TrackPlayer();
+export default trackPlayer;
 
-export default new TrackPlayer();
+/**
+ * 换源回写验收诊断桥：仅供 CDP 真机验收（隔离实例）使用。
+ *
+ * 隔离实例没有可用音源插件，无法产生真实换源；验收脚本先 `seed` 注入可控的
+ * 换源结果，再调用 `switch` 走产品同一套「换队列 + 换歌单」逻辑，
+ * 最后用 `sheetItems` / `queueItems` 读回核对。
+ */
+const SOURCE_FALLBACK_BRIDGE = "__elegantMusicSourceFallback";
+
+export interface ISourceFallbackBridge {
+    /** 注入可控换源结果（传 null 清除）；只改内存，不走网络 */
+    seed(
+        result: {
+            musicItem: IMusic.IMusicItem;
+            quality?: IMusic.IQualityKey;
+            mediaSource?: IPlugin.IMediaSourceResult;
+            layer?: string;
+        } | null,
+    ): void;
+    /**
+     * 对指定歌曲触发换源（走产品同一套逻辑）。
+     * 验收里先把它设为当前曲（隔离实例无音源，无法真实取源播放），
+     * 再把当前队列设为 [该曲]，从而命中 switchToPlayableSource 的前置判断。
+     */
+    switch(musicItem: IMusic.IMusicItem): Promise<boolean>;
+    /** 读回某歌单里的条目（平台@id 列表） */
+    sheetItems(sheetId: string): Promise<string[]>;
+    /** 读回某歌单的详情条目（完整对象，供脚本核对歌名/歌手/时长） */
+    sheetDetail(sheetId: string): Promise<IMusic.IMusicItem[]>;
+    /** 读回当前播放队列（平台@id 列表） */
+    queueItems(): Promise<string[]>;
+}
+
+export function installSourceFallbackBridge(): boolean {
+    const root = globalThis as unknown as Record<string, unknown>;
+    if (root[SOURCE_FALLBACK_BRIDGE]) {
+        return false;
+    }
+    const api: ISourceFallbackBridge = {
+        seed(result) {
+            if (!result) {
+                seedFallbackResult(null);
+                return;
+            }
+            seedFallbackResult({
+                musicItem: result.musicItem,
+                quality: result.quality ?? "standard",
+                mediaSource: result.mediaSource ?? {
+                    url: "https://example.invalid/verify.mp3",
+                },
+                layer: (result.layer as never) ?? "cross-platform",
+            });
+        },
+        async switch(musicItem) {
+            // 隔离实例没有可用音源，没法走真实播放把它设为当前曲；
+            // 这里只补前两步的状态准备（队列 + 当前曲），换源本身走产品逻辑。
+            trackPlayer.setMusicQueue([musicItem]);
+            currentMusicStore.setValue(musicItem);
+            return await trackPlayer.switchToPlayableSourceForTest(musicItem);
+        },
+        async sheetItems(sheetId) {
+            // 延迟 require，避免 track-player 顶层多引入 music-sheet 依赖链
+            const { default: MusicSheet } =
+                await import("@renderer/core/music-sheet");
+
+            const list =
+                MusicSheet.frontend
+                    .getAllSheets()
+                    ?.find((sheet) => sheet.id === sheetId)?.musicList ?? [];
+            return list.map((ref) => getMediaPrimaryKey(ref));
+        },
+        async sheetDetail(sheetId) {
+            const { default: MusicSheet } =
+                await import("@renderer/core/music-sheet");
+            const detail =
+                await MusicSheet.frontend.getSheetItemDetail(sheetId);
+            return (detail?.musicList ?? []) as IMusic.IMusicItem[];
+        },
+        async queueItems() {
+            return (trackPlayer.musicQueue ?? []).map((item) =>
+                getMediaPrimaryKey(item),
+            );
+        },
+    };
+    Object.defineProperty(root, SOURCE_FALLBACK_BRIDGE, {
+        value: Object.freeze(api),
+        writable: false,
+        configurable: true,
+        enumerable: false,
+    });
+    return true;
+}

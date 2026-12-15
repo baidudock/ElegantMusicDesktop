@@ -1,6 +1,6 @@
 import { localPluginHash, supportLocalMediaType } from "@/common/constant";
 import MusicSheet from "../core/music-sheet";
-import trackPlayer from "../core/track-player";
+import trackPlayer, { installSourceFallbackBridge } from "../core/track-player";
 import localMusic from "../core/local-music";
 import { setAutoFreeze } from "immer";
 import Downloader from "../core/downloader";
@@ -25,6 +25,7 @@ import { setupLastFmScrobbler } from "@renderer/core/lastfm-scrobbler";
 import { setupPlayStats } from "@renderer/core/play-stats";
 import { setupTitleCorpus, installTrackTitleBridge } from "@renderer/core/track-title";
 import { installMetaCorrectBridge } from "@renderer/core/music-meta/correct";
+import { installArtistRecognitionBridge } from "@renderer/core/music-meta/artist-recognition";
 import { installBilingualBridge } from "@renderer/core/bilingual-lyric";
 import { installMvMatchBridge } from "@renderer/core/mv-match";
 import "@renderer/core/mv-match/run";
@@ -67,10 +68,14 @@ export default async function () {
     installTrackTitleBridge();
     // 自动矫正诊断桥：预演决策 / 真机验收批量链路（写当前实例 userData）
     installMetaCorrectBridge();
+    // 声音识别歌手诊断桥：预演决策 / 真机验收批量识别链路
+    installArtistRecognitionBridge();
     // 双语字幕自动匹配诊断桥：预演对齐 / 真机验收详情页双语渲染
     installBilingualBridge();
     // MV 自动匹配桥：只读评分/预演 + 真机验收用的完整动作
     installMvMatchBridge();
+    // 换源回写诊断桥：真机验收注入可控换源结果并核对歌单/队列
+    installSourceFallbackBridge();
     setupPlayStats();
     // AB 片段循环：只订阅进度事件 + 公开 seekTo 命令，不碰音频链路
     setupAbLoop();

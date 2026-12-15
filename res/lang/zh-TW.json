@@ -144,6 +144,13 @@
     "auto_correct_meta_success": "已自動矯正 {{count}} 首歌曲（{{titles}} 個歌名、{{artists}} 位歌手）",
     "auto_correct_meta_no_change": "沒有需要矯正的歌曲名或作者",
     "auto_correct_meta_fail": "自動矯正失敗：{{reason}}",
+    "recognize_artist": "透過聲音辨識歌手",
+    "recognize_artist_running": "正在透過聲音辨識 {{count}} 首歌的歌手…",
+    "recognize_artist_success": "已透過聲音辨識更新 {{count}} 首歌的歌手",
+    "recognize_artist_partial": "辨識完成：{{applied}} 首已更新，{{failed}} 首失敗，{{skipped}} 首無需改動",
+    "recognize_artist_no_change": "沒有需要更新的歌手",
+    "recognize_artist_no_token": "請先在設定-歌詞中填寫聲音辨識 Token（audd.io）",
+    "recognize_artist_fail": "聲音辨識失敗（{{reason}} 首），請檢查音源與辨識服務",
     "auto_match_mv": "自動匹配 MV"
   },
   "search_result_page": {

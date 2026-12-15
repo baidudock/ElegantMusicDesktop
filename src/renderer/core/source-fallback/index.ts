@@ -377,6 +377,24 @@ async function tryCrossPlatform(
 }
 
 /**
+ * 供 CDP 真机验收注入可控结果：注入后 findPlayableSource 直接返回这些条目，
+ * 不再走插件/网络（隔离实例里没有可用插件，无法产生真实换源）。
+ * 只改内存，不写盘。
+ */
+let seededFallbackResult: IFallbackResult | null = null;
+
+export function seedFallbackResult(result: IFallbackResult | null): void {
+    seededFallbackResult = result
+        ? {
+            musicItem: result.musicItem,
+            quality: result.quality,
+            mediaSource: result.mediaSource,
+            layer: result.layer,
+        }
+        : null;
+}
+
+/**
  * 找一个能播的源。
  *
  * @param musicItem 现在播不出来的歌
@@ -452,6 +470,10 @@ export async function findPlayableSource(
 ): Promise<IFallbackResult | null> {
     if (!musicItem?.platform) {
         return null;
+    }
+    // 真机验收注入：直接采用可控结果，不走插件/网络
+    if (seededFallbackResult) {
+        return { ...seededFallbackResult };
     }
     const { budget } = getBudgets();
     const budgetMs = options.budgetMs ?? budget;

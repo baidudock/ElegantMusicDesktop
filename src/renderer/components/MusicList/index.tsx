@@ -51,6 +51,7 @@ import {
     useMusicMeta,
 } from "@/renderer/core/music-meta";
 import { autoCorrectMusicMeta } from "@/renderer/core/music-meta/correct";
+import { recognizeArtistForItems } from "@/renderer/core/music-meta/artist-recognition";
 import { runAutoMatchMv } from "@renderer/core/mv-match/run";
 import {
     getDisplayDuration,
@@ -350,6 +351,64 @@ export function showMusicContextMenu(
                 } catch (e) {
                     toast.error(
                         i18n.t("music_list_context_menu.auto_correct_meta_fail", {
+                            reason: e?.message ?? "",
+                        }),
+                    );
+                }
+            },
+        },
+        {
+            title: i18n.t("music_list_context_menu.recognize_artist"),
+            icon: "microphone",
+            show: toItems().some((item) => !isLocalMusic(item)),
+            async onClick() {
+                // 本地音乐歌名来自文件名，交给用户自己编辑更稳妥
+                const items = toItems().filter((item) => !isLocalMusic(item));
+                if (!items.length) {
+                    toast.info(
+                        i18n.t("music_list_context_menu.recognize_artist_no_change"),
+                    );
+                    return;
+                }
+                toast.info(
+                    i18n.t("music_list_context_menu.recognize_artist_running", {
+                        count: items.length,
+                    }),
+                );
+                try {
+                    const result = await recognizeArtistForItems(items);
+                    if (result.error === "missing_token") {
+                        toast.error(
+                            i18n.t("music_list_context_menu.recognize_artist_no_token"),
+                        );
+                    } else if (result.applied > 0 && result.failed > 0) {
+                        toast.success(
+                            i18n.t("music_list_context_menu.recognize_artist_partial", {
+                                applied: result.applied,
+                                failed: result.failed,
+                                skipped: result.skipped,
+                            }),
+                        );
+                    } else if (result.applied > 0) {
+                        toast.success(
+                            i18n.t("music_list_context_menu.recognize_artist_success", {
+                                count: result.applied,
+                            }),
+                        );
+                    } else if (result.failed > 0) {
+                        toast.error(
+                            i18n.t("music_list_context_menu.recognize_artist_fail", {
+                                reason: String(result.failed),
+                            }),
+                        );
+                    } else {
+                        toast.info(
+                            i18n.t("music_list_context_menu.recognize_artist_no_change"),
+                        );
+                    }
+                } catch (e) {
+                    toast.error(
+                        i18n.t("music_list_context_menu.recognize_artist_fail", {
                             reason: e?.message ?? "",
                         }),
                     );
