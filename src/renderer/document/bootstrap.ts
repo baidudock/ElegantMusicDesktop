@@ -25,6 +25,7 @@ import { setupLastFmScrobbler } from "@renderer/core/lastfm-scrobbler";
 import { setupPlayStats } from "@renderer/core/play-stats";
 import { setupTitleCorpus, installTrackTitleBridge } from "@renderer/core/track-title";
 import { installMetaCorrectBridge } from "@renderer/core/music-meta/correct";
+import { installBilingualBridge } from "@renderer/core/bilingual-lyric";
 import { setupAbLoop } from "@renderer/core/ab-loop";
 import { installStage0Probe } from "@renderer/core/stage0-probe";
 import { installAudioQualityBridge } from "@renderer/core/audio-quality";
@@ -64,6 +65,8 @@ export default async function () {
     installTrackTitleBridge();
     // 自动矫正诊断桥：预演决策 / 真机验收批量链路（写当前实例 userData）
     installMetaCorrectBridge();
+    // 双语字幕自动匹配诊断桥：预演对齐 / 真机验收详情页双语渲染
+    installBilingualBridge();
     setupPlayStats();
     // AB 片段循环：只订阅进度事件 + 公开 seekTo 命令，不碰音频链路
     setupAbLoop();

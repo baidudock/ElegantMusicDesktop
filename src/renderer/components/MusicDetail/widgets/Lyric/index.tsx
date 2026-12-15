@@ -20,11 +20,15 @@ import trackPlayer from "@renderer/core/track-player";
 import { dialogUtil, fsUtil } from "@shared/utils/renderer";
 import { useLongPress } from "@/hooks/useLongPress";
 import { isWeb } from "@/renderer/utils/is-web";
+import { musicDetailShownStore } from "@/renderer/components/MusicDetail/store";
+import { autoMatchBilingualLyric } from "@renderer/core/bilingual-lyric";
 
 export default function Lyric() {
     const lyricContext = useLyric();
     const lyricParser = lyricContext?.parser;
     const currentLrc = lyricContext?.currentLrc;
+    const detailShown = musicDetailShownStore.useValue();
+    const currentMusic = useCurrentMusic();
 
     const containerRef = useRef<HTMLDivElement>();
 
@@ -64,6 +68,13 @@ export default function Lyric() {
     useUserPreference("showTranslation");
     const { t } = useTranslation();
 
+    const [bilingualState, setBilingualState] = useState<{
+        status: string;
+        count?: number;
+    }>({ status: "idle" });
+    /** 同一个 parser 只跑一次自动匹配，避免歌词刷新时重复发请求 */
+    const matchedParserRef = useRef<unknown>(null);
+
     const mountRef = useRef(false);
 
     useEffect(() => {
@@ -88,6 +99,69 @@ export default function Lyric() {
         mountRef.current = true;
     }, [currentLrc]);
 
+    /** 手动重试（右键菜单与选项按钮共用） */
+    async function retryBilingual() {
+        setBilingualState({ status: "matching" });
+        const result = await autoMatchBilingualLyric(
+            currentMusic,
+            lyricParser,
+            true,
+        );
+        setBilingualState({
+            status: result.status,
+            count: result.alignedCount,
+        });
+        if (result.status === "matched") {
+            toast.success(
+                t("music_detail.auto_bilingual_matched", {
+                    count: result.alignedCount ?? 0,
+                }),
+            );
+        } else if (result.status === "notfound") {
+            toast.info(t("music_detail.auto_bilingual_notfound"));
+        }
+    }
+
+    /**
+     * 详情页打开且当前歌词只有原文时，自动去找一份双语字幕。
+     * 匹配成功会走 applyLyricText 刷新 parser，新 parser 自带翻译，
+     * 下一轮 effect 直接判定 already，不会循环请求。
+     */
+    useEffect(() => {
+        if (!detailShown || !lyricParser || !currentMusic) {
+            return;
+        }
+        if (matchedParserRef.current === lyricParser) {
+            return;
+        }
+        matchedParserRef.current = lyricParser;
+        if (lyricParser.hasTranslation) {
+            setBilingualState({ status: "already" });
+            return;
+        }
+        let canceled = false;
+        setBilingualState({ status: "matching" });
+        void autoMatchBilingualLyric(currentMusic, lyricParser).then((result) => {
+            if (canceled) {
+                return;
+            }
+            setBilingualState({
+                status: result.status,
+                count: result.alignedCount,
+            });
+            if (result.status === "matched") {
+                toast.success(
+                    t("music_detail.auto_bilingual_matched", {
+                        count: result.alignedCount ?? 0,
+                    }),
+                );
+            }
+        });
+        return () => {
+            canceled = true;
+        };
+    }, [detailShown, currentMusic, lyricParser]);
+
     const optionsComponent = (
         <div className="lyric-options-container">
             <div
@@ -103,6 +177,17 @@ export default function Lyric() {
                 }}
             >
                 <SvgAsset iconName="language"></SvgAsset>
+            </div>
+            <div
+                className="lyric-option-item"
+                role="button"
+                title={t("music_detail.auto_bilingual")}
+                data-active={bilingualState.status === "matched"}
+                onClick={() => {
+                    void retryBilingual();
+                }}
+            >
+                <SvgAsset iconName="sparkles"></SvgAsset>
             </div>
         </div>
     );
@@ -144,6 +229,27 @@ export default function Lyric() {
                 }
                 ref={containerRef}
             >
+                <IfTruthy
+                    condition={
+                        bilingualState.status === "matching" ||
+                        bilingualState.status === "notfound" ||
+                        bilingualState.status === "disabled"
+                    }
+                >
+                    <div
+                        className="lyric-item lyric-bilingual-status"
+                        role="button"
+                        onClick={() => {
+                            void retryBilingual();
+                        }}
+                    >
+                        {bilingualState.status === "matching"
+                            ? t("music_detail.auto_bilingual_matching")
+                            : bilingualState.status === "disabled"
+                                ? t("music_detail.auto_bilingual_disabled")
+                                : t("music_detail.auto_bilingual_notfound")}
+                    </div>
+                </IfTruthy>
                 {
                     <Condition
                         condition={lyricContext !== null}
@@ -379,6 +485,28 @@ function LyricContextMenu(props: ILyricContextMenuProps) {
                 {showTranslation
                     ? t("music_detail.hide_translation")
                     : t("music_detail.show_translation")}
+            </div>
+            <div
+                className="lyric-ctx-menu--row-container"
+                role="button"
+                onClick={async () => {
+                    const result = await autoMatchBilingualLyric(
+                        currentMusic,
+                        lyricParser,
+                        true,
+                    );
+                    if (result.status === "matched") {
+                        toast.success(
+                            t("music_detail.auto_bilingual_matched", {
+                                count: result.alignedCount ?? 0,
+                            }),
+                        );
+                    } else if (result.status === "notfound") {
+                        toast.info(t("music_detail.auto_bilingual_notfound"));
+                    }
+                }}
+            >
+                {t("music_detail.auto_bilingual")}
             </div>
             <div
                 className="lyric-ctx-menu--row-container"

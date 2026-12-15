@@ -317,7 +317,12 @@
     "watch_mv": "观看 MV",
     "search_full_version": "搜索歌曲",
     "search_mv": "搜索 MV",
-    "edit_music_meta": "歌曲信息"
+    "edit_music_meta": "歌曲信息",
+    "auto_bilingual": "自动匹配双语字幕",
+    "auto_bilingual_matching": "正在匹配双语字幕…",
+    "auto_bilingual_matched": "已匹配双语字幕（{{count}} 行）",
+    "auto_bilingual_notfound": "未找到双语字幕，点击重试",
+    "auto_bilingual_disabled": "自动匹配双语字幕已关闭（可在设置-歌词中开启）"
   },
   "bottom_loading_state": {
     "reached_end": "~~~ 到底啦 ~~~",
@@ -411,6 +416,16 @@
     "edit_music_meta_reset": "恢复默认",
     "edit_music_meta_reset_done": "已恢复默认信息",
     "edit_music_meta_reset_fail": "恢复默认失败：{{reason}}",
+    "artist_candidate_title": "选择歌手",
+    "artist_candidate_subtitle": "自动矫正只提取到歌曲名，请为以下 {{count}} 首歌选择歌手（可手动输入或暂不填写）",
+    "artist_candidate_current": "当前歌手：{{artist}}",
+    "artist_candidate_no_artist": "当前没有歌手",
+    "artist_candidate_searching": "正在从音源搜索候选歌手…",
+    "artist_candidate_no_candidates": "暂无候选，可手动输入",
+    "artist_candidate_manual_placeholder": "手动输入歌手名",
+    "artist_candidate_skip": "暂不填写",
+    "artist_candidate_saved": "已为 {{count}} 首歌应用歌手",
+    "artist_candidate_save_fail": "保存歌手失败：{{reason}}",
     "new_version_found": "发现新版本",
     "latest_version": "最新版本: ",
     "current_version": "当前版本: ",
@@ -468,17 +483,7 @@
     "update_auto_install": "下载完成后将自动退出并覆盖安装，无需手动操作。",
     "update_no_digest_title": "该版本缺少校验摘要，无法自动安装",
     "update_no_digest_desc": "发布页没有提供 SHA256 校验值，无法确认下载文件的完整性，因此已禁用一键更新。请到发布页手动下载安装。",
-    "update_digest_label": "校验值 (SHA256)：",
-    "artist_candidate_title": "选择歌手",
-    "artist_candidate_subtitle": "自动矫正只提取到歌曲名，请为以下 {{count}} 首歌选择歌手（可手动输入或暂不填写）",
-    "artist_candidate_current": "当前歌手：{{artist}}",
-    "artist_candidate_no_artist": "当前没有歌手",
-    "artist_candidate_searching": "正在从音源搜索候选歌手…",
-    "artist_candidate_no_candidates": "暂无候选，可手动输入",
-    "artist_candidate_manual_placeholder": "手动输入歌手名",
-    "artist_candidate_skip": "暂不填写",
-    "artist_candidate_saved": "已为 {{count}} 首歌应用歌手",
-    "artist_candidate_save_fail": "保存歌手失败：{{reason}}"
+    "update_digest_label": "校验值 (SHA256)："
   },
   "panel": {
     "play_list_song_num": "播放列表 ({{number}}首)",
@@ -639,7 +644,8 @@
       "smart_search": "歌词缺失时智能匹配",
       "smart_search_threshold": "智能匹配自动应用的匹配度",
       "recognition_token": "声音识别 Token（audd.io）",
-      "stroke_color": "描边颜色"
+      "stroke_color": "描边颜色",
+      "auto_bilingual": "自动匹配双语字幕（详情页只有单语歌词时）"
     },
     "plugin": {
       "auto_update_plugin": "打开软件时自动更新插件",

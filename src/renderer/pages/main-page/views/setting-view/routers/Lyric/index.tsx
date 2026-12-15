@@ -71,6 +71,10 @@ export default function Lyric() {
                 options={smartSearchThresholds}
                 renderItem={(val) => `${Math.round((val as number) * 100)}%`}
             ></ListBoxSettingItem>
+            <CheckBoxSettingItem
+                label={t("settings.lyric.auto_bilingual")}
+                keyPath="lyric.bilingual.autoMatch"
+            ></CheckBoxSettingItem>
             <InputSettingItem
                 label={t("settings.lyric.recognition_token")}
                 keyPath="lyric.recognition.token"

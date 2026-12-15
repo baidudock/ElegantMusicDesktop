@@ -36,6 +36,7 @@ const _defaultAppConfig: IAppConfig =  {
     "lyric.fontSize": 54,
     "lyric.smartSearch.enabled": true,
     "lyric.smartSearch.autoApplyThreshold": 0.8,
+    "lyric.bilingual.autoMatch": true,
     "lyric.recognition.token": "",
     "shortCut.enableLocal": true,
     "shortCut.enableGlobal": false,

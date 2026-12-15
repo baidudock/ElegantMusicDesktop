@@ -71,6 +71,8 @@ interface _IAppConfig {
     "lyric.smartSearch.enabled": boolean;
     /** 智能匹配自动应用的得分阈值 */
     "lyric.smartSearch.autoApplyThreshold": number;
+    /** 只有单语歌词时，详情页是否自动匹配双语字幕 */
+    "lyric.bilingual.autoMatch": boolean;
     /** 声音识别服务（audd.io）的 token */
     "lyric.recognition.token": string;
 
