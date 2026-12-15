@@ -141,7 +141,7 @@
     "fix_duration_fail": "校正時長失敗：{{reason}}",
     "fix_duration_unknown": "沒能拿到這首歌的時長，播放一次就會自動校正",
     "auto_correct_meta": "自動矯正歌曲名與歌手名",
-    "auto_correct_meta_success": "已自動矯正 {{count}} 首歌曲（{{titles}} 個歌名、{{artists}} 個作者）",
+    "auto_correct_meta_success": "已自動矯正 {{count}} 首歌曲（{{titles}} 個歌名、{{artists}} 位歌手）",
     "auto_correct_meta_no_change": "沒有需要矯正的歌曲名或作者",
     "auto_correct_meta_fail": "自動矯正失敗：{{reason}}"
   },
@@ -317,7 +317,12 @@
     "watch_mv": "觀看 MV",
     "search_full_version": "搜尋歌曲",
     "search_mv": "搜尋 MV",
-    "edit_music_meta": "歌曲資訊"
+    "edit_music_meta": "歌曲資訊",
+    "auto_bilingual": "自動匹配雙語字幕",
+    "auto_bilingual_matching": "正在匹配雙語字幕…",
+    "auto_bilingual_matched": "已匹配雙語字幕（{{count}} 行）",
+    "auto_bilingual_notfound": "找不到雙語字幕，點擊重試",
+    "auto_bilingual_disabled": "自動匹配雙語字幕已關閉（可在設定-歌詞中開啟）"
   },
   "bottom_loading_state": {
     "reached_end": "~~~ 沒有更多了 ~~~",
@@ -411,6 +416,16 @@
     "edit_music_meta_reset": "恢復預設",
     "edit_music_meta_reset_done": "已恢復預設資訊",
     "edit_music_meta_reset_fail": "恢復預設失敗：{{reason}}",
+    "artist_candidate_title": "選擇歌手",
+    "artist_candidate_subtitle": "自動矯正只提取到歌曲名，請為以下 {{count}} 首歌選擇歌手（可手動輸入或暫不填寫）",
+    "artist_candidate_current": "目前歌手：{{artist}}",
+    "artist_candidate_no_artist": "目前沒有歌手",
+    "artist_candidate_searching": "正在從音源搜尋候選歌手…",
+    "artist_candidate_no_candidates": "暫無候選，可手動輸入",
+    "artist_candidate_manual_placeholder": "手動輸入歌手名",
+    "artist_candidate_skip": "暫不填寫",
+    "artist_candidate_saved": "已為 {{count}} 首歌套用歌手",
+    "artist_candidate_save_fail": "儲存歌手失敗：{{reason}}",
     "new_version_found": "發現新版本",
     "latest_version": "最新版本：",
     "current_version": "當前版本：",
@@ -629,7 +644,8 @@
       "smart_search": "歌詞缺少時智慧匹配",
       "smart_search_threshold": "智慧匹配自動套用的匹配度",
       "recognition_token": "聲音辨識 Token（audd.io）",
-      "stroke_color": "描邊顏色"
+      "stroke_color": "描邊顏色",
+      "auto_bilingual": "自動匹配雙語字幕（詳情頁只有單語歌詞時）"
     },
     "plugin": {
       "auto_update_plugin": "啟動應用時自動更新插件",

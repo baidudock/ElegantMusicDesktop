@@ -317,7 +317,12 @@
     "watch_mv": "Watch MV",
     "search_full_version": "Search Song",
     "search_mv": "Search MV",
-    "edit_music_meta": "Song Info"
+    "edit_music_meta": "Song Info",
+    "auto_bilingual": "Auto-match bilingual subtitles",
+    "auto_bilingual_matching": "Matching bilingual subtitles…",
+    "auto_bilingual_matched": "Bilingual subtitles matched ({{count}} lines)",
+    "auto_bilingual_notfound": "No bilingual subtitles found, click to retry",
+    "auto_bilingual_disabled": "Auto bilingual matching is off (enable it in Settings > Lyric)"
   },
   "bottom_loading_state": {
     "reached_end": "~~~ End ~~~",
@@ -411,6 +416,16 @@
     "edit_music_meta_reset": "Restore Default",
     "edit_music_meta_reset_done": "Restored default song info",
     "edit_music_meta_reset_fail": "Restore failed: {{reason}}",
+    "artist_candidate_title": "Choose Artist",
+    "artist_candidate_subtitle": "Auto-correction only extracted the song title. Choose an artist for the following {{count}} song(s), or type one manually / leave it blank.",
+    "artist_candidate_current": "Current artist: {{artist}}",
+    "artist_candidate_no_artist": "No artist currently",
+    "artist_candidate_searching": "Searching music sources for candidates…",
+    "artist_candidate_no_candidates": "No candidates; type one manually",
+    "artist_candidate_manual_placeholder": "Type an artist name",
+    "artist_candidate_skip": "Leave blank",
+    "artist_candidate_saved": "Applied artist for {{count}} song(s)",
+    "artist_candidate_save_fail": "Failed to save artist: {{reason}}",
     "new_version_found": "New Version Found",
     "latest_version": "Latest Version: ",
     "current_version": "Current Version: ",
@@ -629,7 +644,8 @@
       "smart_search": "Smart match when lyric is missing",
       "smart_search_threshold": "Match score required for auto-apply",
       "recognition_token": "Audio Recognition Token (audd.io)",
-      "stroke_color": "Stroke Color"
+      "stroke_color": "Stroke Color",
+      "auto_bilingual": "Auto-match bilingual subtitles (when lyrics are single-language)"
     },
     "plugin": {
       "auto_update_plugin": "Automatically update plugins on startup",
