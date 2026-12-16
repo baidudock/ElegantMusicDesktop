@@ -20,7 +20,8 @@ export default function Sparkles() {
                         <img src={wcChannelImg} className="wechat-channel"></img>
                     </div>
                     <p>
-                        本软件完全免费，并基于GPL协议开源，仅供学习参考使用，不可用于商业目的。代码地址：
+                        本软件基于 AGPL 3.0 协议开源，使用与分发须遵守该协议的源码提供义务；
+                        若你基于它提供了网络服务，需向使用者提供对应源代码。代码地址：
                         <A href="https://github.com/baidudock/ElegantMusicDesktop">Github</A>。
                     </p>
                     <p>

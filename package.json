@@ -56,7 +56,7 @@
         "name": "猫头猫",
         "email": "lhx_xjtu@163.com"
     },
-    "license": "GPL",
+    "license": "AGPL-3.0-only",
     "lint-staged": {
         "src/**/*.{ts,tsx,js}": [
             "npm run lint",

@@ -107,7 +107,7 @@ npm run deploy:portable            # 部署到 release/portable，可传目标�
 ## Security
 
 - 绝不提交密钥/凭证；`.env` 在 `.gitignore` 里
-- AGPL 3.0 协议：二次分发需保留代码出处（https://github.com/maotoumao/MusicFree），不得商用
+- AGPL 3.0 协议：二次分发需保留代码出处（https://github.com/maotoumao/MusicFree）；商用本身不禁止，但须履行源码提供义务，提供网络服务时须向使用者提供对应源代码
 - 在线安装器的 AppId `{D1286FEF-7F3B-40BA-8881-36005EE2895E}` 永不改——安装版升级识别靠它
 
 ## 关键约束（改代码前务必确认）
