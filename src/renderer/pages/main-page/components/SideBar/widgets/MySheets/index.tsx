@@ -322,7 +322,7 @@ export default function MySheets() {
                 <div
                     role="button"
                     className="option-btn"
-                    title={t("plugin.method_import_music_sheet")}
+                    title={t("side_bar.import_sheet_from_platform")}
                     onClick={(e) => {
                         e.stopPropagation();
                         showModal("ImportMusicSheet", {

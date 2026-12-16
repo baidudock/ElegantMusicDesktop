@@ -128,6 +128,7 @@
     "next_play": "Play Next",
     "search_full_version": "Search Song",
     "search_mv": "Search MV",
+    "auto_match_mv": "Auto-match MV",
     "edit_music_meta": "Edit Song Info",
     "add_to_my_sheets": "Add to Playlist",
     "remove_from_sheet": "Remove from Playlist",
@@ -150,8 +151,7 @@
     "recognize_artist_partial": "Done: {{applied}} updated, {{failed}} failed, {{skipped}} unchanged",
     "recognize_artist_no_change": "No artist needs updating",
     "recognize_artist_no_token": "Please set the audio recognition token (audd.io) in Settings - Lyrics first",
-    "recognize_artist_fail": "Recognition failed for {{reason}} song(s), check the source and service",
-    "auto_match_mv": "Auto-match MV"
+    "recognize_artist_fail": "Recognition failed for {{reason}} song(s), check the source and service"
   },
   "search_result_page": {
     "search_result_title": "Search Results for"
@@ -172,6 +172,7 @@
     "export_sheet_success": "Exported successfully",
     "export_sheet_fail": "Export failed: {{reason}}",
     "export_sheet_not_found": "Playlist not found",
+    "import_sheet_from_platform": "Import Playlists from Other Platforms",
     "import_sheet_from_file": "Import Playlists from File",
     "import_from_server": "Import Playlists from Server",
     "import_from_server_success": "Imported {{sheets}} playlists / {{music}} songs from the server",
@@ -325,13 +326,13 @@
     "watch_mv": "Watch MV",
     "search_full_version": "Search Song",
     "search_mv": "Search MV",
+    "auto_match_mv": "Auto-match MV",
     "edit_music_meta": "Song Info",
     "auto_bilingual": "Auto-match bilingual subtitles",
     "auto_bilingual_matching": "Matching bilingual subtitles…",
     "auto_bilingual_matched": "Bilingual subtitles matched ({{count}} lines)",
     "auto_bilingual_notfound": "No bilingual subtitles found, click to retry",
-    "auto_bilingual_disabled": "Auto bilingual matching is off (enable it in Settings > Lyric)",
-    "auto_match_mv": "Auto-match MV"
+    "auto_bilingual_disabled": "Auto bilingual matching is off (enable it in Settings > Lyric)"
   },
   "bottom_loading_state": {
     "reached_end": "~~~ End ~~~",
@@ -418,6 +419,13 @@
     "music_video_search_in_use": "In use",
     "music_video_search_official": "Official MV",
     "music_video_search_clear": "Clear",
+    "music_video_search_recommended": "Suggested",
+    "music_video_search_match_score": "Match {{score}}%",
+    "music_video_search_sorted": "Sorted by match score",
+    "music_video_search_auto_matching": "Auto-matching MV…",
+    "music_video_search_auto_matched": "Auto-matched MV: {{title}} ({{score}}%) — click to change",
+    "music_video_search_auto_match_low": "No confident MV match; pick one manually",
+    "music_video_search_auto_match_fail": "Auto-match MV failed: {{reason}}",
     "edit_music_meta": "Edit Song Info",
     "edit_music_meta_title_empty": "Title cannot be empty",
     "edit_music_meta_saved": "Song info saved",
@@ -492,14 +500,7 @@
     "update_auto_install": "The app will close and overwrite itself once the download finishes. No manual action is needed.",
     "update_no_digest_title": "This release has no checksum, auto-install is disabled",
     "update_no_digest_desc": "The release page provides no SHA256 checksum, so the downloaded file cannot be verified. One-click update is disabled. Please download and install it manually from the release page.",
-    "update_digest_label": "Checksum (SHA256): ",
-    "music_video_search_recommended": "Suggested",
-    "music_video_search_match_score": "Match {{score}}%",
-    "music_video_search_sorted": "Sorted by match score",
-    "music_video_search_auto_matching": "Auto-matching MV…",
-    "music_video_search_auto_matched": "Auto-matched MV: {{title}} ({{score}}%) — click to change",
-    "music_video_search_auto_match_low": "No confident MV match; pick one manually",
-    "music_video_search_auto_match_fail": "Auto-match MV failed: {{reason}}"
+    "update_digest_label": "Checksum (SHA256): "
   },
   "panel": {
     "play_list_song_num": "Playlist ({{number}} songs)",
