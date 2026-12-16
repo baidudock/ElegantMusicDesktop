@@ -694,6 +694,14 @@ const TIME_TAG = /\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]/g;
 const META_TAG = /^\[[a-z]+:.*\]$/i;
 
 /**
+ * 分行式双语里，英文行与汉字行的数量比下限。
+ *
+ * 真双语的两种语言行数大致相当；差得太远说明那几行英文只是
+ * 制作团队名单之类的杂质，不是译文。
+ */
+const bilingualLineRatioThreshold = 0.5;
+
+/**
  * 正文里有没有中英混排。
  *
  * 分两种形态：
@@ -701,6 +709,13 @@ const META_TAG = /^\[[a-z]+:.*\]$/i;
  * - 整段里汉字行与英文行交替出现（分行式双语）
  *
  * 元信息行要排除掉：「演唱：周杰伦 Jay Chou」这种不算双语歌词。
+ *
+ * 分行式要求**英文行与汉字行数量大致相当**：
+ * 早先的判据是「各 ≥2 行」，实测会把大量单语歌误判成双语 ——
+ * 网易云原文里常混着制作团队名单（两行纯英文），
+ * 「晴天」原文 61 行里 mixed=1、cjk=58、latin=2，就因此被判成了双语，
+ * 自动匹配于是以为「已经是双语」而直接退出。
+ * 真双语的英文行占比很高（Shape of You 原文 116 行里英文行 104 行）。
  */
 export function hasBilingualText(rawLrc?: string | null): boolean {
     const lines = String(rawLrc ?? "")
@@ -727,15 +742,50 @@ export function hasBilingualText(rawLrc?: string | null): boolean {
     if (mixed >= 2) {
         return true;
     }
-    // 分行式：英文行与汉字行都成规模地出现
-    return latinOnly >= 2 && cjkOnly >= 2;
+    // 分行式：英文行与汉字行都成规模地出现，且两者数量大致相当
+    if (latinOnly < 2 || cjkOnly < 2) {
+        return false;
+    }
+    const smaller = Math.min(latinOnly, cjkOnly);
+    const larger = Math.max(latinOnly, cjkOnly);
+    return smaller / larger >= bilingualLineRatioThreshold;
+}
+
+/**
+ * 统计一份文本里「剥掉时间轴与元信息后还剩多少行有效正文」。
+ *
+ * 用来识别「只有时间轴、没有文本」的伪歌词：网易云对没有翻译的歌
+ * 也会返回一份 tlyric，里面只有时间戳、没有文字。
+ */
+export function countLyricTextLines(raw?: string | null): number {
+    return String(raw ?? "")
+        .split(/\r?\n/)
+        .map((line) => line.replace(TIME_TAG, "").trim())
+        .filter((line) => line && !META_TAG.test(line)).length;
+}
+
+/**
+ * 一份翻译字段里是否真的有译文。
+ *
+ * 网易云对**没有翻译**的歌也会返回 tlyric —— 里面只有时间戳、没有文字。
+ * 直接拿 `translation.trim()` 当判据会把这种歌误判成「已经是双语」，
+ * 于是自动匹配双语字幕的流程会直接提前退出，再也找不到真正的双语版本。
+ *
+ * 这里要求翻译里至少有一行带文字的正文才算数。
+ */
+export function hasTranslationText(translation?: string | null): boolean {
+    if (!translation?.trim()) {
+        return false;
+    }
+    return countLyricTextLines(translation) > 0;
 }
 
 /**
  * 一份歌词算不算「双语」。
  *
  * 两种形态：
- * 1. 有独立的翻译字段（网易云 tlyric / 酷狗 trans / QQ 的 trans）
+ * 1. 有独立的翻译字段（网易云 tlyric / 酷狗 trans / QQ 的 trans），
+ *    且翻译里确实有文字（见 `hasTranslationText`）
  * 2. 正文本身就是中英混排 —— 有些平台直接把双语合并在正文里
  *
  * 罗马音、假名不算双语。
@@ -747,7 +797,7 @@ export function isBilingualLyric(
     rawLrc?: string | null,
     translation?: string | null,
 ): boolean {
-    if (translation?.trim()) {
+    if (hasTranslationText(translation)) {
         return true;
     }
     return hasBilingualText(rawLrc);

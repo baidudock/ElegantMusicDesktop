@@ -216,6 +216,28 @@ const GD_COOLDOWN = 40 * 1000;
 /** 上一次 GD音乐台成功请求的时间，0 表示还没用过 */
 let gdLastSuccessAt = 0;
 
+/**
+ * 清洗翻译字段：剔除「只有时间戳、没有文字」的部分。
+ *
+ * 网易云对**没有翻译**的歌也会返回 tlyric —— 里面只有时间戳、没有文字。
+ * 直接拿它当译文会把歌误判成「已经是双语」，
+ * 应用侧的自动匹配于是直接退出，再也找不到真正的双语版本。
+ */
+function cleanTranslation(translation) {
+    const raw = String(translation || '');
+    if (!raw.trim()) {
+        return '';
+    }
+    const kept = raw.split(/\r?\n/).filter((line) => {
+        const text = line
+            .replace(/\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]/g, '')
+            .replace(/^\[[a-z]+:.*\]$/i, '')
+            .trim();
+        return !!text;
+    });
+    return kept.length ? raw : '';
+}
+
 function gdInCooldown() {
     return Date.now() - gdLastSuccessAt < GD_COOLDOWN;
 }
@@ -3089,7 +3111,7 @@ module.exports = {
                 tv: -1,
             });
             rawLrc = data?.lrc?.lyric || '';
-            translation = data?.tlyric?.lyric || '';
+            translation = cleanTranslation(data?.tlyric?.lyric);
         } catch (e) {
             // 歌词接口对境外 IP 是开放的，但网络抖动时也可能失败
             rawLrc = '';

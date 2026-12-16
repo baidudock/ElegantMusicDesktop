@@ -391,7 +391,8 @@ async function fetchNeteaseLyric(sourceId, deadline) {
     );
     return {
         rawLrc: data?.lrc?.lyric || '',
-        translation: data?.tlyric?.lyric || '',
+        // 伪翻译（只有时间戳没有文字）不能当译文用
+        translation: cleanTranslation(data?.tlyric?.lyric),
         // 逐字歌词（yrc 格式）。网易云只在登录后才给，这里取到就用
         wordLyric: data?.klyric?.lyric || '',
     };
@@ -574,6 +575,8 @@ async function fetchRefLyric(ref, deadline, target) {
         }
         return {
             ...lyric,
+            // 记下这份歌词来自哪个平台，挑译文时优先用网易云的
+            source: ref.s,
             score: scoreLyric(lyric, ref, target),
         };
     } catch (e) {
@@ -652,12 +655,36 @@ function countGarbageLines(lrc) {
  *
  * 罗马音、假名不算双语。
  */
+/**
+ * 清洗翻译字段：剔除「只有时间戳、没有文字」的部分。
+ *
+ * 网易云对**没有翻译**的歌也会返回 tlyric —— 里面只有时间戳、没有文字。
+ * 直接拿它当译文会把歌误判成「已经是双语」，
+ * 应用侧的自动匹配于是直接退出，再也找不到真正的双语版本。
+ */
+function cleanTranslation(translation) {
+    const raw = String(translation || '');
+    if (!raw.trim()) {
+        return '';
+    }
+    const lines = raw.split(/\r?\n/);
+    const kept = lines.filter((line) => {
+        const text = line
+            .replace(/\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]/g, '')
+            .replace(/^\[[a-z]+:.*\]$/i, '')
+            .trim();
+        return !!text;
+    });
+    return kept.length ? raw : '';
+}
+
 function isBilingualLyric(lyric) {
     if (!lyric) {
         return false;
     }
-    if (String(lyric.translation || '').trim()) {
-        return true;
+    const cleanTrans = cleanTranslation(lyric.translation);
+        if (cleanTrans.trim()) {
+            return true;
     }
     return hasBilingualText(lyric.rawLrc);
 }
@@ -670,6 +697,13 @@ const LATIN_WORD = /[a-zA-Z]{2,}/;
 const TIME_TAG = /\[\d{1,3}:\d{1,2}([.:]\d{1,3})?\]/g;
 /** 元信息行（[ti:] [ar:] [al:] [by:] …） */
 const META_TAG = /^\[[a-z]+:.*\]$/i;
+/**
+ * 分行式双语要求两种语言的行数大致相当。
+ *
+ * 真双语的两种语言行数大致相当；差得太远说明那几行英文只是
+ * 制作团队名单之类的杂质，不是译文。
+ */
+const BILINGUAL_LINE_RATIO_THRESHOLD = 0.5;
 
 /**
  * 正文里有没有中英混排。
@@ -705,8 +739,14 @@ function hasBilingualText(rawLrc) {
     if (mixed >= 2) {
         return true;
     }
-    // 分行式：英文行与汉字行都成规模地出现
-    return latinOnly >= 2 && cjkOnly >= 2;
+    // 分行式：两种语言都要成规模出现，且数量大致相当。
+    // 否则「晴天」那种 58 行中文 + 2 行制作名单英文会被误判成双语。
+    if (latinOnly < 2 || cjkOnly < 2) {
+        return false;
+    }
+    const smaller = Math.min(latinOnly, cjkOnly);
+    const larger = Math.max(latinOnly, cjkOnly);
+    return smaller / larger >= BILINGUAL_LINE_RATIO_THRESHOLD;
 }
 
 /**
@@ -714,9 +754,13 @@ function hasBilingualText(rawLrc) {
  * 早先只看时间轴行数，DJ 版、Live 版这类行数更多的版本总是胜出，
  * 现在匹配度占主导，行数与翻译只用来在同样贴合的候选之间破平局
  *
- * 双语的加分是 80：
- * - 匹配度是整数档（每档 100 分），80 < 100 → 匹配度高一档的不会被抢走
- * - 行数加分最多 60 → 80 > 60 → 同样贴合时双语一定排在单语前面
+ * 双语的加分是 120：
+ * - 匹配度是整数档（每档 100 分），120 > 100 → 双语能压过匹配度低一档的单语
+ *   （早先是 80，压不过匹配度高一档，导致手工能选到的网易双语歌词自动选不出来）
+ * - 行数加分最多 60 → 120 > 60 → 同样贴合时双语一定排在单语前面
+ *
+ * 网易云来源额外再加 30：它的歌词接口会同时给出原文与翻译，
+ * 实测双语歌词绝大多数出自这里，手工匹配时选它基本都能拿到双语。
  */
 function scoreLyric(lyric, ref, target) {
     if (!isUsableLyric(lyric?.rawLrc)) {
@@ -725,7 +769,10 @@ function scoreLyric(lyric, ref, target) {
     let score = matchScore(ref?.t, ref?.a, target?.title, target?.artist) * 100;
     score += Math.min(countTimedLines(lyric.rawLrc), 60);
     if (isBilingualLyric(lyric)) {
-        score += 80;
+        score += 120;
+    }
+    if (ref?.s === 'netease') {
+        score += 30;
     }
     score -= countGarbageLines(lyric.rawLrc) * 100;
     score -= versionPenalty(ref?.t, target?.title);
@@ -751,15 +798,26 @@ function pickBestLyric(lyrics) {
             (isBilingualLyric(b) ? 1 : 0) - (isBilingualLyric(a) ? 1 : 0),
     );
     const main = usable[0];
-    let translation = main.translation || '';
+    // 伪翻译（只有时间戳没有文字）不能当译文用
+    let translation = cleanTranslation(main.translation);
     if (!translation.trim()) {
         const timed = countTimedLines(main.rawLrc);
-        const alternate = usable.find(
-            (item) =>
-                item.translation?.trim() &&
-                countTimedLines(item.translation) >= Math.max(3, timed * 0.5),
-        );
-        translation = alternate?.translation || '';
+        const alternate = usable
+            .filter(
+                (item) =>
+                    cleanTranslation(item.translation).trim() &&
+                    countTimedLines(item.translation) >= Math.max(3, timed * 0.5),
+            )
+            // 翻译优先用网易云的：它的 tlyric 最全
+            .sort(
+                (a, b) =>
+                    Number(b.source === 'netease') -
+                    Number(a.source === 'netease') ||
+                    b.score - a.score,
+            );
+        translation = alternate.length
+            ? cleanTranslation(alternate[0].translation)
+            : '';
     }
     return { rawLrc: main.rawLrc, translation };
 }

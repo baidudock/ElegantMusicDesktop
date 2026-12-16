@@ -1,10 +1,10 @@
+import { hasTranslationText } from "../../common/lyric-util.ts";
 import {
     buildPseudoWordLyric,
     getWordPosition,
-    IWordLyric,
-    IWordPosition,
     parseWordLyric,
-} from "@renderer/utils/word-lyric";
+} from "./word-lyric.ts";
+import type { IWordLyric, IWordPosition } from "./word-lyric.ts";
 
 const timeReg = /\[[\d:.]+\]/g;
 const metaReg = /\[(.+):(.+)\]/g;
@@ -60,7 +60,6 @@ export default class LyricParser {
         this.lrcItems = lrcItems;
 
         if (translation) {
-            this.hasTranslation = true;
             const transLrcItems = this.parseLyricImpl(translation).lrcItems;
 
             // 2 pointer
@@ -71,7 +70,7 @@ export default class LyricParser {
                 const lrcItem = this.lrcItems[p1];
                 while (
                     transLrcItems[p2].time < lrcItem.time &&
-          p2 < transLrcItems.length - 1
+                    p2 < transLrcItems.length - 1
                 ) {
                     ++p2;
                 }
@@ -83,6 +82,18 @@ export default class LyricParser {
 
                 ++p1;
             }
+
+            // 真的对上了文字才算有翻译。
+            // 网易云对**没有翻译**的歌也会返回 tlyric —— 里面只有时间戳、没有文字。
+            // 按非空就置位的话，翻译按钮会被点亮却什么都不显示，
+            // 「自动匹配双语字幕」也会误判成「已经是双语」而直接退出。
+            //
+            // 两个条件都要满足：
+            // - 译文本身带文字（排除伪翻译）
+            // - 至少有一行真的对齐到了原文（时间戳严格相等）
+            this.hasTranslation =
+                hasTranslationText(translation) &&
+                this.lrcItems.some((item) => !!item.translation?.trim());
         }
 
         // 逐字歌词：优先用带词级时间戳的原文，没有就按行均分生成伪逐字

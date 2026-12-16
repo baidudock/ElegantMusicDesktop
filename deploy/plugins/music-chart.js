@@ -125,6 +125,28 @@ const KG_RETRY_DELAY = 1500;
  * 注意码率单位两个平台不一样：网易云的 `br` 是比特/秒（128000），
  * 酷狗的 `bitRate` 是千比特/秒（128）—— 传错单位会差出一千倍。
  */
+/**
+ * 清洗翻译字段：剔除「只有时间戳、没有文字」的部分。
+ *
+ * 网易云对**没有翻译**的歌也会返回 tlyric —— 里面只有时间戳、没有文字。
+ * 直接拿它当译文会把歌误判成「已经是双语」，
+ * 应用侧的自动匹配于是直接退出，再也找不到真正的双语版本。
+ */
+function cleanTranslation(translation) {
+    const raw = String(translation || '');
+    if (!raw.trim()) {
+        return '';
+    }
+    const kept = raw.split(/\r?\n/).filter((line) => {
+        const text = line
+            .replace(/\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]/g, '')
+            .replace(/^\[[a-z]+:.*\]$/i, '')
+            .trim();
+        return !!text;
+    });
+    return kept.length ? raw : '';
+}
+
 function estimateDurationFromSize(size, kbps) {
     if (!Number.isFinite(size) || !Number.isFinite(kbps) || size <= 0 || kbps <= 0) {
         return 0;
@@ -1613,7 +1635,7 @@ module.exports = {
             tv: -1,
         });
         const rawLrc = data?.lrc?.lyric || '';
-        const translation = data?.tlyric?.lyric || '';
+        const translation = cleanTranslation(data?.tlyric?.lyric);
         if (isUsableLyric(rawLrc)) {
             return { rawLrc, translation };
         }

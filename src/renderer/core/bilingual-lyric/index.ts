@@ -26,6 +26,10 @@ import {
 import {
     alignTranslation,
     decideBilingualMatch,
+    decideNeteaseLyric,
+    hasTranslationText,
+    isNeteasePlatform,
+    rankBilingualCandidate,
     type IBilingualDecision,
 } from "./pure.ts";
 
@@ -67,7 +71,14 @@ function currentRawLrc(rawLrc?: string): string {
 }
 
 function currentHasTranslation(): boolean {
-    return !!trackPlayer.lyric?.parser?.hasTranslation;
+    const parser = trackPlayer.lyric?.parser;
+    if (!parser?.hasTranslation) {
+        return false;
+    }
+    // LyricParser 只要拿到非空的 translation 字段就会置 hasTranslation，
+    // 但网易云对没有翻译的歌也会返回「只有时间戳」的 tlyric。
+    // 这里再验一遍译文里确实有文字，否则视为没有翻译。
+    return hasTranslationText(parser.toString({ type: "translation" }));
 }
 
 async function fetchCandidateLyric(
@@ -89,6 +100,25 @@ async function fetchCandidateLyric(
     }
 }
 
+/**
+ * 候选的来源平台名。
+ *
+ * 聚合类插件（歌词聚合）把多个平台合并成一个平台名，
+ * 但候选条目里仍带着它自己的 platform —— 优先取条目的，
+ * 拿不到再退回插件声明的平台。
+ */
+function getCandidatePlatform(
+    candidate: ISmartLyricCandidate,
+): string | undefined {
+    const fromItem = (candidate.item as { platform?: string } | undefined)
+        ?.platform;
+    if (fromItem) {
+        return fromItem;
+    }
+    const plugin = PluginManager.getPluginByHash(candidate.pluginHash);
+    return plugin?.platform ?? candidate.platform;
+}
+
 /** 应用决策结果：attach 只补翻译，replace 换整份双语正文 */
 function applyDecision(
     musicItem: IMusic.IMusicItem,
@@ -96,7 +126,12 @@ function applyDecision(
     decision: IBilingualDecision,
 ): number {
     if (decision.kind === "replace" && decision.rawLrc) {
-        trackPlayer.applyLyricText(musicItem, decision.rawLrc);
+        // 整份换成搜来的歌词时，把它自带的译文一起交给 LyricParser ——
+        // 原文与译文是同一来源的同一套时间轴，天生对齐。
+        trackPlayer.applyLyricText(musicItem, decision.rawLrc, decision.translation);
+        if (decision.translation) {
+            setUserPreference("showTranslation", true);
+        }
         return decision.alignedCount;
     }
     if (decision.kind === "attach" && decision.translation) {
@@ -130,10 +165,17 @@ export async function autoMatchBilingualLyric(
     }
     const key = getMediaPrimaryKey(item);
     const rawLrc = currentRawLrc(rawLrcOverride ?? parser?.toString({ type: "raw" }));
+    // 译文要验过「确实有文字」才算数：
+    // 网易云对没有翻译的歌也会返回只有时间戳的 tlyric，
+    // 直接按 hasTranslation 判会把这类歌误认成「已经是双语」，
+    // 于是自动匹配直接提前退出，再也找不到真正的双语版本。
+    const currentTranslation = parser
+        ? parser.toString({ type: "translation" })
+        : trackPlayer.lyric?.parser?.toString({ type: "translation" }) ?? "";
     const hasTranslation = parser
-        ? !!parser.hasTranslation
+        ? !!parser.hasTranslation && hasTranslationText(currentTranslation)
         : currentHasTranslation();
-    if (isBilingualLyric(rawLrc, hasTranslation ? "present" : "")) {
+    if (isBilingualLyric(rawLrc, hasTranslation ? currentTranslation : "")) {
         return { status: "already" };
     }
     if (!rawLrc.trim()) {
@@ -152,10 +194,17 @@ export async function autoMatchBilingualLyric(
 
     const task = (async (): Promise<IBilingualMatchResult> => {
         try {
-            const threshold =
-                AppConfig.getConfig("lyric.smartSearch.autoApplyThreshold") ?? 0.8;
+            // 保底策略：优先只在网易系插件里搜歌词。
+            // 用户手工匹配时选网易基本都是双语，实测命中率远高于多来源混搜。
+            // 没有网易系插件时退回全部插件，算法本身照常工作。
+            const allPlugins = PluginManager.getSearchablePlugins();
+            const neteaseHashes = allPlugins
+                .filter((plugin) => isNeteasePlatform(plugin.platform))
+                .map((plugin) => plugin.hash);
+            const onlyNetease = neteaseHashes.length > 0;
+
             const candidates = await searchLyricCandidates(item, {
-                stopWhenScore: threshold,
+                ...(onlyNetease ? { pluginHashes: neteaseHashes } : {}),
             });
             if (!candidates.length) {
                 return { status: "notfound", reason: "no-candidate" };
@@ -164,20 +213,53 @@ export async function autoMatchBilingualLyric(
             const usable = await checkCandidateLyrics(candidates, maxCandidateCheck);
             const targets = candidates
                 .filter((it) => usable.get(getCandidateKey(it)))
-                .sort((a, b) => Number(!!b.bilingual) - Number(!!a.bilingual) || b.score - a.score)
+                .sort((a, b) => {
+                    // 网易来源排在最前，其次按匹配得分
+                    const pa = rankBilingualCandidate({
+                        platform: getCandidatePlatform(a),
+                        translation: "",
+                        rawLrc: "",
+                    });
+                    const pb = rankBilingualCandidate({
+                        platform: getCandidatePlatform(b),
+                        translation: "",
+                        rawLrc: "",
+                    });
+                    return pb.priority - pa.priority || b.score - a.score;
+                })
                 .slice(0, maxCandidateCheck);
+
+            // 第一轮：整份采用搜来的（网易）歌词。原文与译文时间轴天生一致，
+            // 不再做跨音源时间轴对齐——那正是旧算法「有时候失效」的根因。
+            // 同时传入当前歌词做同曲跨度校验，挡掉明显错配的双语歌词。
+            //
+            // 跨度只当兜底：若一份候选「仅是跨度不合」被拒，先记下来；
+            // 万一所有双语候选都栽在跨度上，就退回采用第一份，保证命中率不降。
+            let spanRejected: {
+                candidate: ISmartLyricCandidate;
+                decision: IBilingualDecision;
+            } | null = null;
             for (const candidate of targets) {
                 const source = await fetchCandidateLyric(candidate);
                 if (!source) {
                     continue;
                 }
-                const decision = decideBilingualMatch(
-                    rawLrc,
-                    hasTranslation ? "present" : "",
+                const decision = decideNeteaseLyric(
                     source.rawLrc,
                     source.translation,
+                    rawLrc,
                 );
                 if (decision.kind === "skip") {
+                    if (decision.reason === "netease-span-mismatch") {
+                        spanRejected ??= {
+                            candidate,
+                            // 重算一份不带跨度校验的决策，供最终兜底使用
+                            decision: decideNeteaseLyric(
+                                source.rawLrc,
+                                source.translation,
+                            ),
+                        };
+                    }
                     continue;
                 }
                 if (!trackPlayer.isCurrentMusic(item)) {
@@ -192,6 +274,27 @@ export async function autoMatchBilingualLyric(
                     reason: decision.reason,
                 };
             }
+
+            // 兜底：所有双语候选都只因跨度不合被拒时，采用第一份。
+            // 跨度只是参考指标，不能因为阈值偏紧反而让用户看不到双语。
+            if (spanRejected && trackPlayer.isCurrentMusic(item)) {
+                const { candidate, decision } = spanRejected;
+                // spanRejected 只记录「双语、仅因跨度被拒」的候选，重算后必为 replace；
+                // 这里显式收窄类型，避免决策结构继续演进时被绕过。
+                if (decision.kind === "skip") {
+                    tried.add(key);
+                    return { status: "notfound", reason: "no-bilingual-candidate" };
+                }
+                const count = applyDecision(item, rawLrc, decision);
+                return {
+                    status: "matched",
+                    kind: decision.kind,
+                    source: getCandidateKey(candidate),
+                    alignedCount: count,
+                    reason: `${decision.reason}-span-fallback`,
+                };
+            }
+
             tried.add(key);
             return { status: "notfound", reason: "no-bilingual-candidate" };
         } finally {
@@ -206,20 +309,60 @@ const BILINGUAL_BRIDGE = "__elegantMusicBilingual";
 
 export interface IBilingualBridge {
     enabled(): boolean;
-    /** 只读预演决策 */
+    /**
+     * 只读预演决策。
+     * currentTranslation 传真实译文文本（不是布尔哨兵），
+     * 这样伪翻译（只有时间戳没有文字）也能被真实地检验。
+     */
     decide(
         raw: string,
-        hasTranslation: boolean,
+        currentTranslation: string,
         candidateRaw: string,
         candidateTranslation: string,
     ): IBilingualDecision;
+    /**
+     * 只读预演保底决策：整份采用一份搜来的（网易）歌词。
+     * 有独立真译文或正文双语时返回 replace（带原文 + 译文），否则 skip。
+     * currentRaw 可选：传入时额外做同曲跨度校验，错配时返回
+     * reason = "netease-span-mismatch"。
+     */
+    decideNetease(
+        candidateRaw: string,
+        candidateTranslation: string,
+        currentRaw?: string,
+    ): IBilingualDecision;
     /** 只读：把一份翻译按时间轴对齐（不写盘、不改歌词） */
     align(raw: string, translation: string): string;
+    /**
+     * 只读：这份翻译字段里是否真的有译文。
+     * 网易云对没有翻译的歌也会返回只有时间戳的 tlyric，
+     * 那种「伪翻译」不能当成译文。
+     */
+    hasTranslation(translation: string): boolean;
+    /**
+     * 只读：候选来源的双语价值排序。
+     * 网易云来源优先 —— 实测双语歌词绝大多数出自这里。
+     */
+    rank(platform: string, translation: string, rawLrc: string): {
+        netease: boolean;
+        hasTranslation: boolean;
+        inlineBilingual: boolean;
+        priority: number;
+    };
     /**
      * 仅供 CDP 真机验收：用可控素材走产品同一出口 applyLyricText，
      * 验证详情页双语渲染；只改当前实例内存里的歌词。
      */
     applyAligned(raw: string, translation: string): {
+        ok: boolean;
+        count: number;
+        hasTranslation: boolean;
+    };
+    /**
+     * 仅供 CDP 真机验收：走产品同一出口整份替换歌词（新保底算法路径），
+     * 验证网易原文 + 自带译文能直接渲染成双语。只改当前实例内存里的歌词。
+     */
+    applyNetease(raw: string, translation: string): {
         ok: boolean;
         count: number;
         hasTranslation: boolean;
@@ -239,14 +382,19 @@ export function installBilingualBridge(): boolean {
     }
     const api: IBilingualBridge = {
         enabled: () => isEnabled(),
-        decide: (raw, hasTranslation, candidateRaw, candidateTranslation) =>
+        decide: (raw, currentTranslation, candidateRaw, candidateTranslation) =>
             decideBilingualMatch(
                 raw,
-                hasTranslation ? "present" : "",
+                currentTranslation,
                 candidateRaw,
                 candidateTranslation,
             ),
+        decideNetease: (candidateRaw, candidateTranslation, currentRaw) =>
+            decideNeteaseLyric(candidateRaw, candidateTranslation, currentRaw),
         align: (raw, translation) => alignTranslation(raw, translation),
+        hasTranslation: (translation) => hasTranslationText(translation),
+        rank: (platform, translation, rawLrc) =>
+            rankBilingualCandidate({ platform, translation, rawLrc }),
         applyAligned(raw, translation) {
             const item = trackPlayer.currentMusic;
             if (!item) {
@@ -261,6 +409,22 @@ export function installBilingualBridge(): boolean {
             return {
                 ok: true,
                 count: aligned.split("\n").length,
+                hasTranslation: !!trackPlayer.lyric?.parser?.hasTranslation,
+            };
+        },
+        applyNetease(raw, translation) {
+            const item = trackPlayer.currentMusic;
+            if (!item) {
+                return { ok: false, count: 0, hasTranslation: false };
+            }
+            const decision = decideNeteaseLyric(raw, translation);
+            if (decision.kind !== "replace" || !decision.rawLrc) {
+                return { ok: false, count: 0, hasTranslation: false };
+            }
+            applyDecision(item, currentRawLrc(), decision);
+            return {
+                ok: true,
+                count: decision.alignedCount,
                 hasTranslation: !!trackPlayer.lyric?.parser?.hasTranslation,
             };
         },
