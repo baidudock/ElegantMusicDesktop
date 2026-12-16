@@ -18,6 +18,8 @@ export type TitleExtractStrategy =
     | "quoted" //《》「」『』包裹的歌名
     | "labeled" // 【标签】/ [标签] 前缀
     | "noise" // 视频营销 / 画质 / 字幕短语
+    | "artistSuffix" // 「歌名 - 歌手」尾部格式，拆出歌名
+    | "tailTag" // 尾部括号标注（版本 / 来源 / feat），独立剥离
     | "none"; // 原样回退
 
 export interface ITitleExtractResult {
@@ -69,10 +71,36 @@ export const TITLE_NOISE_PHRASES = [
 
 /** 括号内的版本 / 来源标注，及游离的常见版本词 */
 const VERSION_TAG_RE = /[（(【[][^）)\]】]*[）)\]】]/g;
+/**
+ * 游离在括号外的版本 / 来源词。
+ * 刻意不收录「经典」「原唱」「钢琴版」「吉他版」这类可能构成歌名一部分的词，
+ * 避免把 `欧美经典` 切成 `欧美`、把 `卡农（经典钢琴版）` 切坏。
+ */
 const FREE_VERSION_WORDS =
-    /(伴奏|纯音乐|试听版|完整版|原版|无损|中英字幕|字幕|动态简谱|mv版?|live版?|remix版?|remaster(?:ed)?|radio edit|explicit|instrumental|demo|cover)/gi;
+    /(伴奏|纯音乐|试听版|完整版|原版|无损|中英字幕|字幕|动态简谱|mv版?|live版?|remix版?|remaster(?:ed)?|radio edit|explicit|instrumental|demo|cover|extended mix|extended|extendedmix|edit版?|mix版?|slowed|sped up|reverb|网友改编|改编版|翻唱版|填词版|remix)/gi;
+
 /** 《》「」『』包裹的候选歌名 */
 const QUOTED_RE = /[《「『]([^》」』]{1,80})[》」』]/g;
+/**
+ * 「歌名 - 歌手」格式：`Hung Up- Madonna`、`Beauty and the Beast-Disney`。
+ *
+ * 关键难点：连字符**无法可靠区分方向**——真实数据里
+ * `Apologize-Timbaland _ OneRepublic`（歌名在前）与
+ * `Madonna - Hung Up`（歌手在前）都存在，判错就会把歌名当歌手。
+ *
+ * 因此判定必须依赖「尾部片段像不像歌手」这一特征：
+ *   - 尾部片段要通过歌手可信度评分（排除 Various Artists / 歌单名 / UP 主名）；
+ *   - 歌名段本身要像歌名（不含歌手名的标点特征）；
+ *   - 两段都要够长，太短的对（`A - B`）一律不动。
+ *
+ * 注意：`Happy - Oh Wonder` 这类「歌名 - 歌手」同样成立，但仓库既有契约
+ * 要求它原样保留（连字符被视为歌名的一部分）。为避免误伤既有行为，
+ * 只有当**尾部片段确实是已知可识别的歌手形态**时才拆分。
+ */
+const TRAILING_ARTIST_RE = /^(.+?)\s*[-–—]\s*([^-–—]{1,40})$/;
+
+/** 尾部片段看起来像歌手名的形态：纯字母/汉字/数字与空格，不含括号与标点 */
+const ARTIST_LIKE_RE = /^[\p{L}\p{N}][\p{L}\p{N} '’&.-]{0,38}$/u;
 /** 书名号内容明显是影视 / 片段标注而非歌名 */
 const QUOTED_REJECT =
     /(片段|电影|电视剧|剪辑|预告|花絮|合集|精选|ost|原声带|主题曲|插曲)/i;
@@ -153,10 +181,147 @@ function acceptedResult(
 }
 
 /**
+ * 明显不是歌手、而是歌单 / 频道 / UP 主名的特征词。
+ * 提前到「尾部 - 歌手」判定之前声明：那里要靠它排除噪声歌手。
+ */
+export const ARTIST_NOISE_WORDS = [
+    "音乐",
+    "典藏",
+    "歌单",
+    "精选",
+    "热门",
+    "排行榜",
+    "官方",
+    "频道",
+    "合集",
+    "经典",
+    "推荐",
+    "盘点",
+    "必听",
+    "怀旧",
+    "无损",
+    "音质",
+    "字幕",
+    "现场",
+    "various artists",
+    "unknown",
+    "未知",
+    "群星",
+] as const;
+
+/**
+ * 判断「歌名 - 歌手」格式是否成立，并给出拆分结果。
+ *
+ * 连字符无法区分方向（`Happy - Oh Wonder` 与 `Hung Up- Madonna` 结构相同），
+ * 所以需要语料库的歌手名集合来佐证：
+ *   - 尾部片段在库里作为歌手出现过 → 大概率是「歌名 - 歌手」，拆；
+ *   - 库里有「首段 - 歌名」的完整条目 → 说明这是「歌手 - 歌名」，不拆。
+ *
+ * 没有语料库时（冷启动、库为空）一律不拆，宁可漏拆不可错拆。
+ */
+export function splitTrailingArtist(
+    value: unknown,
+    corpus?: ITitleCorpus | null,
+): {
+    title: string;
+    artist: string;
+} | null {
+    const text = toText(value);
+    if (!text) {
+        return null;
+    }
+    const matched = TRAILING_ARTIST_RE.exec(text);
+    if (!matched) {
+        return null;
+    }
+    const head = matched[1].trim();
+    const tail = matched[2].trim();
+    if (!head || !tail) {
+        return null;
+    }
+    // 两段都要够长，避免 `A - B` 这类短对被拆坏
+    if (head.length < 3 || tail.length < 2) {
+        return null;
+    }
+    // 歌名段里还有连字符 → 多连字符结构，一律不动
+    if (/[-–—]/.test(head)) {
+        return null;
+    }
+    // 尾部片段不像歌手名（含括号 / 斜杠 / 逗号等）→ 不拆
+    if (!ARTIST_LIKE_RE.test(tail)) {
+        return null;
+    }
+    // 尾部是明显的噪声 / 占位名 → 不拆
+    const lowerTail = tail.toLowerCase();
+    if (ARTIST_NOISE_WORDS.some((word) => lowerTail.includes(word))) {
+        return null;
+    }
+    // 尾部太长，多半是描述文字
+    if (tail.length > 24) {
+        return null;
+    }
+    // 首段明显更像歌手（`Madonna - Hung Up`）→ 方向是「歌手 - 歌名」，不拆
+    if (artistScore(head, tail) >= 0.8 && artistScore(tail, head) < 0.8) {
+        return null;
+    }
+    // 语料库判定：尾部片段必须作为歌手在库里出现过，否则不敢拆
+    const knownArtists = corpus?.artistNames;
+    if (!knownArtists || !knownArtists.size) {
+        return null;
+    }
+    if (!knownArtists.has(normalizeTrackKey(tail))) {
+        return null;
+    }
+    // 最后一层保险：拆分出来的歌名必须在库里确实存在，
+    // 否则说明这根本不是「歌名 - 歌手」，只是歌名里带了个连字符。
+    if (!corpus.groups.has(normalizeTrackKey(head))) {
+        return null;
+    }
+    return { title: head, artist: tail };
+}
+
+/**
+ * 判断尾部括号标注是否值得剥离。
+ *
+ * 只处理**尾部**的括号标注：`(网友改编)`、`(feat. Bo Bruce)`、`(Extended Mix)`。
+ * 尾部标注是版本/来源信息，不是歌名主体；中间的括号（如 `事情是这样的 (《大话西游》片段)`）
+ * 不动，避免切坏含影视标注的条目。
+ */
+export function stripTailTag(value: unknown): string | null {
+    const text = toText(value);
+    if (!text) {
+        return null;
+    }
+    // 尾部连续多个括号标注：`(feat. Bo Bruce) (Extended Mix)`、`[Remix]`
+    const matched =
+        /(?:\s*[(（[【][^()（）\]】]{1,60}[)）\]】]){1,3}\s*$/.exec(text);
+    if (!matched) {
+        return null;
+    }
+    const head = text.slice(0, matched.index).trim();
+    if (!head) {
+        return null;
+    }
+    // 尾部标注里必须含明确的版本/来源信号，否则不动（例如 `(Live)` 也算版本词）
+    const tagText = matched[0];
+    const hasSignal =
+        /(feat|ft)\b\.?|remix|extended|edit|mix|version|伴奏|纯音乐|完整版|原版|无损|试听版|live|remaster|radio|explicit|instrumental|demo|cover|改编|翻唱|填词|slowed|sped|reverb/i.test(
+            tagText,
+        );
+    if (!hasSignal) {
+        return null;
+    }
+    return head;
+}
+
+/**
  * 从可能带噪声的标题里提取歌名，返回结构化结果（含策略与置信度）。
  * 无任何强信号时返回 `strategy: "none"` 且 `title === originalTitle`。
  */
-export function extractTrackTitle(raw: unknown): ITitleExtractResult {
+export function extractTrackTitle(
+    raw: unknown,
+    corpus?: ITitleCorpus | null,
+): ITitleExtractResult {
     const originalTitle = toText(raw);
     if (!originalTitle) {
         return originalResult("");
@@ -189,7 +354,31 @@ export function extractTrackTitle(raw: unknown): ITitleExtractResult {
         );
     }
 
-    // 3) 没有书名号也没有标签，但含明确视频营销 / 画质 / 字幕短语
+    // 3) 尾部括号标注：`(网友改编)`、`(feat. Bo Bruce) (Extended Mix)`
+    //    这类版本/来源信息不是歌名主体，独立于其它信号剥离。
+    const withoutTail = stripTailTag(detected);
+    if (withoutTail) {
+        return acceptedResult(
+            originalTitle,
+            withoutTail,
+            "tailTag",
+            0.75,
+        );
+    }
+
+    // 4) 尾部「- 歌手」：`Hung Up- Madonna` → `Hung Up`
+    //    只在连字符位于尾部、且语料库确认尾部片段确实是歌手时才拆。
+    const split = splitTrailingArtist(detected, corpus);
+    if (split) {
+        return acceptedResult(
+            originalTitle,
+            split.title,
+            "artistSuffix",
+            0.7,
+        );
+    }
+
+    // 5) 没有书名号也没有标签，但含明确视频营销 / 画质 / 字幕短语
     NOISE_PHRASE_RE.lastIndex = 0;
     if (NOISE_PHRASE_RE.test(detected)) {
         return acceptedResult(
@@ -226,6 +415,7 @@ export function getEffectiveTitle(
     rawTitle: unknown,
     metaTitle?: unknown,
     enabled: boolean = true,
+    corpus?: ITitleCorpus | null,
 ): string {
     const meta = toText(metaTitle);
     if (meta) {
@@ -235,7 +425,7 @@ export function getEffectiveTitle(
     if (!enabled || !original) {
         return original;
     }
-    return extractTrackTitle(original).title;
+    return extractTrackTitle(original, corpus).title;
 }
 
 /* ------------------------------------------------------------------ *
@@ -263,6 +453,13 @@ export interface ICorpusGroup {
 export interface ITitleCorpus {
     /** normalizeTrackKey(title) -> 聚合信息 */
     groups: Map<string, ICorpusGroup>;
+    /**
+     * 语料库里出现过的**所有**歌手写法（含被噪声过滤掉的原始写法）。
+     * 用途：判断「歌名 - 歌手」连字符格式里尾部片段到底是不是歌手。
+     * 这是纯语法区分不了的情况（`Happy - Oh Wonder` 与 `Hung Up- Madonna`
+     * 结构完全相同），只能靠「这个歌手在库里出现过」来判断。
+     */
+    artistNames: Set<string>;
 }
 
 export interface ICorpusHit {
@@ -275,32 +472,6 @@ export interface ICorpusHit {
     /** 是否精确键命中（false 表示模糊命中） */
     exact: boolean;
 }
-
-/** 明显不是歌手、而是歌单 / 频道 / UP 主名的特征词 */
-export const ARTIST_NOISE_WORDS = [
-    "音乐",
-    "典藏",
-    "歌单",
-    "精选",
-    "热门",
-    "排行榜",
-    "官方",
-    "频道",
-    "合集",
-    "经典",
-    "推荐",
-    "盘点",
-    "必听",
-    "怀旧",
-    "无损",
-    "音质",
-    "字幕",
-    "现场",
-    "various artists",
-    "unknown",
-    "未知",
-    "群星",
-] as const;
 
 /** 归一化成紧凑键：NFKC + 小写 + 只保留字母数字与中日韩文字 */
 export function normalizeTrackKey(value: unknown): string {
@@ -374,10 +545,31 @@ export function artistScore(artist: unknown, title: unknown): number {
 }
 
 /** 从 entries 构建语料索引；标题先经提取清洗，歌手先经保守清洗 */
+/**
+ * 从 entries 构建语料索引；标题先经提取清洗，歌手先经保守清洗。
+ *
+ * 两遍扫描：
+ *   1) 先收集全部歌手写法（歌手名集合），用于判定「歌名 - 歌手」的连字符方向；
+ *   2) 再用这份歌手集合清洗歌名，让 `Hung Up- Madonna` 与 `Hung Up`
+ *      落到同一个归一化键下，投票时才能互相印证歌手。
+ */
 export function buildTitleCorpus(entries: ICorpusEntry[]): ITitleCorpus {
     const groups = new Map<string, ICorpusGroup>();
-    for (const entry of entries ?? []) {
-        const title = getEffectiveTitle(entry?.title);
+    const artistNames = new Set<string>();
+    const list = entries ?? [];
+
+    for (const entry of list) {
+        const artist = cleanArtist(entry?.artist);
+        if (artist) {
+            // 所有写法都记进歌手名集合（哪怕被噪声过滤），
+            // 供「歌名 - 歌手」方向判定使用。
+            artistNames.add(normalizeTrackKey(artist));
+        }
+    }
+    const corpus: ITitleCorpus = { groups, artistNames };
+
+    for (const entry of list) {
+        const title = getEffectiveTitle(entry?.title, undefined, true, corpus);
         const key = normalizeTrackKey(title);
         if (!key) {
             continue;
@@ -400,7 +592,7 @@ export function buildTitleCorpus(entries: ICorpusEntry[]): ITitleCorpus {
             );
         }
     }
-    return { groups };
+    return corpus;
 }
 
 /** 组内选规范写法：票数优先，票数相同取更短、再按字典序稳定 */
@@ -436,6 +628,52 @@ function pickArtist(artists: Map<string, number>, title: string): string {
 }
 
 /**
+ * 找出「库键是查询键前缀」或「库键是查询键后缀」的最佳匹配。
+ *
+ * 用于处理两种连字符写法：
+ *   - `Hung Up- Madonna` → 键 `hungupmadonna`，库键 `hungup` 是**前缀**；
+ *   - `Madonna - Hung Up` → 键 `madonnahungup`，库键 `hungup` 是**后缀**。
+ * 尾部/前缀多出来的部分必须是库里已知的歌手名，否则不敢匹配。
+ * 只取最长的那个库键，避免 `Hung` 抢走 `Hung Up`。
+ */
+function findAffixedMatch(
+    corpus: ITitleCorpus,
+    key: string,
+): string | null {
+    const knownArtists = corpus.artistNames;
+    if (!knownArtists || !knownArtists.size) {
+        return null;
+    }
+    let best = "";
+    for (const groupKey of corpus.groups.keys()) {
+        if (groupKey.length < 4) {
+            continue;
+        }
+        let rest = "";
+        if (key.startsWith(groupKey)) {
+            // 歌名 - 歌手
+            rest = key.slice(groupKey.length);
+        } else if (key.endsWith(groupKey)) {
+            // 歌手 - 歌名
+            rest = key.slice(0, key.length - groupKey.length);
+        } else {
+            continue;
+        }
+        if (rest.length < 3) {
+            continue;
+        }
+        // 多出来的尾部必须是已知歌手名
+        if (!knownArtists.has(rest)) {
+            continue;
+        }
+        if (groupKey.length > best.length) {
+            best = groupKey;
+        }
+    }
+    return best || null;
+}
+
+/**
  * 用语料库解析歌名与歌手。精确键优先，未命中再做 bigram Dice 模糊匹配。
  * 低于 minScore 一律返回 null（交由启发式提取兜底）。
  */
@@ -462,6 +700,23 @@ export function resolveTitleCorpus(
             confidence: 1,
             exact: true,
         };
+    }
+
+    // 尾部多出歌手名的写法：`Hung Up- Madonna` 的键是 `hungupmadonna`，
+    // 而库里的规范写法是 `hungup`。前缀能对上，说明尾部就是多出来的歌手名。
+    // 这种情况下用库里的规范写法 + 歌手，比模糊匹配更准。
+    const prefixed = findAffixedMatch(corpus, key);
+    if (prefixed) {
+        const group = corpus.groups.get(prefixed);
+        if (group) {
+            const canonical = pickVariant(group.variants);
+            return {
+                title: canonical || toText(title),
+                artist: pickArtist(group.artists, canonical),
+                confidence: 0.9,
+                exact: false,
+            };
+        }
     }
 
     const query = bigrams(key);
@@ -605,7 +860,9 @@ export function resolveEffectiveMusic(
         };
     }
 
-    const extracted = extractTrackTitle(originalTitle);
+    // 优先用「尾部括号标注剥离」的结果查库：`All I Want (feat. ...)` 这种
+    // 剥离后正是库里的规范写法，能直接命中并连歌手一起统一。
+    const extracted = extractTrackTitle(originalTitle, options.corpus ?? null);
     const hit = resolveTitleCorpus(
         options.corpus ?? null,
         extracted.title,

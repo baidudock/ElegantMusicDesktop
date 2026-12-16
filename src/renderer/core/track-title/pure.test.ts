@@ -13,8 +13,126 @@ import {
     normalizeTrackKey,
     resolveEffectiveMusic,
     resolveTitleCorpus,
+    splitTrailingArtist,
+    stripTailTag,
     type ICorpusEntry,
 } from "./pure.ts";
+
+describe("stripTailTag：尾部括号标注剥离", () => {
+    it("剥离尾部的版本 / 来源 / feat 标注", () => {
+        assert.equal(stripTailTag("Floorfiller (网友改编)"), "Floorfiller");
+        assert.equal(
+            stripTailTag("All I Want (feat. Bo Bruce) (Extended Mix)"),
+            "All I Want",
+        );
+        assert.equal(stripTailTag("Yesterday Once More (Live)"), "Yesterday Once More");
+        assert.equal(stripTailTag("Song Name [Remix]"), "Song Name");
+    });
+
+    it("尾部没有版本信号时不动", () => {
+        assert.equal(stripTailTag("Song Name (Fragment)"), null);
+        assert.equal(stripTailTag("Song Name"), null);
+        assert.equal(stripTailTag(""), null);
+        assert.equal(stripTailTag(null), null);
+    });
+
+    it("中间位置的括号不动（可能是影视标注）", () => {
+        assert.equal(
+            stripTailTag("事情是这样的 (《大话西游》片段)"),
+            null,
+        );
+    });
+});
+
+describe("splitTrailingArtist：尾部「- 歌手」拆分", () => {
+    const corpus = buildTitleCorpus([
+        { title: "Hung Up", artist: "Madonna" },
+        { title: "Happy", artist: "Oh Wonder" },
+    ]);
+
+    it("语料库确认尾部是歌手时拆出歌名", () => {
+        const r = splitTrailingArtist("Hung Up- Madonna", corpus);
+        assert.ok(r);
+        assert.equal(r.title, "Hung Up");
+        assert.equal(r.artist, "Madonna");
+    });
+
+    it("没有语料库佐证时一律不拆（宁漏勿错）", () => {
+        assert.equal(splitTrailingArtist("Hung Up- Madonna"), null);
+        assert.equal(splitTrailingArtist("Hung Up- Madonna", null), null);
+    });
+
+    it("尾部不是已知歌手时不拆", () => {
+        assert.equal(splitTrailingArtist("Hung Up- 某路人甲", corpus), null);
+    });
+
+    it("歌手是噪声名时不拆", () => {
+        assert.equal(splitTrailingArtist("Hung Up- Various Artists", corpus), null);
+    });
+
+    it("歌名段太短或含多个连字符时不拆", () => {
+        assert.equal(splitTrailingArtist("A - Madonna", corpus), null);
+        assert.equal(
+            splitTrailingArtist("Justin Timberlake - Cry Me A River", corpus),
+            null,
+        );
+    });
+});
+
+describe("resolveEffectiveMusic：用户反馈的三类脏歌名", () => {
+    const corpus = buildTitleCorpus([
+        { title: "Hung Up", artist: "Madonna" },
+        { title: "Floorfiller", artist: "Technotronic" },
+        { title: "All I Want", artist: "Kodaline" },
+    ]);
+
+    it("「歌名- 歌手」能与库里的规范写法并到一起", () => {
+        const r = resolveEffectiveMusic("Hung Up- Madonna", "", { corpus });
+        assert.equal(r.title, "Hung Up");
+        assert.equal(r.artist, "Madonna");
+        assert.equal(r.source, "corpus");
+    });
+
+    it("「歌手 - 歌名」方向同样能命中（真实歌单里两种写法都存在）", () => {
+        const r = resolveEffectiveMusic("Madonna - Hung Up", "nakata-880939", {
+            corpus,
+        });
+        assert.equal(r.title, "Hung Up");
+        assert.equal(r.artist, "Madonna");
+        assert.equal(r.source, "corpus");
+    });
+
+    it("多出来的部分不是已知歌手时不匹配", () => {
+        const r = resolveEffectiveMusic("Hung Up- 某路人甲", "", { corpus });
+        assert.equal(r.title, "Hung Up- 某路人甲");
+        assert.equal(r.source, "raw");
+    });
+
+    it("尾部版本标注被剥离并命中库", () => {
+        const r = resolveEffectiveMusic("Floorfiller (网友改编)", "", { corpus });
+        assert.equal(r.title, "Floorfiller");
+        assert.equal(r.artist, "Technotronic");
+    });
+
+    it("feat 与 Extended Mix 后缀被剥离并命中库", () => {
+        const r = resolveEffectiveMusic(
+            "All I Want (feat. Bo Bruce) (Extended Mix)",
+            "",
+            { corpus },
+        );
+        assert.equal(r.title, "All I Want");
+        assert.equal(r.artist, "Kodaline");
+    });
+
+    it("库里没有这首歌时只清洗标题，不编造歌手", () => {
+        const r = resolveEffectiveMusic("Unknown Song (网友改编)", "某UP主", {
+            corpus,
+        });
+        assert.equal(r.title, "Unknown Song");
+        assert.equal(r.artist, "某UP主");
+        assert.equal(r.source, "extract");
+    });
+});
 
 describe("extractTrackTitle：强信号提取", () => {
     it("用户示例：书名号里的歌名", () => {
@@ -250,7 +368,10 @@ describe("buildTitleCorpus / resolveTitleCorpus", () => {
         const corpus = buildTitleCorpus(entries);
         assert.equal(resolveTitleCorpus(corpus, "完全不相关的另一首歌"), null);
         assert.equal(resolveTitleCorpus(null, "Because I Love You"), null);
-        assert.equal(resolveTitleCorpus({ groups: new Map() }, "Because I Love You"), null);
+        assert.equal(
+            resolveTitleCorpus({ groups: new Map(), artistNames: new Set() }, "Because I Love You"),
+            null,
+        );
         assert.equal(resolveTitleCorpus(corpus, ""), null);
     });
 

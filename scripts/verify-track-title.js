@@ -45,6 +45,10 @@ const corpusEntries = [
     { title: "Encore une Fois", artist: "Hélène Ségara" },
     { title: "Wavin Flag", artist: "Wavin Flag" },
     { title: "In the end", artist: "音乐私藏馆" },
+    // 用户反馈的脏歌名对应的规范写法：歌名与歌手各自独立成条
+    { title: "Hung Up", artist: "Madonna" },
+    { title: "Floorfiller", artist: "Technotronic" },
+    { title: "All I Want", artist: "Kodaline" },
 ];
 
 async function main() {
@@ -121,6 +125,28 @@ async function main() {
         );
         assert("标签前缀提取保留连字符",
             labeled.title === "Justin Timberlake - Cry Me A River", labeled.title);
+
+        // 3.5) 用户反馈的脏歌名：歌名-歌手 / 尾部版本标注 / feat 后缀
+        const trailingArtist = await resolve(evaluate, "Hung Up- Madonna", "");
+        assert("「歌名- 歌手」拆出歌名并统一歌手",
+            trailingArtist.title === "Hung Up" && trailingArtist.artist === "Madonna",
+            `title=${trailingArtist.title} artist=${trailingArtist.artist} source=${trailingArtist.source}`);
+        const reversedArtist = await resolve(evaluate, "Madonna - Hung Up", "nakata-880939");
+        assert("「歌手 - 歌名」方向同样命中",
+            reversedArtist.title === "Hung Up" && reversedArtist.artist === "Madonna",
+            `title=${reversedArtist.title} artist=${reversedArtist.artist} source=${reversedArtist.source}`);
+        const netizen = await resolve(evaluate, "Floorfiller (网友改编)", "");
+        assert("尾部版本标注被剥离",
+            netizen.title === "Floorfiller" && netizen.artist === "Technotronic",
+            `title=${netizen.title} artist=${netizen.artist} source=${netizen.source}`);
+        const featSuffix = await resolve(
+            evaluate,
+            "All I Want (feat. Bo Bruce) (Extended Mix)",
+            "",
+        );
+        assert("feat 与 Extended Mix 后缀被剥离",
+            featSuffix.title === "All I Want" && featSuffix.artist === "Kodaline",
+            `title=${featSuffix.title} artist=${featSuffix.artist} source=${featSuffix.source}`);
 
         // 4) 新歌兜底：启发式提取，不编造歌手
         const fresh = await resolve(
