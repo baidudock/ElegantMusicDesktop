@@ -25,6 +25,15 @@ MusicFree Desktop —— Electron + React 18 + TypeScript 的插件化音乐播�
 
 ## 部署到便携版
 
+> **本项目的核心工作流：所有功能改动原则上先改「用户正在使用的便携版」**（`release/portable`），
+> 这样才能真机验证。只改源码不部署 = 用户跑的还是旧代码，改动效果是「未验证的未知数」。
+> 固定顺序：**源码 → `npm run package` → `deploy:portable` → 真机验收**。
+>
+> - 覆盖前先结束正在运行的 `MusicFree.exe`，否则 exe 被占用会导致失败
+> - **先打包再关进程**，让用户多听一会儿歌；打包约 6 分钟，**用后台任务跑**，别阻塞对话
+> - 打包环境注意清掉 `ELECTRON_RUN_AS_NODE` / `NODE_OPTIONS`：
+>   `env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS NODE_OPTIONS="--max-old-space-size=6144" npm run package`
+
 覆盖前先结束正在运行的 `MusicFree.exe`，否则 exe 被占用会导致失败；
 **从 `out/` 启动的实例必须先关掉** —— 打包要 `rmdir out\MusicFree-win32-x64`，被占用直接报 `EBUSY`：
 
@@ -103,6 +112,9 @@ npm run deploy:portable            # 部署到 release/portable，可传目标�
 - 远端名：`origin` = 我们的 fork（发版目标）、`gitee` = 国内镜像、
   `maotoumao` = 上游。**不叫 `upstream`** —— 叫这个名字会让 `gh` 默认打到上游仓库去
 - 用 `gh` 时显式写 `-R baidudock/ElegantMusicDesktop`
+- **推送/发版不主动发起**（用户 12-16 约定）：改完就部署便携版 + 写日志，
+  **不要主动问**「要不要提交/发版」。累计到一定量（≥5 个 commit 或跨多个功能模块）
+  或用户主动说「提交」时才动作。日常推送只推 `origin`，Gitee 不手动推
 
 ## Security
 
