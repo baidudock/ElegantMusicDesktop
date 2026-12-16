@@ -37,6 +37,9 @@
     "verify:track-title": "node scripts/verify-track-title.js",
     "verify:meta-correct": "node scripts/verify-meta-correct.js",
     "verify:artist-candidates": "node scripts/verify-artist-candidates.js",
+    "verify:artist-recognition": "node scripts/verify-artist-recognition.js",
+    "verify:mv-match": "node scripts/verify-mv-match.js",
+    "verify:source-fallback": "node scripts/verify-source-fallback.js",
     "verify:bilingual": "node scripts/verify-bilingual.js",
     "verify:isolation": "node scripts/verify-window-isolation.js",
     "verify:stage0": "node scripts/verify-stage0-probe.js",
@@ -53,7 +56,7 @@
     "name": "猫头猫",
     "email": "lhx_xjtu@163.com"
   },
-  "license": "GPL",
+  "license": "AGPL-3.0-only",
   "lint-staged": {
     "src/**/*.{ts,tsx,js}": [
       "npm run lint",
