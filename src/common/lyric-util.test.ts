@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
     countLyricTextLines,
+    getSearchKeyword,
+    getSearchTitle,
     hasBilingualText,
     hasTranslationText,
     isBilingualLyric,
@@ -168,4 +170,29 @@ test("countLyricTextLines 统计剥掉时间轴后的正文行数", () => {
         2,
     );
     assert.equal(countLyricTextLines(""), 0);
+});
+
+test("getSearchTitle 剥掉修饰词保留歌名主体", () => {
+    assert.equal(getSearchTitle("【无损高音质】夜曲"), "夜曲");
+    assert.equal(getSearchTitle("稻香（Live版）"), "稻香");
+    assert.equal(getSearchTitle("晴天"), "晴天");
+});
+
+test("getSearchTitle 不把英文歌名里的词当噪音", () => {
+    assert.equal(getSearchTitle("Crying in the Rain"), "Crying in the Rain");
+});
+
+test("getSearchKeyword 拼成「歌名 歌手」", () => {
+    assert.equal(getSearchKeyword("晴天", "周杰伦"), "晴天 周杰伦");
+    assert.equal(getSearchKeyword("【无损音质】晴天", "周杰伦"), "晴天 周杰伦");
+});
+
+test("getSearchKeyword 歌手为空或与歌名相同时只返回歌名", () => {
+    assert.equal(getSearchKeyword("晴天", ""), "晴天");
+    assert.equal(getSearchKeyword("晴天", null), "晴天");
+    assert.equal(getSearchKeyword("晴天", "晴天"), "晴天");
+});
+
+test("getSearchKeyword 空标题退化到歌手", () => {
+    assert.equal(getSearchKeyword("", "周杰伦"), "周杰伦");
 });

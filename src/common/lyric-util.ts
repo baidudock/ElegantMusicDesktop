@@ -368,6 +368,39 @@ const embeddedArtistMaxLength = 6;
 const maxQueryLength = 16;
 
 /**
+ * 清洗后用于搜索的「歌名」——剥离修饰词后的主标题。
+ *
+ * 供 MV 搜索、主搜索、歌词搜索共用，避免各链路各写一套清洗导致口径不一。
+ * 与 `extractSearchQuery`（剥用户输入里的噪音标签）的分工：
+ * 本函数处理的是**元数据里的标题**，走的是 lyric-util 的词表（更全）。
+ */
+export function getSearchTitle(title?: string | null, artist?: string | null): string {
+    const prepared = prepareTitle(title, artist);
+    return prepared.core || (title ?? "").trim();
+}
+
+/**
+ * 清洗后用于搜索的「歌名 + 歌手」——搜索时最精准的写法。
+ *
+ * 歌手为空时退化为只搜歌名。实测（网易云）「歌名 + 歌手」能命中
+ * 原唱/翻唱的聚合条目，比只搜歌名更不容易搜到同名翻唱。
+ */
+export function getSearchKeyword(
+    title?: string | null,
+    artist?: string | null,
+): string {
+    const core = getSearchTitle(title, artist);
+    const artistText = (artist ?? "").trim();
+    if (!core) {
+        return artistText;
+    }
+    if (!artistText || isSameName(core, artistText)) {
+        return core;
+    }
+    return `${core} ${artistText}`;
+}
+
+/**
  * 构造搜索词：先用「歌名 + 歌手」这种精准的写法，
  * 再退回到只搜歌名，最后是标题的其它可能写法
  */

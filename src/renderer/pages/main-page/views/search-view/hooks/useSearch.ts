@@ -3,6 +3,7 @@ import { useCallback, useRef } from "react";
 import { searchResultsStore } from "../store/search-result";
 import { RequestStateCode } from "@/common/constant";
 import PluginManager from "@shared/plugin-manager/renderer";
+import { extractSearchQuery } from "@/renderer/core/search-query/pure";
 
 export default function useSearch() {
     const searchResults = searchResultsStore.getValue();
@@ -48,7 +49,6 @@ export default function useSearch() {
                 }
 
                 const searchType = type ?? pluginDelegate.defaultSearchType ?? "music";
-                console.log("Search: ", query, searchType, _platform);
 
                 // 上一份搜索结果
                 const prevPluginResult = searchResults[searchType][pluginDelegate.hash];
@@ -66,9 +66,23 @@ export default function useSearch() {
                     (query !== undefined && query !== prevPluginResult?.query) ||
                     prevPluginResult?.page === undefined;
 
-                // 本次搜索关键词
+                // 本次搜索关键词（原始词，用于去重与状态记录）
                 currentQueryRef.current = query =
                     query ?? prevPluginResult?.query ?? "";
+
+                /**
+                 * 实际发给插件的搜索词：剥掉画质 / 版本 / 影视综艺标注。
+                 * 歌手名**保留**——平台搜索是联合匹配，「歌名 + 歌手」能命中
+                 * 原唱聚合条目；剥掉歌手反而让正版沉底（见 pure.ts 注释与实测）。
+                 */
+                const actualQuery = extractSearchQuery(query).query;
+                console.log(
+                    "Search: ",
+                    actualQuery,
+                    searchType,
+                    _platform,
+                    actualQuery !== query ? `(from "${query}")` : "",
+                );
 
                 /** 搜索的页码 */
                 const page =
@@ -100,14 +114,14 @@ export default function useSearch() {
                     const result = await PluginManager.callPluginDelegateMethod(
                         pluginDelegate,
                         "search",
-                        query,
+                        actualQuery,
                         page,
                         searchType,
                     );
                     console.log(
                         "SEARCH",
                         result,
-                        query,
+                        actualQuery,
                         page,
                         searchType,
                         pluginDelegate.platform,

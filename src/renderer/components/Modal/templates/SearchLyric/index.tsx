@@ -9,7 +9,10 @@ import { Tab } from "@headlessui/react";
 import SearchResult from "./searchResult";
 import { useTranslation } from "react-i18next";
 import PluginManager from "@shared/plugin-manager/renderer";
-import { isLyricSearchExcluded } from "@/common/lyric-util";
+import {
+    getSearchKeyword,
+    isLyricSearchExcluded,
+} from "@/common/lyric-util";
 
 interface IProps {
     defaultTitle?: string;
@@ -17,10 +20,28 @@ interface IProps {
     defaultExtra?: boolean;
 }
 
+/**
+ * 预填搜索词：优先用清洗后的「歌名 + 歌手」。
+ *
+ * 之前直接把元数据里的原始标题填进输入框，带「(Live版)」「【无损音质】」
+ * 这类修饰词时搜出来的歌词条目会很杂；清洗后搜同一个歌名命中率高很多。
+ */
+function getInitialSearchText(
+    defaultTitle?: string,
+    musicItem?: IMusic.IMusicItem,
+): string {
+    if (musicItem?.title) {
+        return getSearchKeyword(musicItem.title, musicItem.artist);
+    }
+    return defaultTitle ?? "";
+}
+
 export default function SearchLyric(props: IProps) {
     const { defaultTitle, musicItem } = props;
 
-    const [inputSearch, setInputSearch] = useState(defaultTitle ?? "");
+    const [inputSearch, setInputSearch] = useState(
+        getInitialSearchText(defaultTitle, musicItem),
+    );
 
     const searchLyric = useSearchLyric();
     const searchResults = searchResultStore.useValue();

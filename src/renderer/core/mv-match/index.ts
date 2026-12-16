@@ -10,6 +10,7 @@
  */
 
 import PluginManager from "@shared/plugin-manager/renderer";
+import { getSearchKeyword, getSearchTitle } from "@/common/lyric-util";
 import { getPluginSearchTimeout } from "@renderer/core/music-full-version";
 import {
     isSearchConclusive,
@@ -51,15 +52,19 @@ export function clearSeededMvCandidates(): void {
     seededCandidates = null;
 }
 
-/** 匹配用的歌曲信息：套用用户改过的歌名/歌手，时长优先用实测校正值 */
+/** 匹配用的歌曲信息：套用用户改过的歌名/歌手，标题先清洗，时长优先用实测校正值 */
 export function getSongForMvMatch(musicItem: IMusic.IMusicItem): IMvSongLike {
     const display = applyMusicMeta(musicItem);
+    const rawTitle = display?.title ?? musicItem?.title;
+    const artist = display?.artist ?? musicItem?.artist;
     const duration =
         normalizeDuration(getVerifiedDuration(musicItem)) ??
         normalizeDuration(musicItem?.duration);
     return {
-        title: display?.title ?? musicItem?.title,
-        artist: display?.artist ?? musicItem?.artist,
+        // 标题先清洗：带「(Live版)」「【无损音质】」的原始标题拿去打分，
+        // 会和官方 MV 的干净标题对不上，直接搜也会带偏结果
+        title: getSearchTitle(rawTitle, artist) || rawTitle,
+        artist,
         duration,
     };
 }
@@ -80,13 +85,35 @@ export async function searchMvCandidates(
     if (!plugins.length) {
         return { items: [], conclusive: true, pluginCount: 0 };
     }
+    /**
+     * 检索词：显式传入的优先；否则用清洗后的「歌名 + 歌手」。
+     * 插件的「歌名 + 歌手」关键词矩阵是从 musicItem.title 拼的，
+     * 标题带修饰词时矩阵里的每一项都会被污染。
+     */
+    const display = applyMusicMeta(musicItem);
+    const cleanedTitle = getSearchTitle(
+        display?.title ?? musicItem?.title,
+        display?.artist ?? musicItem?.artist,
+    );
+    const searchKeyword =
+        keyword?.trim() ||
+        getSearchKeyword(
+            display?.title ?? musicItem?.title,
+            display?.artist ?? musicItem?.artist,
+        ) ||
+        undefined;
+    // 给插件一份「标题已清洗」的副本，避免插件内部再拿原始标题拼关键词
+    const cleanedItem =
+        display?.title && cleanedTitle
+            ? { ...musicItem, title: cleanedTitle }
+            : musicItem;
     const requests = plugins.map((plugin) => () =>
         PluginManager.callPluginDelegateMethod(
             { platform: plugin.platform, hash: plugin.hash },
             "getMusicVideoCandidates",
-            musicItem,
+            cleanedItem,
             1,
-            keyword?.trim() || undefined,
+            searchKeyword,
         ),
     );
     const outcomes = await searchWithPerPluginTimeout<IMusic.IMusicItem>(
