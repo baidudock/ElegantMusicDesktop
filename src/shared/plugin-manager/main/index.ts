@@ -1,6 +1,7 @@
 import { app, ipcMain } from "electron";
 import fs from "fs/promises";
 import path from "path";
+import crypto from "crypto";
 import * as chokidar from "chokidar";
 import { Plugin } from "./plugin";
 import { rimraf } from "rimraf";
@@ -17,6 +18,7 @@ import logger from "@shared/logger/main";
 import {
     classifyPluginSource,
     decideInstallAcceptance,
+    decideRemoteInstallUrl,
     extractManifestPluginUrls,
     isInstalledVersionNewer,
     isPluginScriptFile,
@@ -26,8 +28,16 @@ import {
 
 const axios = _axios.create({
     httpsAgent: new https.Agent({
-        rejectUnauthorized: false,
+        // 证书校验收紧（2026-12-17 供应链加固）：原来是 false，
+        // 意味着自签证书的中间人可以直接替换"HTTPS"下载下来的插件代码。
+        // 现有插件源（playlistout.lengxiqwq.com 等）证书均校验通过，无影响。
+        rejectUnauthorized: true,
     }),
+    // 此前没有超时 —— 插件下载挂死会让安装弹窗一直转圈
+    timeout: 30_000,
+    // 上限 10MB：插件本质是一个 JS 文件，正常几十 KB～几百 KB，
+    // 防止被诱导安装时下载超大响应拖垮主进程内存
+    maxContentLength: 10 * 1024 * 1024,
 });
 
 interface ICallPluginMethodParams<
@@ -223,7 +233,10 @@ class PluginManager {
 
 
     /********************** 安装插件 *******************/
-    private async installPluginFromRawCodeImpl(funcCode: string) {
+    /** 安装成功返回插件 hash（供 UI 展示代码指纹）；重复安装等无新写入时返回 undefined */
+    private async installPluginFromRawCodeImpl(
+        funcCode: string,
+    ): Promise<string | undefined> {
         const plugins = this.plugins;
         const plugin = new Plugin(funcCode, "");
 
@@ -242,8 +255,8 @@ class PluginManager {
 
         const pluginIndex = plugins.findIndex((p) => p.hash === plugin.hash);
         if (pluginIndex !== -1) {
-            // 静默忽略
-            return;
+            // 静默忽略（同一份插件已装过）——无新安装，返回 undefined
+            return undefined;
         }
         const oldVersionPlugin = plugins.find((p) => p.name === plugin.name);
         if (
@@ -281,16 +294,47 @@ class PluginManager {
                 }
             }
             this.plugins = newPlugins;
-            return;
+            return plugin.hash;
         }
         throw new Error("插件无法解析!");
     }
 
     private async installPluginFromUrlImpl(urlLike: string) {
+        // 供应链加固（2026-12-17）：远程安装源必须 HTTPS（本机回环除外）。
+        // 插件代码在主进程以完整 Node 权限执行，明文 HTTP 等于把本机权限
+        // 暴露给链路上的任何人。拒绝原因会经 installPluginFromRemote
+        // 的错误消息展示在安装弹窗上。
+        const admission = decideRemoteInstallUrl(urlLike);
+        if (!admission.ok) {
+            throw new Error(
+                admission.reason === "insecure"
+                    ? "插件安装源必须使用 HTTPS（明文 HTTP 已被禁止）"
+                    : admission.reason === "empty"
+                        ? "插件地址为空"
+                        : "无效的插件地址",
+            );
+        }
         const funcCode = (await axios.get(urlLike)).data;
         if (funcCode) {
-            await this.installPluginFromRawCodeImpl(funcCode);
+            // 审计日志：无论安装成败，来源与代码指纹都留痕，
+            // 「装进来的到底是什么」事后可查（docs/review-2026-12-16.md §1.1 B 阶段）
+            const codeText =
+                typeof funcCode === "string" ? funcCode : String(funcCode);
+            const sha256 = crypto
+                .createHash("sha256")
+                .update(codeText)
+                .digest("hex");
+            logger.logInfo("[plugin] 远程插件代码已下载", {
+                url: urlLike,
+                bytes: codeText.length,
+                sha256,
+            });
+            // 返回值以 installPluginFromRawCodeImpl 的判定为准：
+            // 新装返回 hash；重复安装（同 hash 静默）返回 undefined，
+            // UI 据此区分「新装指纹」与「已装过无变化」
+            return await this.installPluginFromRawCodeImpl(funcCode);
         }
+        return undefined;
     }
 
     // 加载所有插件
@@ -358,22 +402,29 @@ class PluginManager {
     }
 
     // 从远程url安装插件
-    public async installPluginFromRemoteUrl(urlLike: string) {
+    public async installPluginFromRemoteUrl(urlLike: string): Promise<string | undefined> {
+        let installedHash: string | undefined;
         try {
             const kind = classifyPluginSource(urlLike);
             if (kind === "script") {
-                await this.installPluginFromUrlImpl(addRandomHash(urlLike.trim()));
+                installedHash = await this.installPluginFromUrlImpl(
+                    addRandomHash(urlLike.trim()),
+                );
             } else if (kind === "manifest") {
                 const jsonFile = (await axios.get(addRandomHash(urlLike.trim())))
                     .data;
 
+                // 清单可能带多个插件：返回最后一个成功安装的 hash
                 for (const url of extractManifestPluginUrls(jsonFile)) {
-                    await this.installPluginFromUrlImpl(addRandomHash(url));
+                    installedHash = await this.installPluginFromUrlImpl(
+                        addRandomHash(url),
+                    );
                 }
             }
         } finally {
             this.syncPlugins();
         }
+        return installedHash;
     }
 
     // 更新所有插件

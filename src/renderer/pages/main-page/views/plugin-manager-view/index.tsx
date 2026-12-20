@@ -78,9 +78,14 @@ export default function PluginManagerView() {
                                         );
                                     }
                                 },
-                                onPromiseResolved() {
+                                onPromiseResolved(hash) {
+                                    // 展示代码指纹：装进来的到底是什么，当场可核对
                                     toast.success(
-                                        t("plugin_management_page.install_successfully"),
+                                        `${t("plugin_management_page.install_successfully")}${
+                                            hash
+                                                ? ` · SHA256 ${String(hash).slice(0, 12)}…`
+                                                : ""
+                                        }`,
                                     );
                                     hideModal();
                                 },

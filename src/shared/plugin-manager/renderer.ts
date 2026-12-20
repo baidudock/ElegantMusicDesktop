@@ -19,10 +19,11 @@ interface IMod {
         ...args: Parameters<IPlugin.IPluginInstanceMethods[T]>
     ): ReturnType<IPlugin.IPluginInstanceMethods[T]>,
 
-    reloadPlugins: () => Promise<void>;
+    reloadPlugins: () => Promise<IPlugin.IPluginDelegate[]>;
     uninstallPlugin: (hash: string) => Promise<void>;
     updateAllPlugins: () => Promise<void>;
-    installPluginFromRemote: (url: string) => Promise<void>,
+    /** 安装成功返回插件 hash（供 UI 展示代码指纹）；重复安装等无新写入时返回 undefined */
+    installPluginFromRemote: (url: string) => Promise<string | undefined>,
     installPluginFromLocal: (rawCode: string) => Promise<void>,
 }
 

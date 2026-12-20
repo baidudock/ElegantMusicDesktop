@@ -332,3 +332,49 @@ export function extractManifestPluginUrls(manifest: unknown): string[] {
     }
     return urls;
 }
+
+/**
+ * 远程插件安装源的准入判定（2026-12-17 新增，供应链加固）。
+ *
+ * 背景：插件代码在主进程以完整 Node 权限执行（见 docs/review-2026-12-16.md §1.1），
+ * 而安装入口此前对 `http://` 明文同样放行 —— 明文链路上的中间人可以
+ * 直接替换插件代码，等于把本机权限交给链路上的任何人。
+ *
+ * 规则：
+ *   - `https://` 一律放行；
+ *   - 本机回环（localhost / 127.0.0.1 / [::1]）放行 —— 本地开发调试
+ *     插件的现实需求，回环流量不出机器，不属于网络中间人威胁模型；
+ *   - 其余 `http://` 拒绝（reason=insecure）；
+ *   - 非远程 URL（本地文件路径等）在这里不判定 —— 本地文件走
+ *     installPluginFromLocalFile 的另一个入口，但 manifest 清单里
+ *     引用的远程地址仍会经过本函数。
+ *
+ * 判定用正则而非 `new URL()`：本模块零依赖约定下 URL 构造器在
+ * node:test 的剥离类型环境可用，但宽松的输入（前后空格、大小写
+ * scheme）用正则处理更直接，也不会因解析异常抛错中断安装流程。
+ *
+ * @param url 待判定的远程地址（未 trim）
+ * @returns ok=true 放行；ok=false 时 reason 说明拒绝原因
+ */
+export function decideRemoteInstallUrl(url: string): {
+    ok: boolean;
+    reason?: string;
+} {
+    const trimmed = (url ?? "").trim();
+    if (!trimmed) {
+        return { ok: false, reason: "empty" };
+    }
+    // 本机回环：http/https 都放行（开发调试用）
+    const loopbackPattern =
+        /^[a-z]+:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i;
+    if (loopbackPattern.test(trimmed)) {
+        return { ok: true };
+    }
+    if (/^https:\/\//i.test(trimmed)) {
+        return { ok: true };
+    }
+    if (/^http:\/\//i.test(trimmed)) {
+        return { ok: false, reason: "insecure" };
+    }
+    return { ok: false, reason: "not-remote-url" };
+}

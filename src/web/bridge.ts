@@ -153,7 +153,9 @@ const pluginManagerMod = {
         return result;
     },
     async reloadPlugins() {
-        await fetchPlugins();
+        // 与桌面端 preload 保持一致：返回插件列表本身，
+        // 调用方需要权威计数（onPluginUpdated 的回调槽是单槽位，不可靠）
+        return await fetchPlugins();
     },
     async uninstallPlugin(hash: string) {
         await postJson("/api/plugin/uninstall", { hash });

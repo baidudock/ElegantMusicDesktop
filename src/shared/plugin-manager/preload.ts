@@ -34,6 +34,10 @@ async function callPluginMethod<
 async function reloadPlugins() {
     const result = await ipcRenderer.invoke("@shared/plugin-manager/load-all-plugins");
     pluginUpdateCallback?.(result);
+    // 返回插件列表本身：调用方（如真机验收脚本）需要权威计数，
+    // 而 onPluginUpdated 的回调槽在 preload 里是单槽位，
+    // 后注册者会覆盖先注册者 —— 靠回调拿数量不可靠。
+    return result;
 }
 
 async function uninstallPlugin(hash: string) {

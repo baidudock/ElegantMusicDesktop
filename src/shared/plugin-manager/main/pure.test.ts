@@ -6,6 +6,7 @@ import {
     classifyPluginSource,
     compareVersion,
     decideInstallAcceptance,
+    decideRemoteInstallUrl,
     extractManifestPluginUrls,
     isInstalledVersionNewer,
     isParsableVersion,
@@ -266,5 +267,60 @@ it("导出契约：PluginStateCode 与 plugin.ts 枚举一致", async () => {
     assert.deepEqual(m.PluginStateCode, {
         VersionNotMatch: "VERSION NOT MATCH",
         CannotParse: "CANNOT PARSE",
+    });
+});
+
+// ── 远程安装源准入（decideRemoteInstallUrl，2026-12-17 供应链加固）────
+describe("decideRemoteInstallUrl", () => {
+    it("https 一律放行", () => {
+        assert.deepEqual(decideRemoteInstallUrl("https://x.com/a.js"), { ok: true });
+        assert.deepEqual(decideRemoteInstallUrl("HTTPS://X.COM/A.JSON"), { ok: true });
+        assert.deepEqual(
+            decideRemoteInstallUrl("  https://cdn.jsdelivr.net/gh/x/y@a/p.js  "),
+            { ok: true },
+        );
+    });
+
+    it("本机回环放行（http/https 都可以，开发调试用）", () => {
+        assert.deepEqual(decideRemoteInstallUrl("http://127.0.0.1:8795/p.js"), { ok: true });
+        assert.deepEqual(decideRemoteInstallUrl("http://localhost:3000/p.json"), { ok: true });
+        assert.deepEqual(decideRemoteInstallUrl("https://localhost/p.js"), { ok: true });
+        assert.deepEqual(decideRemoteInstallUrl("http://[::1]:9000/p.js"), { ok: true });
+    });
+
+    it("明文 http 拒绝（reason=insecure）", () => {
+        assert.deepEqual(decideRemoteInstallUrl("http://x.com/a.js"), {
+            ok: false,
+            reason: "insecure",
+        });
+        assert.deepEqual(decideRemoteInstallUrl("HTTP://EXAMPLE.COM/P.JSON"), {
+            ok: false,
+            reason: "insecure",
+        });
+    });
+
+    it("回环精确匹配： http://127.0.0.1.evil.com 不算回环", () => {
+        // 前缀碰瓷：evil.com 把自己解析到 127.0.0.1 域名下骗放行
+        assert.deepEqual(decideRemoteInstallUrl("http://127.0.0.1.evil.com/p.js"), {
+            ok: false,
+            reason: "insecure",
+        });
+        assert.deepEqual(decideRemoteInstallUrl("http://localhost.evil.com/p.js"), {
+            ok: false,
+            reason: "insecure",
+        });
+    });
+
+    it("空与非远程 URL 拒绝", () => {
+        assert.deepEqual(decideRemoteInstallUrl(""), { ok: false, reason: "empty" });
+        assert.deepEqual(decideRemoteInstallUrl("   "), { ok: false, reason: "empty" });
+        assert.deepEqual(decideRemoteInstallUrl("C://plugins//a.js"), {
+            ok: false,
+            reason: "not-remote-url",
+        });
+        assert.deepEqual(decideRemoteInstallUrl("ftp://x.com/a.js"), {
+            ok: false,
+            reason: "not-remote-url",
+        });
     });
 });
