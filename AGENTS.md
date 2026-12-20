@@ -91,7 +91,8 @@ npm run deploy:portable            # 部署到 release/portable，可传目标�
   2. `npm run verify:conventions` —— 机械检查三语 key 一致、pure 模块零依赖
   3. `npm run verify:desktop` —— CDP 连桌面版跑真实鼠标交互
   单元测试管不到 UI / IPC / 播放链路，改共享组件（`MusicList`/`Header`/`Panel`）后务必跑第 3 条
-- **搜索词清洗**（详见 `docs/architecture/search-query-cleaning.md`）：
+- **搜索词清洗**（详见 `docs/architecture/search-query-cleaning.md`，
+  盲区另见 `docs/architecture/search-query-cleaning-gaps.md`）：
   改搜索 / 歌词搜索 / MV 匹配前先读——「歌手名不能剥」「裸露词不剥」等
   反直觉结论是实测得出的，别顺手改坏
 - **在自动化环境里跑桌面版前，先清掉 `ELECTRON_RUN_AS_NODE`**：某些宿主（如自动化工具链）

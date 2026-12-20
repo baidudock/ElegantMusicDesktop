@@ -258,7 +258,7 @@ BrowserWindow），进程退出时自动释放，不算真正泄漏。但 `messa
 | `window-manager` 的 `updateAlwaysOnTop` / `updateCallback` | ✅ 已配 `closed` 时解除 | 未动 |
 | `EventWrapper`（`src/common/event-wrapper.ts`） | ✅ 有 `on/off/use` | 未动 |
 | `trackPlayer.on` / `off` | ✅ 已有配对 | 补导出精确类型 |
-| 下载器、user-preference、MVPlayer、useAppState | ✅ React 侧已正确配对 | 未动 |
+| 下载器、user-perference、MVPlayer、useAppState | ✅ React 侧已正确配对 | 未动 |
 | **`messageBus.onCommand`（桌面 preload）** | ❌ 包装函数匿名，无法解除 | **已修** |
 | **`messageBus.onCommand`（Web 版）** | ❌ 无 `offCommand` | **已修** |
 | **主进程 `messageBus.onAppStateChange`** | ❌ 无 `off` | **已修** |
