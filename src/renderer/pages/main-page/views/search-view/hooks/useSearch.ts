@@ -3,7 +3,7 @@ import { useCallback, useRef } from "react";
 import { searchResultsStore } from "../store/search-result";
 import { RequestStateCode } from "@/common/constant";
 import PluginManager from "@shared/plugin-manager/renderer";
-import { extractSearchQuery } from "@/renderer/core/search-query/pure";
+import { getFreeTextQuery } from "@renderer/core/search-key";
 
 export default function useSearch() {
     const searchResults = searchResultsStore.getValue();
@@ -71,11 +71,16 @@ export default function useSearch() {
                     query ?? prevPluginResult?.query ?? "";
 
                 /**
-                 * 实际发给插件的搜索词：剥掉画质 / 版本 / 影视综艺标注。
+                 * 实际发给插件的搜索词。
+                 *
+                 * 两步：
+                 *   1. 剥掉画质 / 版本 / 影视综艺标注（`extractSearchQuery`）
+                 *   2. 拆出歌名与歌手，重新拼成「歌名 歌手」
+                 *
                  * 歌手名**保留**——平台搜索是联合匹配，「歌名 + 歌手」能命中
                  * 原唱聚合条目；剥掉歌手反而让正版沉底（见 pure.ts 注释与实测）。
                  */
-                const actualQuery = extractSearchQuery(query).query;
+                const actualQuery = getFreeTextQuery(query);
                 console.log(
                     "Search: ",
                     actualQuery,

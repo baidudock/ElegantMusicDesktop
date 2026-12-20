@@ -10,7 +10,6 @@
  */
 
 import PluginManager from "@shared/plugin-manager/renderer";
-import { getSearchKeyword, getSearchTitle } from "@/common/lyric-util";
 import { getPluginSearchTimeout } from "@renderer/core/music-full-version";
 import {
     isSearchConclusive,
@@ -19,6 +18,7 @@ import {
 import { applyMusicMeta } from "@renderer/core/music-meta";
 import { getVerifiedDuration } from "@renderer/core/music-duration";
 import { clearMusicMv, getMusicMv } from "@renderer/core/music-mv";
+import { getSearchKeyFor, getSearchableItem } from "@renderer/core/search-key";
 import { i18n } from "@/shared/i18n/renderer";
 import { normalizeDuration } from "@/common/duration-util";
 import {
@@ -62,8 +62,9 @@ export function getSongForMvMatch(musicItem: IMusic.IMusicItem): IMvSongLike {
         normalizeDuration(musicItem?.duration);
     return {
         // 标题先清洗：带「(Live版)」「【无损音质】」的原始标题拿去打分，
-        // 会和官方 MV 的干净标题对不上，直接搜也会带偏结果
-        title: getSearchTitle(rawTitle, artist) || rawTitle,
+        // 会和官方 MV 的干净标题对不上，直接搜也会带偏结果。
+        // 走统一的搜索键出口：语料库投票优先，失败降级到启发式提取。
+        title: getSearchKeyFor(musicItem).title || rawTitle,
         artist,
         duration,
     };
@@ -86,27 +87,14 @@ export async function searchMvCandidates(
         return { items: [], conclusive: true, pluginCount: 0 };
     }
     /**
-     * 检索词：显式传入的优先；否则用清洗后的「歌名 + 歌手」。
+     * 检索词：显式传入的优先；否则用统一搜索键出口给的「歌名 + 歌手」。
      * 插件的「歌名 + 歌手」关键词矩阵是从 musicItem.title 拼的，
      * 标题带修饰词时矩阵里的每一项都会被污染。
      */
-    const display = applyMusicMeta(musicItem);
-    const cleanedTitle = getSearchTitle(
-        display?.title ?? musicItem?.title,
-        display?.artist ?? musicItem?.artist,
-    );
-    const searchKeyword =
-        keyword?.trim() ||
-        getSearchKeyword(
-            display?.title ?? musicItem?.title,
-            display?.artist ?? musicItem?.artist,
-        ) ||
-        undefined;
+    const key = getSearchKeyFor(musicItem);
+    const searchKeyword = keyword?.trim() || key.keyword || undefined;
     // 给插件一份「标题已清洗」的副本，避免插件内部再拿原始标题拼关键词
-    const cleanedItem =
-        display?.title && cleanedTitle
-            ? { ...musicItem, title: cleanedTitle }
-            : musicItem;
+    const cleanedItem = getSearchableItem(musicItem) ?? musicItem;
     const requests = plugins.map((plugin) => () =>
         PluginManager.callPluginDelegateMethod(
             { platform: plugin.platform, hash: plugin.hash },

@@ -7,6 +7,7 @@ import {
 } from "@/common/lyric-util";
 import { getMediaPrimaryKey } from "@/common/media-util";
 import { linkLyric } from "@renderer/core/link-lyric";
+import { getSearchKeyForTarget } from "@renderer/core/search-key";
 import PluginManager from "@shared/plugin-manager/renderer";
 import smartLyricStore, { ISmartLyricCandidate } from "./store";
 
@@ -200,6 +201,44 @@ function getLyricSearchPlugins(pluginHashes?: string[]): ILyricSearchTarget[] {
 }
 
 /**
+ * 构造本次要用的歌词检索词。
+ *
+ * 默认走统一搜索键出口：语料库投票优先，失败降级到启发式提取 ——
+ * 比 `buildSearchQueries` 多一层语料库判定，能把
+ * `【无损高音质】夜曲` 与 `Hung Up- Madonna` 这类写法拆对。
+ *
+ * 兜底仍保留 `buildSearchQueries`：它会生成多种写法（歌名+歌手 / 歌名 /
+ * 歌名+其它可能写法），召回更宽，是提取失败时的安全网。
+ *
+ * @param override 调用方显式指定的检索词（优先）
+ */
+export function buildLyricQueries(
+    target: { title?: string | null; artist?: string | null },
+    override?: string[] | null,
+): string[] {
+    if (override?.length) {
+        return override;
+    }
+    const key = getSearchKeyForTarget(target);
+    const queries: string[] = [];
+    const push = (query?: string | null) => {
+        const trimmed = (query ?? "").trim();
+        if (!trimmed || queries.includes(trimmed)) {
+            return;
+        }
+        queries.push(trimmed);
+    };
+    push(key.keyword);
+    // 提取不出歌手时，至少用歌名搜
+    if (key.title && key.title !== key.keyword) {
+        push(key.title);
+    }
+    // 兜底：多写法矩阵，召回更宽
+    buildSearchQueries(target).forEach(push);
+    return queries;
+}
+
+/**
  * 在所有支持歌词搜索的插件里搜索候选，并按相似度排序
  */
 export async function searchLyricCandidates(
@@ -210,14 +249,13 @@ export async function searchLyricCandidates(
     if (!targets.length) {
         return [];
     }
-    const queries = (options?.queries?.length
-        ? options.queries
-        : buildSearchQueries(musicItem)
-    ).slice(0, maxSearchQueryCount);
+    const queries = buildLyricQueries(musicItem, options?.queries).slice(
+        0,
+        maxSearchQueryCount,
+    );
     if (!queries.length) {
         return [];
     }
-
     const collected = new Map<string, ISmartLyricCandidate>();
     const stopWhenScore = options?.stopWhenScore;
     const goodScore = stopWhenScore ?? defaultGoodScore;

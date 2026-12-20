@@ -9,12 +9,14 @@ import {
     cleanArtist,
     extractTrackTitle,
     getEffectiveTitle,
+    isNoiseArtistLike,
     listCorpusArtistCandidates,
     normalizeTrackKey,
     resolveEffectiveMusic,
     resolveTitleCorpus,
     splitTrailingArtist,
     stripTailTag,
+    stripTrailingVersionSegment,
     type ICorpusEntry,
 } from "./pure.ts";
 
@@ -36,11 +38,27 @@ describe("stripTailTag：尾部括号标注剥离", () => {
         assert.equal(stripTailTag(null), null);
     });
 
-    it("中间位置的括号不动（可能是影视标注）", () => {
+    it("尾部「已知信号 + 未知词」标注也剥离（2026-12-19 P0-2）", () => {
+        // 括号内夹带未知内容，但含已知版本 / 影视信号时，整段标注不是歌名主体
+        assert.equal(stripTailTag("虫儿飞 (DJ小白版)"), "虫儿飞");
         assert.equal(
             stripTailTag("事情是这样的 (《大话西游》片段)"),
-            null,
+            "事情是这样的",
         );
+        assert.equal(stripTailTag("人家是小甜甜 (《大话西游》片段)"), "人家是小甜甜");
+    });
+
+    it("中间位置的括号仍不动", () => {
+        assert.equal(stripTailTag("歌名 (影视片段) 副标题"), null);
+    });
+
+    it("没有已知信号的括号不剥（不误伤真实歌名）", () => {
+        assert.equal(stripTailTag("Song Name (Fragment)"), null);
+        assert.equal(stripTailTag("《完整的我》"), null);
+        // `ost` 必须有词边界，不能匹配 `Lost` 里的子串
+        assert.equal(stripTailTag("Counting Stars (Lost Frequencies Bootleg)"), null);
+        assert.equal(stripTailTag("Endless night (梦消失　〜 Lost Dream)"), null);
+        assert.equal(stripTailTag("Song Name (OST)"), "Song Name");
     });
 });
 
@@ -57,25 +75,43 @@ describe("splitTrailingArtist：尾部「- 歌手」拆分", () => {
         assert.equal(r.artist, "Madonna");
     });
 
-    it("没有语料库佐证时一律不拆（宁漏勿错）", () => {
-        assert.equal(splitTrailingArtist("Hung Up- Madonna"), null);
-        assert.equal(splitTrailingArtist("Hung Up- Madonna", null), null);
+    it("无语料库也直接拆（2026-12-17 用户确认：两段式也放宽）", () => {
+        const r = splitTrailingArtist("Hung Up- Madonna");
+        assert.ok(r, "两段式不再要求语料库佐证");
+        assert.equal(r.title, "Hung Up");
+        assert.equal(r.artist, "Madonna");
+        assert.ok(splitTrailingArtist("Hung Up- Madonna", null));
     });
 
-    it("尾部不是已知歌手时不拆", () => {
-        assert.equal(splitTrailingArtist("Hung Up- 某路人甲", corpus), null);
+    it("尾部不是已知歌手时也拆（语料库不再是准入门槛）", () => {
+        const r = splitTrailingArtist("Hung Up- 某路人甲", corpus);
+        assert.ok(r);
+        assert.equal(r.title, "Hung Up");
+        assert.equal(r.artist, "某路人甲");
     });
 
-    it("歌手是噪声名时不拆", () => {
+    it("歌手是噪声名时不拆（形态护栏仍在）", () => {
         assert.equal(splitTrailingArtist("Hung Up- Various Artists", corpus), null);
+        assert.equal(splitTrailingArtist("歌名 - 全球典藏音乐", corpus), null);
     });
 
-    it("歌名段太短或含多个连字符时不拆", () => {
+    it("歌名段太短时不拆（形态护栏仍在）", () => {
         assert.equal(splitTrailingArtist("A - Madonna", corpus), null);
+    });
+
+    it("歌名段含多个连字符时不拆（形态护栏仍在）", () => {
         assert.equal(
-            splitTrailingArtist("Justin Timberlake - Cry Me A River", corpus),
+            splitTrailingArtist("A - B - C", corpus),
             null,
         );
+    });
+
+    it("已知取舍：「歌手 - 歌名」写法会拆反", () => {
+        // 放宽语料库门控的必然结果 —— 默认「左=歌名，右=歌手」
+        const r = splitTrailingArtist("Justin Timberlake - Cry Me A River", corpus);
+        assert.ok(r);
+        assert.equal(r.title, "Justin Timberlake");
+        assert.equal(r.artist, "Cry Me A River");
     });
 });
 
@@ -102,10 +138,20 @@ describe("resolveEffectiveMusic：用户反馈的三类脏歌名", () => {
         assert.equal(r.source, "corpus");
     });
 
-    it("多出来的部分不是已知歌手时不匹配", () => {
+    it("多出来的部分不是已知歌手时也直拆（2026-12-17 放宽）", () => {
         const r = resolveEffectiveMusic("Hung Up- 某路人甲", "", { corpus });
-        assert.equal(r.title, "Hung Up- 某路人甲");
-        assert.equal(r.source, "raw");
+        assert.equal(r.title, "Hung Up");
+        // 语料库优先命中 → 用库里的规范歌手 Madonna（比保留未知歌手更好）
+        assert.equal(r.artist, "Madonna");
+        assert.equal(r.source, "corpus");
+    });
+
+    it("无语料库时未知歌手原样保留", () => {
+        const r = resolveEffectiveMusic("Hung Up- 某路人甲", "", {
+            corpus: buildTitleCorpus([]),
+        });
+        assert.equal(r.title, "Hung Up");
+        assert.equal(r.artist, "某路人甲");
     });
 
     it("尾部版本标注被剥离并命中库", () => {
@@ -198,16 +244,22 @@ describe("extractTrackTitle：保守回退（不误伤）", () => {
         }
     });
 
-    it("括号里的《》是影视标注，不当歌名", () => {
-        for (const title of [
-            "事情是这样的 (《大话西游》片段)",
-            "人家是小甜甜 (《大话西游》片段)",
-            "悟空出现！ (《大话西游》片段)",
-        ]) {
+    it("尾部《》影视标注被剥离，歌名主体保留（2026-12-19 P0-2）", () => {
+        const cases = [
+            ["事情是这样的 (《大话西游》片段)", "事情是这样的"],
+            ["人家是小甜甜 (《大话西游》片段)", "人家是小甜甜"],
+            ["悟空出现！ (《大话西游》片段)", "悟空出现!"],
+        ] as const;
+        for (const [title, expected] of cases) {
             const r = extractTrackTitle(title);
-            assert.equal(r.title, title, title);
-            assert.equal(r.strategy, "none", title);
+            assert.equal(r.title, expected, title);
+            assert.equal(r.strategy, "tailTag", title);
+            assert.equal(r.changed, true, title);
         }
+        assert.equal(extractTrackTitle("虫儿飞 (DJ小白版)").title, "虫儿飞");
+        // 书名号包裹的真实歌名走 quoted，不受尾部括号规则影响
+        assert.equal(extractTrackTitle("《完整的我》").title, "完整的我");
+        assert.equal(extractTrackTitle("Song Name (Fragment)").strategy, "none");
     });
 
     it("含「经典」但不是营销短语的短标题不被切坏", () => {
@@ -222,16 +274,31 @@ describe("extractTrackTitle：保守回退（不误伤）", () => {
         assert.equal(extractTrackTitle(title).title, title);
     });
 
-    it("正常歌名不做任何改写", () => {
+    it("含括号的正常歌名不做任何改写", () => {
         for (const title of [
-            "Happy - Oh Wonder",
-            "Wish You Were Here - Pink Floyd",
             "When I Fall In Love (From \"Sleepless In Seattle\")",
-            "Get Over The Barrier! -Roaring Version-",
         ]) {
             assert.equal(extractTrackTitle(title).strategy, "none", title);
             assert.equal(extractTrackTitle(title).title, title, title);
         }
+    });
+
+    it("「歌名 - 歌手」现在会拆开（2026-12-17 放宽语料库门控）", () => {
+        const cases: Array<[string, string, string]> = [
+            ["Happy - Oh Wonder", "Happy", "Oh Wonder"],
+            ["Wish You Were Here - Pink Floyd", "Wish You Were Here", "Pink Floyd"],
+        ];
+        for (const [title, expectTitle, expectArtist] of cases) {
+            const r = extractTrackTitle(title);
+            assert.equal(r.title, expectTitle, title);
+            assert.equal(r.artist, expectArtist, title);
+        }
+    });
+
+    it("尾部连字符包裹的版本标注不当成歌手拆", () => {
+        const title = "Get Over The Barrier! -Roaring Version-";
+        const r = extractTrackTitle(title);
+        assert.notEqual(r.artist, "Roaring Version");
     });
 
     it("空值 / 非字符串安全", () => {
@@ -310,6 +377,43 @@ describe("cleanArtist / artistScore", () => {
 
     it("多歌手合写是合法写法", () => {
         assert.equal(artistScore("Timbaland / OneRepublic", "Apologize"), 0.85);
+    });
+
+    it("UP 主名 / 翻唱说明形态降级，真歌手不受影响（2026-12-19 P1）", () => {
+        // 这两个是绿色版实测里混进检索词的 UP 主名
+        assert.equal(artistScore("飞翔的石头s", "Autumn Leaves") < 0.8, true);
+        assert.equal(artistScore("scot-1988", "Moonlight Shadow") < 0.8, true);
+        assert.equal(artistScore("音乐You选", "Going Home") < 0.8, true);
+        assert.equal(
+            artistScore("Nunu王子尹 / - 翻自张碧晨", "你给我听好") < 0.8,
+            true,
+        );
+        // 形态相近但确实是歌手名的不能误伤
+        assert.equal(artistScore("Blink-182", "All The Small Things"), 1);
+        assert.equal(artistScore("Jay-Z", "Empire State Of Mind"), 1);
+        assert.equal(artistScore("Timbaland / OneRepublic", "Apologize"), 0.85);
+        assert.equal(artistScore("周杰伦", "夜曲"), 1);
+    });
+
+    it("isNoiseArtistLike 只判形态，不因「过长」「多歌手合写」误判", () => {
+        // 形态明确的噪声
+        assert.equal(isNoiseArtistLike("飞翔的石头s"), true);
+        assert.equal(isNoiseArtistLike("scot-1988"), true);
+        assert.equal(isNoiseArtistLike("音乐You选"), true);
+        assert.equal(isNoiseArtistLike("全球典藏音乐"), true);
+        assert.equal(isNoiseArtistLike("Various Artists"), true);
+        assert.equal(isNoiseArtistLike("Nunu王子尹 / - 翻自张碧晨"), true);
+        // 空串不算噪声（表示「没有歌手」）
+        assert.equal(isNoiseArtistLike(""), false);
+        assert.equal(isNoiseArtistLike(null), false);
+        // 真实歌手一律不算噪声
+        assert.equal(isNoiseArtistLike("周杰伦"), false);
+        assert.equal(isNoiseArtistLike("Blink-182"), false);
+        assert.equal(isNoiseArtistLike("Jay-Z"), false);
+        assert.equal(isNoiseArtistLike("Madonna"), false);
+        assert.equal(isNoiseArtistLike("Timbaland / OneRepublic"), false);
+        assert.equal(isNoiseArtistLike("The Jimi Hendrix Experience"), false);
+        assert.equal(isNoiseArtistLike("Deutschland Sucht Den Superstar"), false);
     });
 });
 
@@ -516,5 +620,183 @@ describe("listCorpusArtistCandidates：语料候选歌手列表", () => {
             listCorpusArtistCandidates(corpus, "完全无关的歌名 XYZ"),
             [],
         );
+    });
+});
+
+describe("stripTrailingVersionSegment + 三段式拆分（2026-12-17 用户反馈）", () => {
+    const corpus = buildTitleCorpus([
+        { title: "Hung Up", artist: "Madonna" },
+        { title: "Thats Why You Go Away", artist: "Michael Learns To Rock" },
+    ]);
+
+    it("三段式「歌名 - 歌手 - 版本描述」剥掉版本尾段", () => {
+        assert.equal(
+            stripTrailingVersionSegment(
+                "Thats Why You Go Away - Michael Learns To Rock - remix drum score no drum voice",
+                corpus,
+            ),
+            "Thats Why You Go Away - Michael Learns To Rock",
+        );
+    });
+
+    it("三段式能拆出歌名与歌手", () => {
+        const r = splitTrailingArtist(
+            "Thats Why You Go Away - Michael Learns To Rock - remix drum score no drum voice",
+            corpus,
+        );
+        assert.ok(r);
+        assert.equal(r.title, "Thats Why You Go Away");
+        assert.equal(r.artist, "Michael Learns To Rock");
+    });
+
+    it("extractTrackTitle 用 artistSuffix 策略提取", () => {
+        const r = extractTrackTitle(
+            "Thats Why You Go Away - Michael Learns To Rock - remix drum score no drum voice",
+            corpus,
+        );
+        assert.equal(r.title, "Thats Why You Go Away");
+        assert.equal(r.strategy, "artistSuffix");
+        assert.equal(r.changed, true);
+    });
+
+    it("两段式原样不受影响（strip 返回 null）", () => {
+        assert.equal(
+            stripTrailingVersionSegment(
+                "Thats Why You Go Away - Michael Learns To Rock",
+                corpus,
+            ),
+            null,
+        );
+    });
+
+    it("尾段是已知歌手时不剥（绝不误伤）", () => {
+        // `Hung Up - Madonna` 只有两段 → 走原有拆分逻辑
+        assert.equal(stripTrailingVersionSegment("Hung Up- Madonna", corpus), null);
+        const r = splitTrailingArtist("Hung Up- Madonna", corpus);
+        assert.ok(r);
+        assert.equal(r.artist, "Madonna");
+    });
+
+    it("尾段是歌手名且含版本词时，语料库确认是歌手 → 不剥", () => {
+        const corpusWithArtist = buildTitleCorpus([
+            { title: "Some Song", artist: "Live" },
+        ]);
+        assert.equal(
+            stripTrailingVersionSegment("Some Song - Another - Live", corpusWithArtist),
+            null,
+        );
+    });
+
+    it("尾段无版本词时不剥版本段（但仍会按两段式直拆）", () => {
+        assert.equal(
+            stripTrailingVersionSegment(
+                "Justin Timberlake - Cry Me A River",
+                corpus,
+            ),
+            null,
+            "两段式没有版本尾段可剥",
+        );
+        // 放宽语料库门控后，两段式直接拆（默认「左=歌名，右=歌手」）
+        const r = splitTrailingArtist(
+            "Justin Timberlake - Cry Me A River",
+            corpus,
+        );
+        assert.ok(r);
+        assert.equal(r.title, "Justin Timberlake");
+        assert.equal(r.artist, "Cry Me A River");
+    });
+
+    it("尾段含中文（非 ASCII）时不剥", () => {
+        assert.equal(
+            stripTrailingVersionSegment("歌名 - 歌手 - 完整版混音", corpus),
+            null,
+        );
+    });
+
+    it("只有一段/两段时返回 null", () => {
+        assert.equal(stripTrailingVersionSegment("Hung Up", corpus), null);
+        assert.equal(stripTrailingVersionSegment("Hung Up - Madonna", corpus), null);
+    });
+
+    it("空串返回 null", () => {
+        assert.equal(stripTrailingVersionSegment("", corpus), null);
+        assert.equal(stripTrailingVersionSegment(null, corpus), null);
+    });
+
+    it("中文演出标注（演唱会/巡回）也能剥掉（2026-12-17 用户反馈）", () => {
+        const r = stripTailTag("漫步人生路 (1983年15周年香港巡回演唱会)");
+        assert.equal(r, "漫步人生路");
+        const extracted = extractTrackTitle("漫步人生路 (1983年15周年香港巡回演唱会)", null);
+        assert.equal(extracted.title, "漫步人生路");
+        assert.equal(extracted.strategy, "tailTag");
+    });
+
+});
+
+describe("三段式放宽 + extract.artist 带出（2026-12-17 用户确认）", () => {
+    const emptyCorpus = buildTitleCorpus([]);
+
+    it("无语料库时三段式也能拆（用户真实场景）", () => {
+        const r = splitTrailingArtist(
+            "Thats Why You Go Away - Michael Learns To Rock - remix drum score no drum voice",
+            emptyCorpus,
+        );
+        assert.ok(r, "三段式剥掉版本尾段后应能拆");
+        assert.equal(r.title, "Thats Why You Go Away");
+        assert.equal(r.artist, "Michael Learns To Rock");
+    });
+
+    it("extractTrackTitle 把拆出的歌手带进 artist 字段", () => {
+        const r = extractTrackTitle(
+            "Thats Why You Go Away - Michael Learns To Rock - remix drum score no drum voice",
+            emptyCorpus,
+        );
+        assert.equal(r.title, "Thats Why You Go Away");
+        assert.equal(r.strategy, "artistSuffix");
+        assert.equal(r.artist, "Michael Learns To Rock");
+    });
+
+    it("resolveEffectiveMusic 采信 extracted.artist（不再回落空 artist）", () => {
+        const r = resolveEffectiveMusic(
+            "Thats Why You Go Away - Michael Learns To Rock - remix drum score no drum voice",
+            "",
+            { enabled: true, corpus: emptyCorpus },
+        );
+        assert.equal(r.title, "Thats Why You Go Away");
+        assert.equal(r.artist, "Michael Learns To Rock");
+        assert.equal(r.source, "extract");
+    });
+
+    it("两段式无语料库时也直接拆（2026-12-17 用户确认全面放宽）", () => {
+        const r1 = splitTrailingArtist(
+            "Justin Timberlake - Cry Me A River",
+            emptyCorpus,
+        );
+        assert.ok(r1, "两段式不再要求语料库");
+        assert.equal(r1.title, "Justin Timberlake");
+        const r2 = splitTrailingArtist("Hung Up- Madonna", emptyCorpus);
+        assert.ok(r2);
+        assert.equal(r2.title, "Hung Up");
+        assert.equal(r2.artist, "Madonna");
+    });
+
+    it("有语料库时语料库优先（能识别「歌手 - 歌名」方向）", () => {
+        const corpus2 = buildTitleCorpus([
+            { title: "Hung Up", artist: "Madonna" },
+        ]);
+        // 语料库双向匹配 → 不受直拆默认方向影响
+        const r = resolveEffectiveMusic("Madonna - Hung Up", "", {
+            enabled: true,
+            corpus: corpus2,
+        });
+        assert.equal(r.title, "Hung Up");
+        assert.equal(r.artist, "Madonna");
+        assert.equal(r.source, "corpus");
+    });
+
+    it("中文演唱会括号也能提取歌名（第二样本）", () => {
+        const r = extractTrackTitle("漫步人生路 (1983年15周年香港巡回演唱会)", null);
+        assert.equal(r.title, "漫步人生路");
+        assert.equal(r.strategy, "tailTag");
     });
 });

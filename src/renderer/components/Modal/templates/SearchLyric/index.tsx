@@ -9,10 +9,8 @@ import { Tab } from "@headlessui/react";
 import SearchResult from "./searchResult";
 import { useTranslation } from "react-i18next";
 import PluginManager from "@shared/plugin-manager/renderer";
-import {
-    getSearchKeyword,
-    isLyricSearchExcluded,
-} from "@/common/lyric-util";
+import { isLyricSearchExcluded } from "@/common/lyric-util";
+import { getSearchKeyFor } from "@renderer/core/search-key";
 
 interface IProps {
     defaultTitle?: string;
@@ -21,17 +19,17 @@ interface IProps {
 }
 
 /**
- * 预填搜索词：优先用清洗后的「歌名 + 歌手」。
+ * 预填搜索词：走统一搜索键出口 —— 语料库投票优先，失败降级到启发式提取。
  *
- * 之前直接把元数据里的原始标题填进输入框，带「(Live版)」「【无损音质】」
- * 这类修饰词时搜出来的歌词条目会很杂；清洗后搜同一个歌名命中率高很多。
+ * 之前用 `getSearchKeyword`：只剥修饰词，不拆「歌名 - 歌手」，
+ * 带「(Live版)」「【无损音质】」这类标注时搜出来的歌词条目会很杂。
  */
 function getInitialSearchText(
     defaultTitle?: string,
     musicItem?: IMusic.IMusicItem,
 ): string {
     if (musicItem?.title) {
-        return getSearchKeyword(musicItem.title, musicItem.artist);
+        return getSearchKeyFor(musicItem).keyword;
     }
     return defaultTitle ?? "";
 }

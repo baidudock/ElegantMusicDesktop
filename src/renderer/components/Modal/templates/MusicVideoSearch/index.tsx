@@ -15,6 +15,7 @@ import { applyMusicMeta } from "@/renderer/core/music-meta";
 import { clearMusicMv, setMusicMv, useMusicMv } from "@renderer/core/music-mv";
 import { getSongForMvMatch, searchMvCandidates } from "@renderer/core/mv-match";
 import { rankMvCandidates } from "@renderer/core/mv-match/pure.ts";
+import { getSearchKeyFor } from "@renderer/core/search-key";
 import trackPlayer from "@renderer/core/track-player";
 import SvgAsset from "@/renderer/components/SvgAsset";
 
@@ -57,12 +58,18 @@ export default function MusicVideoSearch(props: IProps) {
     /** initialItems 只吃一次，之后换关键词就走真实检索 */
     const initialAppliedRef = useRef(false);
 
-    /** 默认检索词：歌名 + 作者 */
+    /**
+     * 默认检索词：走统一搜索键出口 —— 语料库投票优先，失败降级到启发式提取。
+     *
+     * 以前这里是 `[title, artist].join(" ")` 的裸拼接：
+     * 歌名带「(Live版)」「【无损音质】」时，插件拿到什么就搜什么，结果很杂。
+     */
     const defaultKeyword = useMemo(() => {
-        const title = displayItem?.title ?? "";
-        const artist = displayItem?.artist ?? "";
-        return [title, artist].filter((it) => !!it).join(" ").trim();
-    }, [displayItem?.title, displayItem?.artist]);
+        if (!musicItem) {
+            return "";
+        }
+        return getSearchKeyFor(musicItem).keyword;
+    }, [musicItem?.platform, musicItem?.id]);
 
     // 换了曲子就把关键词重置回默认的
     useEffect(() => {

@@ -20,11 +20,21 @@ export type TitleExtractStrategy =
     | "noise" // 视频营销 / 画质 / 字幕短语
     | "artistSuffix" // 「歌名 - 歌手」尾部格式，拆出歌名
     | "tailTag" // 尾部括号标注（版本 / 来源 / feat），独立剥离
+    | "corpus" // 命中本地歌单语料库
     | "none"; // 原样回退
 
 export interface ITitleExtractResult {
     /** 有效标题：提取成功时为干净歌名，否则为原始标题 */
     title: string;
+    /**
+     * 从标题里**拆出来**的歌手（`artistSuffix` 策略才有）。
+     *
+     * 例：`Thats Why You Go Away - Michael Learns To Rock`
+     * → title=`Thats Why You Go Away`、artist=`Michael Learns To Rock`。
+     *
+     * 不设时（其它策略）表示「没拆出歌手」，调用方应保留原始 artist 字段。
+     */
+    artist?: string;
     /** 原始标题（仅去首尾空白） */
     originalTitle: string;
     strategy: TitleExtractStrategy;
@@ -104,6 +114,19 @@ const ARTIST_LIKE_RE = /^[\p{L}\p{N}][\p{L}\p{N} '’&.-]{0,38}$/u;
 /** 书名号内容明显是影视 / 片段标注而非歌名 */
 const QUOTED_REJECT =
     /(片段|电影|电视剧|剪辑|预告|花絮|合集|精选|ost|原声带|主题曲|插曲)/i;
+/**
+ * 尾部括号里的「已知信号 + 未知词」标注。
+ *
+ * 与 `stripTailTag` 既有的纯版本词表互补：那些是完整的已知版本词
+ * （`Live`、`Remix`、`网友改编`），而这些是**夹带未知内容**的写法 ——
+ * `(DJ小白版)` 里 `小白` 是未知词但 `DJ…版` 是已知版本形态，
+ * `(《大话西游》片段)` 里 `大话西游` 是未知内容但 `片段` 是已知影视标注。
+ *
+ * 只用于判定「该不该剥这整个尾部括号」，不参与歌名主体的切分，
+ * 因此不会碰到 `《完整的我》` 这类书名号包裹的真实歌名。
+ */
+const TAIL_TAG_MIXED_SIGNAL =
+    /\bdj\b[^)）\]】]{0,12}版|片段|剪辑|预告|花絮|原声带|主题曲|插曲|\bost\b|电视剧|电影/i;
 /** 【标签】/ [标签] 前缀 */
 const LABEL_PREFIX_RE = /^[【[][^】\]]{1,40}[】\]]\s*/;
 /** 首尾装饰符 */
@@ -158,6 +181,7 @@ function acceptedResult(
     candidate: string,
     strategy: TitleExtractStrategy,
     confidence: number,
+    artist?: string,
 ): ITitleExtractResult {
     const title = stripVersionTags(candidate);
     // 保守门控：剥完为空 / 过短 / 过长 / 明显是影视标注 / 与原串相同，一律回退
@@ -171,13 +195,17 @@ function acceptedResult(
     ) {
         return originalResult(originalTitle);
     }
-    return {
+    const result: ITitleExtractResult = {
         title,
         originalTitle,
         strategy,
         confidence,
         changed: true,
     };
+    if (artist) {
+        result.artist = artist;
+    }
+    return result;
 }
 
 /**
@@ -212,12 +240,18 @@ export const ARTIST_NOISE_WORDS = [
 /**
  * 判断「歌名 - 歌手」格式是否成立，并给出拆分结果。
  *
- * 连字符无法区分方向（`Happy - Oh Wonder` 与 `Hung Up- Madonna` 结构相同），
- * 所以需要语料库的歌手名集合来佐证：
- *   - 尾部片段在库里作为歌手出现过 → 大概率是「歌名 - 歌手」，拆；
- *   - 库里有「首段 - 歌名」的完整条目 → 说明这是「歌手 - 歌名」，不拆。
+ * **口径（2026-12-17 用户确认）：两段式也直接拆，不再要求语料库佐证。**
+ * 默认「左 = 歌名，右 = 歌手」。
  *
- * 没有语料库时（冷启动、库为空）一律不拆，宁可漏拆不可错拆。
+ * 语料库（`corpus`）现在只用于一处：三段式剥版本尾段时，
+ * 确认尾段**不是**已知歌手（避免把 `歌名 - 歌手 - Live Band` 的歌手段当噪音剥掉）。
+ *
+ * 保留的形态护栏（不依赖语料库）：长度下限、歌名段不含连字符、歌手段像人名、
+ * 歌手段不是噪声名、歌手段不过长、`artistScore` 反向判定（首段更像歌手则不拆）。
+ *
+ * ⚠️ 代价（已知取舍）：`Justin Timberlake - Cry Me A River` 这种
+ * **「歌手 - 歌名」写法会被拆反**（得到歌名 `Justin Timberlake`、歌手 `Cry Me A River`）。
+ * 这是放宽门控的必然结果 —— 用户要求「直接直拆」。
  */
 export function splitTrailingArtist(
     value: unknown,
@@ -230,7 +264,22 @@ export function splitTrailingArtist(
     if (!text) {
         return null;
     }
-    const matched = TRAILING_ARTIST_RE.exec(text);
+    /**
+     * 三段式：`歌名 - 歌手 - 版本描述`。
+     *
+     * 典型样本（用户 2026-12-17 反馈）：
+     * `Thats Why You Go Away - Michael Learns To Rock - remix drum score no drum voice`
+     *
+     * 尾部那段 `remix drum score no drum voice` 是版本/制作描述，不是歌手。
+     * 直接走 TRAILING_ARTIST_RE 会匹配失败（该正则的尾段不允许含连字符），
+     * 于是整串被原样返回 —— 歌名与歌手都提取不出来。
+     *
+     * 先剥掉这段明确是版本描述的尾巴，让串退化回两段式再走原逻辑。
+     * 判据严格（见 {@link stripTrailingVersionSegment}）：宁漏勿错。
+     */
+    const strippedTail = stripTrailingVersionSegment(text, corpus);
+    const textForSplit = strippedTail ?? text;
+    const matched = TRAILING_ARTIST_RE.exec(textForSplit);
     if (!matched) {
         return null;
     }
@@ -264,29 +313,98 @@ export function splitTrailingArtist(
     if (artistScore(head, tail) >= 0.8 && artistScore(tail, head) < 0.8) {
         return null;
     }
-    // 语料库判定：尾部片段必须作为歌手在库里出现过，否则不敢拆
-    const knownArtists = corpus?.artistNames;
-    if (!knownArtists || !knownArtists.size) {
-        return null;
-    }
-    if (!knownArtists.has(normalizeTrackKey(tail))) {
-        return null;
-    }
-    // 最后一层保险：拆分出来的歌名必须在库里确实存在，
-    // 否则说明这根本不是「歌名 - 歌手」，只是歌名里带了个连字符。
-    if (!corpus.groups.has(normalizeTrackKey(head))) {
-        return null;
-    }
+    /**
+     * 语料库门控：**已按用户 2026-12-17 要求放宽** —— 两段式也直接拆。
+     *
+     * 此前要求「尾部片段必须在语料库里作为歌手出现过 + 歌名必须在库里存在」
+     * 才敢拆（防 `Justin Timberlake - Cry Me A River` 这类「歌手 - 歌名」被拆错）。
+     * 用户明确要求「两段式也放宽语料库，直接直拆」。
+     *
+     * 现在的口径：**默认「左 = 歌名，右 = 歌手」**，不再依赖语料库佐证。
+     *
+     * 仍保留的护栏（形态层，不依赖语料库）：
+     * - 歌名段 / 歌手段长度下限（`A - B` 短对不拆）；
+     * - 歌名段不含连字符（多连字符结构不拆）；
+     * - 歌手段形态像人名（`ARTIST_LIKE_RE`：纯字母/汉字/数字与空格）；
+     * - 歌手段不是噪声名（`ARTIST_NOISE_WORDS`：全球典藏音乐、各类 Artists 等）；
+     * - 歌手段不过长（> 24 字符多半是描述文字）；
+     * - `artistScore` 反向判定：首段明显更像歌手且尾段不像 → 判为「歌手 - 歌名」，不拆。
+     *
+     * 语料库仍参与，但只作为**加分项**：命中时歌名/歌手用库里的规范写法
+     * （由 `resolveTitleCorpus` 在上层完成），这里不再用它做准入门槛。
+     */
     return { title: head, artist: tail };
 }
 
 /**
- * 判断尾部括号标注是否值得剥离。
+ * 判断尾部括号标注是否值得剥离（见 {@link stripTailTag}）。
  *
- * 只处理**尾部**的括号标注：`(网友改编)`、`(feat. Bo Bruce)`、`(Extended Mix)`。
- * 尾部标注是版本/来源信息，不是歌名主体；中间的括号（如 `事情是这样的 (《大话西游》片段)`）
- * 不动，避免切坏含影视标注的条目。
+ * 只处理**尾部**的括号标注：`(网友改编)`、`(feat. Bo Bruce)`、`(Extended Mix)`，
+ * 以及 2026-12-19 扩展的「已知信号 + 未知词」写法（`DJ小白版`、`《大话西游》片段`）。
+ * 尾部标注是版本 / 来源 / 影视信息，不是歌名主体；**中间位置**的括号仍不动。
  */
+/**
+ * 剥掉「歌名 - 歌手 - 版本描述」里的**版本描述尾段**。
+ *
+ * 典型样本（用户 2026-12-17 反馈）：
+ * `Thats Why You Go Away - Michael Learns To Rock - remix drum score no drum voice`
+ *
+ * 判据（严格，宁漏勿错）：
+ * 1. 至少有两段连字符结构（三段式才有「多余尾巴」可剥）；
+ * 2. 尾段**不含**已知歌手名（语料库佐证 —— 若尾段本身就是歌手，绝不能当噪音剥掉）；
+ * 3. 尾段必须命中明确的版本/制作描述信号（`remix`/`drum`/`score`/`cover`/`instrumental` 等），
+ *    不能是随便一段英文短语 —— 避免把 `歌名 - 歌手 - 某英文词` 误剥。
+ *
+ * 返回剥掉尾巴后的串；不该剥时返回 null。
+ */
+export function stripTrailingVersionSegment(
+    value: unknown,
+    corpus?: ITitleCorpus | null,
+): string | null {
+    const text = toText(value);
+    if (!text) {
+        return null;
+    }
+    // 按连字符切段（与 TRAILING_ARTIST_RE 同口径的连字符集合）
+    const segments = text.split(/\s*[-–—]\s*/);
+    if (segments.length < 3) {
+        return null;
+    }
+    const tail = segments[segments.length - 1].trim();
+    if (!tail || tail.length < 3) {
+        return null;
+    }
+    /**
+     * 尾段若是**已知歌手**（语料库有这个名字），绝不能当描述剥掉。
+     * 例如 `歌名 - 歌手 - Live Band` 里 `Live Band` 可能是歌手名。
+     */
+    const knownArtists = corpus?.artistNames;
+    if (knownArtists?.has(normalizeTrackKey(tail))) {
+        return null;
+    }
+    /**
+     * 尾段必须是「版本/制作描述」—— 命中英文版本词。
+     *
+     * 判据同时要求：整段只由 ASCII 字母/数字/空格组成（描述性短语的形态），
+     * 且命中至少一个版本词。这样 `remix drum score no drum voice` 命中，
+     * 而 `Michael Learns To Rock`（无版本词）不会命中。
+     */
+    const VERSION_SEGMENT_WORDS =
+        /\b(remix|remaster(?:ed)?|drum|score|instrumental|karaoke|cover|live|demo|edit|mix|slowed|reverb|acoustic|piano|guitar|bass|synth|beat|loop|vocal|voice|backing|track|version|extended)\b/i;
+    if (!VERSION_SEGMENT_WORDS.test(tail)) {
+        return null;
+    }
+    // 描述性尾段应当是纯 ASCII（版本词几乎都是拉丁文）
+    if (!/^[\x20-\x7E]+$/.test(tail)) {
+        return null;
+    }
+    const rebuilt = segments.slice(0, -1).join(" - ").trim();
+    if (!rebuilt || rebuilt === text) {
+        return null;
+    }
+    return rebuilt;
+}
+
 export function stripTailTag(value: unknown): string | null {
     const text = toText(value);
     if (!text) {
@@ -302,12 +420,14 @@ export function stripTailTag(value: unknown): string | null {
     if (!head) {
         return null;
     }
-    // 尾部标注里必须含明确的版本/来源信号，否则不动（例如 `(Live)` 也算版本词）
+    // 尾部标注里必须含明确的版本/来源信号，否则不动（例如 `(Live)` 也算版本词）。
+    // 2026-12-19 扩展：括号内夹带未知词但含**已知信号**时也剥 ——
+    // `(DJ小白版)`、`(《大话西游》片段)` 这类 B 站型标注不是歌名主体。
     const tagText = matched[0];
     const hasSignal =
-        /(feat|ft)\b\.?|remix|extended|edit|mix|version|伴奏|纯音乐|完整版|原版|无损|试听版|live|remaster|radio|explicit|instrumental|demo|cover|改编|翻唱|填词|slowed|sped|reverb/i.test(
+        /(feat|ft)\b\.?|remix|extended|edit|mix|version|伴奏|纯音乐|完整版|原版|无损|试听版|live|remaster|radio|explicit|instrumental|demo|cover|改编|翻唱|填词|slowed|sped|reverb|演唱会|巡回|音乐会|现场版|歌友会|见面会|音乐节|专场|巡演|音乐会|演出/i.test(
             tagText,
-        );
+        ) || TAIL_TAG_MIXED_SIGNAL.test(tagText);
     if (!hasSignal) {
         return null;
     }
@@ -328,6 +448,32 @@ export function extractTrackTitle(
     }
     const detected = nfkc(originalTitle);
     const masked = maskBracketed(detected);
+
+    /**
+     * 0) **语料库优先**（2026-12-17 用户确认「两段式也直接拆」后的配套修正）。
+     *
+     * 放宽语料库门控后，直拆默认「左=歌名、右=歌手」，
+     * 会把 `Madonna - Hung Up`（歌手在前）拆反。
+     *
+     * 语料库的 `resolveTitleCorpus` 能**双向**匹配（它同时处理
+     * 「歌名 - 歌手」与「歌手 - 歌名」），所以有库时必须让它先判，
+     * 否则会丢掉这个能力。
+     *
+     * 无库时（冷启动）才走下面的直拆兜底。
+     */
+    const corpusHit = resolveTitleCorpus(
+        corpus ?? null,
+        detected,
+    );
+    if (corpusHit) {
+        return acceptedResult(
+            originalTitle,
+            corpusHit.title,
+            "corpus",
+            corpusHit.confidence,
+            corpusHit.artist,
+        );
+    }
 
     // 1) 最强信号：书名号包裹。多个书名号视为歧义，保守回退。
     const quoted = [...masked.matchAll(QUOTED_RE)];
@@ -367,7 +513,9 @@ export function extractTrackTitle(
     }
 
     // 4) 尾部「- 歌手」：`Hung Up- Madonna` → `Hung Up`
-    //    只在连字符位于尾部、且语料库确认尾部片段确实是歌手时才拆。
+    //    只在连字符位于尾部、且语料库确认尾部片段确实是歌手时才拆
+    //    （三段式 `歌名 - 歌手 - 版本描述` 例外：剥掉版本尾段后可直接拆，
+    //      见 splitTrailingArtist 里的说明）。
     const split = splitTrailingArtist(detected, corpus);
     if (split) {
         return acceptedResult(
@@ -375,6 +523,8 @@ export function extractTrackTitle(
             split.title,
             "artistSuffix",
             0.7,
+            // 把拆出来的歌手带出去 —— 否则搜索键拿不到它（回落 originalArtist）
+            split.artist,
         );
     }
 
@@ -517,6 +667,40 @@ export function cleanArtist(value: unknown): string {
 }
 
 /**
+ * 明显的「不是歌手名」形态判定（2026-12-19 P1）。
+ *
+ * 与 {@link artistScore} 的分工：artistScore 是**可信度打分**，还会因
+ * 「与歌名相同」「过长」「多歌手合写」等尺度问题降级；这些降级不宜用来
+ * 清空歌手 —— 真实英文乐队名常超过 24 字符（`The Jimi Hendrix Experience`、
+ * `Deutschland Sucht Den Superstar`），清空它们就是误伤。
+ *
+ * 这里只判两类可解释的**形态**，供搜索键决定「要不要把这个歌手丢掉」：
+ *   1. 平台特征词（`ARTIST_NOISE_WORDS`：音乐 / 典藏 / Various Artists / 群星…）；
+ *   2. UP 主名与翻唱说明（`scot-1988`、`飞翔的石头s`、`翻自张碧晨`）。
+ *
+ * 空串不算「噪声」，它表示「没有歌手」，由装配层补歌手逻辑处理。
+ */
+export function isNoiseArtistLike(artist: unknown): boolean {
+    const name = cleanArtist(artist);
+    if (!name) {
+        return false;
+    }
+    const lower = name.toLowerCase();
+    if (ARTIST_NOISE_WORDS.some((word) => lower.includes(word))) {
+        return true;
+    }
+    return (
+        // 分隔符 + 4 位以上数字收尾：B 站 ID 式 UP 主名（`scot-1988`）；
+        // `Blink-182` 只有 3 位，不受影响
+        /[-–—_]\d{4,}$/u.test(name) ||
+        // 中文含「的」且尾随 1~2 个拉丁字符（`飞翔的石头s`）
+        /[一-鿿]的[一-鿿]+[a-z0-9]{1,2}$/iu.test(name) ||
+        // 翻自 / 翻唱说明，必须在「多歌手合写」之前判
+        /(翻自|翻唱|演唱|cover)/i.test(name)
+    );
+}
+
+/**
  * 「像不像歌手名」的分数，用于投票时压过 UP 主 / 歌单名。
  * 0 表示明确不可用（与歌名相同、Various Artists、含平台特征词等）。
  */
@@ -532,6 +716,16 @@ export function artistScore(artist: unknown, title: unknown): number {
     const lower = name.toLowerCase();
     if (ARTIST_NOISE_WORDS.some((word) => lower.includes(word))) {
         return 0.05;
+    }
+    /**
+     * 2026-12-19：UP 主名 / 翻唱说明形态降级（见 {@link isNoiseArtistLike}）。
+     * 语料库投票（pickArtist）与自动矫正都靠 artistScore >= 0.8 判可信，
+     * 这些名字此前拿到 1 分，被当成可信歌手一路传导到搜索词里。
+     * 只降到 0.1（与「过长的视频描述」同档），不返回 0，
+     * 保留 `buildTitleCorpus` 把写法记进 artistNames 的能力。
+     */
+    if (isNoiseArtistLike(name)) {
+        return 0.1;
     }
     // 多歌手合写是合法写法，略低于单人；要先判，避免长合写被当成描述
     if (/[/&、,，]|feat\.?|ft\.?/i.test(name)) {
@@ -880,7 +1074,9 @@ export function resolveEffectiveMusic(
     }
     return {
         title: extracted.title,
-        artist: originalArtist,
+        // `artistSuffix` 策略会把「歌名 - 歌手」里的歌手拆出来；
+        // 那时必须采信它 —— 否则搜索键拿到的是空 artist（回落 originalArtist）。
+        artist: extracted.artist || originalArtist,
         originalTitle,
         originalArtist,
         source: extracted.changed ? "extract" : "raw",

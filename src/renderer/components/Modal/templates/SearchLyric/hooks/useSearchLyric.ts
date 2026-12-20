@@ -5,6 +5,7 @@ import { produce } from "immer";
 import { useTranslation } from "react-i18next";
 import PluginManager from "@shared/plugin-manager/renderer";
 import { isLyricSearchExcluded } from "@/common/lyric-util";
+import { getFreeTextQuery } from "@renderer/core/search-key";
 
 
 export default function () {
@@ -81,6 +82,15 @@ export default function () {
             currentQueryRef.current = query =
                 query ?? searchResultStore.getValue().query ?? "";
 
+            /**
+             * 实际发给插件的检索词：走统一提取出口。
+             *
+             * 输入框里预填的已经是清洗后的「歌名 歌手」，但用户可能自己改过；
+             * 这里再走一遍提取 —— 剥标签、拆歌名与歌手。
+             * 歌手名保留：平台搜索是联合匹配，剥掉歌手会让正版沉底。
+             */
+            const actualQuery = getFreeTextQuery(query);
+
             /** 搜索的页码 */
             const page =
                 queryPage ?? newSearch ? 1 : (prevPluginResult?.page ?? 0) + 1;
@@ -100,7 +110,7 @@ export default function () {
                         };
                     }),
                 );
-                const result = await PluginManager.callPluginDelegateMethod(plugin, "search", query, page, "lyric");
+                const result = await PluginManager.callPluginDelegateMethod(plugin, "search", actualQuery, page, "lyric");
                 console.log(result);
                 /** 如果搜索结果不是本次结果 */
                 if (currentQueryRef.current !== query) {
