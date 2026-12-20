@@ -88,6 +88,13 @@ const music: ISongMusicStore = {
     async put(item: IMusic.IMusicItem) {
         await putJson("/api/library/music", item);
     },
+    async remove(platform: string, id: string) {
+        await deleteJson(
+            `/api/library/music?platform=${encodeURIComponent(
+                platform,
+            )}&id=${encodeURIComponent(id)}`,
+        );
+    },
 };
 
 const songStore: ISongStore = {

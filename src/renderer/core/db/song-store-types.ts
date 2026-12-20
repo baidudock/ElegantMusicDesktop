@@ -45,6 +45,13 @@ export interface ISongMusicStore {
      */
     getAll(): Promise<IMusic.IMusicItem[]>;
     put(item: IMusic.IMusicItem): Promise<void>;
+    /**
+     * 从库中移除一条歌曲条目。
+     *
+     * 两个后端实现（dexie / http）都提供此方法，此前只是接口漏了声明，
+     * 导致 `source-map` 诊断桥的 `removeMusicItem` 编译报错（TS2339）。
+     */
+    remove(platform: string, id: string): Promise<void>;
 }
 
 export interface ISongStore {

@@ -254,6 +254,15 @@ export async function handleLibraryRequest(
             sendJson(res, { ok: true });
             return true;
         }
+        if (rest === "/music" && method === "DELETE") {
+            const platform = searchParams.get("platform") ?? "";
+            const id = searchParams.get("id") ?? "";
+            await ctx.store.mutate((data) =>
+                ops.removeMusic(data, platform, id),
+            );
+            sendJson(res, { ok: true });
+            return true;
+        }
         if (rest === "/music/batch" && method === "POST") {
             const body = await readJson<{
                 refs?: { platform: string; id: string }[];

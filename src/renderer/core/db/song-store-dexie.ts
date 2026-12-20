@@ -68,6 +68,9 @@ const musicStore: ISongMusicStore = {
         // 表的类型要求带引用计数，实际存进去的条目可能没有（那个字段是 Symbol 键，不落盘）
         await musicSheetDB.musicStore.put(item as any);
     },
+    async remove(platform: string, id: string) {
+        await musicSheetDB.musicStore.delete([platform, id]);
+    },
 };
 
 const songStore: ISongStore = {

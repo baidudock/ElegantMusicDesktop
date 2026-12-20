@@ -28,7 +28,11 @@ import {
     getStaleChainRefs as getStaleChainRefsPure,
     resolveChainKey,
 } from "./pure.ts";
-import { pruneSourceMap, registerMemorySync } from "./prune.ts";
+import {
+    pruneChainOf,
+    pruneSourceMap,
+    registerMemorySync,
+} from "./prune.ts";
 
 /** 换源原因 */
 export type SourceMapReason =
@@ -116,6 +120,11 @@ export async function rememberSourceMap(
         reason,
         at: Date.now(),
     };
+    // 覆盖前记下旧映射。T2 要清理的是「被换掉的旧目标」开始的链 ——
+    // 换源后这条链失去入口成为孤儿链，末端失效时必须一并清掉。
+    // 若误传新映射的 from 作链起点，walkChain 会沿新映射走到刚入库的
+    // 新目标（必然在库），永远判「末端有效」，失效链清不掉。
+    const previous = sourceMap.get(getMediaPrimaryKey(from));
     sourceMap.set(getMediaPrimaryKey(from), item);
     targetCache.set(getMediaPrimaryKey(from), to);
     notifyCount++;
@@ -132,6 +141,46 @@ export async function rememberSourceMap(
         await songStore.music.put(to);
     } catch (e) {
         console.log("[source-map] 换源目标条目入库失败", e);
+    }
+
+    /**
+     * T2：换源时清理受影响的链。
+     *
+     * 换源 from→to 会覆盖旧的 from→oldTarget，使 oldTarget 开始的链
+     * 失去入口成为孤儿链。如果这条链的末端已经失效，就必须清掉 ——
+     * 否则失效映射一直留在表里（表只增不减），下次若有别的源再指向
+     * oldTarget 时会被带到不存在的目标。
+     *
+     * 因此链起点必须传**旧目标** previous.to，而不是 from：
+     * 传 from 时 walkChain 会沿刚写入的新映射走到新目标（已顺手入库，
+     * 必然在库），末端永远判「有效」，失效链清不掉（真机实测确证）。
+     *
+     * 首次换源（无旧映射）没有孤儿链，跳过。
+     * 只处理受影响的链，不做全量扫描 —— 换源是用户正在等待的操作。
+     * 全量清理由启动时的 T1（pruneSourceMap）与设置页的 T3 负责。
+     * 失败不影响换源本身：映射已经写好了，清理只是收尾。
+     */
+    if (previous) {
+        try {
+            const edges = Array.from(sourceMap.values()).map((item) => ({
+                platform: item.platform,
+                id: item.id,
+                toPlatform: item.toPlatform,
+                toId: item.toId,
+                at: item.at,
+            }));
+            const removed = await pruneChainOf(edges, {
+                platform: previous.toPlatform,
+                id: previous.toId,
+            });
+            if (removed > 0) {
+                console.log(
+                    `[source-map] 换源后清理受影响链上的失效映射 ${removed} 条`,
+                );
+            }
+        } catch (e) {
+            console.log("[source-map] 换源后链清理失败", e);
+        }
     }
 }
 
@@ -361,6 +410,16 @@ export interface ISourceMapBridge {
     /** 把某个条目塞进本地歌曲库（模拟「目标条目已入库」） */
     seedMusicItem(item: IMusic.IMusicItem): Promise<void>;
     /**
+     * 把某个条目从本地歌曲库删掉（模拟「目标条目已失效/被移除」）。
+     *
+     * 只为真机验收准备 —— 用来造出「映射链末端已不在库」的场景，
+     * 验证换源时的链清理（T2）确实会生效。
+     */
+    removeMusicItem(item: {
+        platform: string;
+        id: string;
+    }): Promise<void>;
+    /**
      * 模拟「播放前查映射」：给定旧条目，看会不会换成映射目标。
      *
      * 走的是播放器的同一套判定入口（`applyMappedSource`），
@@ -422,6 +481,12 @@ export function installSourceMapBridge(): boolean {
         },
         async seedMusicItem(item) {
             await songStore.music.put(item);
+        },
+        async removeMusicItem(item) {
+            if (!item?.platform || !item?.id) {
+                return;
+            }
+            await songStore.music.remove(item.platform, item.id);
         },
         async resolveForPlay(item) {
             const musicItem = item as IMusic.IMusicItem;

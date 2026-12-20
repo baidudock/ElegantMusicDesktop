@@ -10,6 +10,7 @@ import useAppConfig from "@/hooks/useAppConfig";
 import InputSettingItem from "../../components/InputSettingItem";
 import { clampMinutes, SleepTimerMode } from "@renderer/core/sleep-timer/pure";
 import { clampSubsetSize } from "@renderer/core/playlist-subset/pure";
+import SourceMapSettingItem from "../../components/SourceMapSettingItem";
 
 
 export default function PlayMusic() {
@@ -142,6 +143,9 @@ export default function PlayMusic() {
                     });
                 }}
             ></InputSettingItem>
+
+            {/* 换源映射表维护：手动清理指向已失效目标的僵尸映射 */}
+            <SourceMapSettingItem />
         </div>
     );
 }

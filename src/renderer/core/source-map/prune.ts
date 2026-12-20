@@ -29,7 +29,7 @@ import { getRecentlyPlaylist } from "@renderer/core/recently-playlist";
 import { getPlayStatsSnapshot } from "@renderer/core/play-stats";
 import trackPlayer from "@renderer/core/track-player";
 import { decidePrune, splitKey, type IPruneDecision } from "./prune.pure.ts";
-import type { IItemRef } from "./pure.ts";
+import { walkChain, type IItemRef } from "./pure.ts";
 
 /** 清理的对外结果 */
 export interface IPruneResult {
@@ -334,51 +334,38 @@ export async function pruneChainOf(
     if (!edges.length || !from?.platform || !from?.id) {
         return 0;
     }
-    // 找出这条链上的所有起点
-    const chainStarts = new Set<string>();
-    for (const edge of edges) {
-        if (!edge?.platform || !edge?.id) {
-            continue;
-        }
-        // 简单的可达性检查：反复沿边走，直到走不动
-        let current = { platform: edge.platform, id: edge.id };
-        const visited = new Set<string>();
-        let isReachable = false;
-        while (!visited.has(getMediaPrimaryKey(current))) {
-            visited.add(getMediaPrimaryKey(current));
-            if (
-                current.platform === from.platform &&
-                current.id === from.id
-            ) {
-                isReachable = true;
-                break;
-            }
-            const next = edges.find(
-                (e) =>
-                    e.platform === current.platform &&
-                    e.id === current.id,
-            );
-            if (!next) {
-                break;
-            }
-            current = {
-                platform: next.toPlatform,
-                id: next.toId,
-            };
-        }
-        if (isReachable) {
-            chainStarts.add(
-                getMediaPrimaryKey({ platform: edge.platform, id: edge.id }),
-            );
-        }
-    }
-    if (!chainStarts.size) {
+    /**
+     * 找出「从 from 出发能走到」的这条链上的所有边。
+     *
+     * ⚠️ 为什么要把**整条链**的边都带上（而不是只带起点那一条）：
+     * `decidePrune` 内部用 `walkChain(edges, start)` 解析链末端 —— 如果只喂
+     * 起点那一条边，walkChain 走到下一跳就没出边可循，会把**中间节点**误当成
+     * 链末端；中间节点通常还在库里 → 判定「末端有效」→ 失效链永远删不掉。
+     * （实测：链 A→B→C，C 失效时只喂 A 那条边 → 末端被认成 B（B 在库）→ 不删。）
+     *
+     * 用 walkChain 而不是手写可达性循环：手写循环只能判断「能否到达 from」，
+     * 方向是**从链上某点走向 from**，而链是「从 from 走向末端」—— 手写版本
+     * 只能找到起点自己那条边，中间层永远漏掉。
+     */
+    const { nodes, cyclic } = walkChain(
+        edges.map((edge) => ({
+            platform: edge.platform,
+            id: edge.id,
+            toPlatform: edge.toPlatform,
+            toId: edge.toId,
+        })),
+        { platform: from.platform, id: from.id },
+    );
+    if (!nodes.length) {
         return 0;
     }
-
-    // 只保留「链末端还在库」的边；末端失效则整条链删
+    // 成环的链不可信 —— 一条都不删（与 decidePrune 的成环规则一致）
+    if (cyclic) {
+        return 0;
+    }
+    const chainKeys = new Set(nodes.map((n) => getMediaPrimaryKey(n)));
     const refs = edges.filter((edge) =>
-        chainStarts.has(
+        chainKeys.has(
             getMediaPrimaryKey({ platform: edge.platform, id: edge.id }),
         ),
     );

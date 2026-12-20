@@ -257,6 +257,27 @@ export function putMusic(data: ILibraryData, item: IMusic.IMusicItem): void {
     }
 }
 
+/**
+ * 从本地歌曲库里移除一条条目。
+ *
+ * 与 {@link removeMusicFromSheet}（从某张歌单里移除）不同 ——
+ * 这里删的是**库里的条目本身**，用于换源映射链末端失效的场景
+ * （目标条目已不在库里，映射不该再指向它）。
+ *
+ * @returns 是否真的删掉了
+ */
+export function removeMusic(
+    data: ILibraryData,
+    platform: string,
+    id: string,
+): boolean {
+    const before = data.musicStore.length;
+    data.musicStore = data.musicStore.filter(
+        (it) => !(it.platform === platform && it.id === id),
+    );
+    return data.musicStore.length !== before;
+}
+
 /*#endregion*/
 
 /*#region 附属表 --------------------------------------------*/
