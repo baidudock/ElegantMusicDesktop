@@ -108,14 +108,29 @@ async function main() {
         for (const title of [
             "RUDE!",
             "Yeah!",
-            "事情是这样的 (《大话西游》片段)",
             "欧美经典",
-            "Happy - Oh Wonder",
         ]) {
             const r = await resolve(evaluate, title, "");
             assert(`保守回退：${title}`, r.title === title,
                 `title=${r.title} source=${r.source}`);
         }
+
+        // 2.2) 尾部影视 / 版本标注被剥离（2026-12-19 P0-2：
+        //      括号内含已知信号时整段标注不再当歌名主体）
+        for (const [title, expected] of [
+            ["事情是这样的 (《大话西游》片段)", "事情是这样的"],
+            ["虫儿飞 (DJ小白版)", "虫儿飞"],
+        ]) {
+            const r = await resolve(evaluate, title, "");
+            assert(`尾部标注剥离：${title}`, r.title === expected,
+                `title=${r.title} source=${r.source}`);
+        }
+
+        // 2.5) 「歌名 - 歌手」现在会拆开（2026-12-18 用户要求：两段式也放宽语料库）
+        const happySplit = await resolve(evaluate, "Happy - Oh Wonder", "");
+        assert("「歌名 - 歌手」拆出歌名",
+            happySplit.title === "Happy",
+            `title=${happySplit.title} artist=${happySplit.artist} source=${happySplit.source}`);
 
         // 3) 标签前缀提取保留歌名 - 歌手里的连字符
         const labeled = await resolve(

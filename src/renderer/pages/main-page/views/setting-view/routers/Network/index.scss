@@ -34,6 +34,39 @@
     font-weight: 600;
   }
 
+  & .proxy-auto-detect-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 6px 0;
+
+    & .proxy-auto-detect-button {
+      padding: 2px 10px;
+      border: 1px solid var(--primaryColor);
+      border-radius: 4px;
+      color: var(--primaryColor);
+      cursor: pointer;
+      user-select: none;
+      transition: opacity 0.2s;
+
+      &[data-busy="true"] {
+        opacity: 0.5;
+        cursor: default;
+      }
+
+      &:hover {
+        background-color: var(--primaryColor);
+        color: var(--backgroundColor);
+      }
+    }
+
+    & .proxy-auto-detect-result {
+      opacity: 0.75;
+      word-break: break-all;
+    }
+  }
+
   & .proxy-status-panel {
     margin: 12px 0 18px;
     padding: 10px 14px;

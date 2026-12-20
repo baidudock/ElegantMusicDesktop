@@ -99,7 +99,14 @@ function mirrorDir(src, dst, rootToSkipPortable) {
 }
 
 function createIsolatedApp(sourceDir, targetDir) {
-    if (fs.existsSync(path.join(targetDir, "MusicFree.exe"))) return false;
+    // 已存在也要重新同步：隔离目录里留着上一轮的旧 bundle，
+    // 不刷新就会「验收跑的是旧代码」——症状是新增的诊断桥接口缺失，
+    // 看起来像功能没实现，其实是脚手架的陈旧副本。
+    const fresh = !fs.existsSync(path.join(targetDir, "MusicFree.exe"));
+    if (!fresh) {
+        // 先删掉再重建，保证与源目录完全一致
+        fs.rmSync(targetDir, { recursive: true, force: true });
+    }
     fs.mkdirSync(targetDir, { recursive: true });
     mirrorDir(sourceDir, targetDir, sourceDir);
     // 空 portable 目录让副本进入便携模式，userData 落在副本内部，完全隔离

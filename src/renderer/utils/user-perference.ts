@@ -1,5 +1,5 @@
 import { safeParse } from "@/common/safe-serialization";
-import Dexie, { Table } from "dexie";
+import Dexie, { type Table } from "dexie";
 import EventEmitter from "eventemitter3";
 import { useEffect, useState } from "react";
 

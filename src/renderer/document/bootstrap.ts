@@ -15,6 +15,8 @@ import shortCut from "@shared/short-cut/renderer";
 import { setupMusicMeta } from "@renderer/core/music-meta";
 import { setupMusicMv } from "@renderer/core/music-mv";
 import { setupMusicDuration } from "@renderer/core/music-duration";
+import { setupSourceMap, installSourceMapBridge } from "@renderer/core/source-map";
+import { pruneSourceMap } from "@renderer/core/source-map/prune";
 import { startVisualizationService } from "@renderer/core/visualization";
 import { pushLibraryToWebServer } from "@renderer/core/web-sync";
 import { setupWebRelay } from "@renderer/core/web-relay";
@@ -48,7 +50,19 @@ export default async function () {
         setupMusicMeta(),
         setupMusicMv(),
         setupMusicDuration(),
+        setupSourceMap(),
     ]);
+    /**
+     * 换源映射的过期清理（T1 启动时）。
+     *
+     * 必须在 `setupSourceMap()` 之后 —— 清理要基于已读入内存的映射表。
+     *
+     * 用 `void` 不 await：清理是后台优化，不该拖慢启动。
+     * 清理失败也不影响播放（映射只是优化，缺了就退化成「每次都搜」）。
+     */
+    void pruneSourceMap().catch((e) => {
+        console.log("[source-map] 启动清理失败", e);
+    });
     await setupI18n();
     applyWindowTitle("main");
     shortCut.setup();
@@ -76,6 +90,8 @@ export default async function () {
     installMvMatchBridge();
     // 换源回写诊断桥：真机验收注入可控换源结果并核对歌单/队列
     installSourceFallbackBridge();
+    // 换源映射诊断桥：真机验收读写「失效源 → 可用源」映射
+    installSourceMapBridge();
     setupPlayStats();
     // AB 片段循环：只订阅进度事件 + 公开 seekTo 命令，不碰音频链路
     setupAbLoop();

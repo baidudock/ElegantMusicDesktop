@@ -16,6 +16,12 @@ const _defaultAppConfig: IAppConfig =  {
     "lastfm.apiSecret": "",
     "lastfm.sessionKey": "",
     "lastfm.username": "",
+    "acoustid.enabled": false,
+    "acoustid.clientKey": "",
+    "theaudiodb.apiKey": "",
+    // 百科类传记源：百度百科默认可用；维基需网络可达（可配代理），故默认关闭
+    "baike.enabled": true,
+    "wikipedia.enabled": false,
     "sleepTimer.mode": "off",
     "sleepTimer.durationMinutes": 30,
     "audioDsp.enabled": false,

@@ -7,6 +7,7 @@ import { Trans, useTranslation } from "react-i18next";
 import useAppConfig from "@/hooks/useAppConfig";
 import { appUtil } from "@shared/utils/renderer";
 import LastFmSettingItem from "../../components/LastFmSettingItem";
+import MusicProfileSettingItem from "../../components/MusicProfileSettingItem";
 
 
 interface IProxyStatus {
@@ -31,6 +32,9 @@ export default function Network() {
 
     const [cacheSize, setCacheSize] = useState(NaN);
     const [proxyStatus, setProxyStatus] = useState<IProxyStatus | null>(null);
+    /** 自动检测代理的结果提示（null = 未点过或已重置） */
+    const [autoDetectResult, setAutoDetectResult] = useState<string | null>(null);
+    const [autoDetecting, setAutoDetecting] = useState(false);
 
     const { t } = useTranslation();
 
@@ -57,6 +61,34 @@ export default function Network() {
 
     const discovered = proxyStatus?.discovery?.address;
 
+    /**
+     * 一键自动检测并应用本机代理。
+     * 用户开了代理软件（Veee / Clash 等）时，无需手填 host/port。
+     */
+    const handleAutoDetect = async () => {
+        setAutoDetecting(true);
+        try {
+            const result = await appUtil.autoDetectProxy();
+            if (result?.enabled && result.proxyUrl) {
+                setAutoDetectResult(
+                    t("settings.network.auto_detect_ok", {
+                        address: result.proxyUrl,
+                    }),
+                );
+            } else {
+                setAutoDetectResult(t("settings.network.auto_detect_none"));
+            }
+        } catch {
+            setAutoDetectResult(t("settings.network.auto_detect_failed"));
+        } finally {
+            setAutoDetecting(false);
+            // 状态面板刷新，让「当前模式」反映新结果
+            appUtil.getProxyStatus().then((res) => {
+                setProxyStatus(res as IProxyStatus);
+            }).catch(() => undefined);
+        }
+    };
+
     return (
         <div className="setting-view--network-container">
             <CheckBoxSettingItem
@@ -77,6 +109,27 @@ export default function Network() {
                         {t("settings.network.direct_domains")}：{proxyStatus?.directDomainCount ?? 0}
                     </div>
                 ) : null}
+                <div className="proxy-auto-detect-row">
+                    <div
+                        className="proxy-auto-detect-button"
+                        role="button"
+                        data-busy={autoDetecting}
+                        onClick={() => {
+                            if (!autoDetecting) {
+                                void handleAutoDetect();
+                            }
+                        }}
+                    >
+                        {autoDetecting
+                            ? t("settings.network.auto_detecting")
+                            : t("settings.network.auto_detect")}
+                    </div>
+                    {autoDetectResult ? (
+                        <div className="proxy-auto-detect-result">
+                            {autoDetectResult}
+                        </div>
+                    ) : null}
+                </div>
                 <div className="source-health-line">
                     {t("settings.network.source_health")}：
                     {(proxyStatus?.sources || []).map((s) => (
@@ -163,6 +216,12 @@ export default function Network() {
                 {t("settings.network.lastfm_title")}
             </div>
             <LastFmSettingItem></LastFmSettingItem>
+
+            <div className="network-lastfm-divider"></div>
+            <div className="network-lastfm-title">
+                {t("settings.network.music_profile_title")}
+            </div>
+            <MusicProfileSettingItem></MusicProfileSettingItem>
         </div>
     );
 }

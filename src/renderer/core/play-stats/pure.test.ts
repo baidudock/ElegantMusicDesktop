@@ -537,9 +537,16 @@ describe("mergeEquivalentTracks", () => {
             ],
             "aggressive",
         );
-        assert.equal(result.length, 1);
-        assert.equal(result[0].mergedCount, 3);
-        assert.equal(result[0].playCount, 4);
+        // s1 与 s2 都是「We Are the World」，括号版本标注与「歌名 - 歌手」尾缀都被剥掉 → 合并
+        // s3 是「歌手 - 歌名」写法：按 2026-12-17 确认的口径（默认左歌名右歌手），
+        // 会被拆成歌名 "Michael Jackson"，与 s1/s2 不同组，故不合并。
+        assert.equal(result.length, 2);
+        const merged = result.find((item) => item.mergedCount === 2);
+        assert.ok(merged);
+        assert.equal(merged.playCount, 3);
+        const single = result.find((item) => item.mergedCount === 1);
+        assert.ok(single);
+        assert.equal(single.playCount, 1);
     });
 
     it("纯函数：不修改入参数组与条目", () => {

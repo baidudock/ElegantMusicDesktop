@@ -171,3 +171,8 @@ src/main/native_modules/**/*.recipe
 # 这些文件记录的是本机开发过程，含本机绝对路径与中间产物路径，
 # 不属于项目代码，入库会造成隐私泄露。
 .workbuddy/
+
+# 历史遗留：早年的 clone 残留文件（LF 行尾，从未被提交）。
+# 真正在用的是 user-perference.ts（perference，19 处 import，git 已跟踪）。
+# 两个文件内容逐行相同；此副本无人引用，仅为避免误提交而排除。
+src/renderer/utils/user-preference.ts

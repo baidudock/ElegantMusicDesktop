@@ -1,7 +1,7 @@
 import i18n from "i18next";
 import Store from "@/common/store";
 import { initReactI18next } from "react-i18next";
-import { IMod } from "./type";
+import type { IMod } from "./type";
 
 i18n.use(initReactI18next);
 

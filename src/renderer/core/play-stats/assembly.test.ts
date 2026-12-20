@@ -15,7 +15,7 @@ import { after, before, describe, it } from "node:test";
 import * as nodeModule from "node:module";
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const registerHooks = (nodeModule as any).registerHooks as (hooks: any) => void;
 const srcRoot = path.resolve(process.cwd(), "src");
@@ -55,9 +55,19 @@ export default class Store {
 }
 `);
 
-const constantStub = mk(
-    "export const PlayerState = { None: 0, Playing: 1, Paused: 2, Buffering: 3 };",
-);
+/**
+ * `constant.ts` 的桩：直接指向**真文件**。
+ *
+ * 之前是手写 stub（只导出 PlayerState），结果漏了 `defaultFont`，
+ * ESM 静态检查报 "does not provide an export named 'defaultFont'" → 整组 cancelled。
+ *
+ * 现在 `npm test` 已加 `--experimental-transform-types`（enum 能被转成对象），
+ * 真文件里的 TS enum 也能加载。真文件是纯常量 + enum，无副作用，
+ * 比手写 stub 更不容易漏导出。
+ */
+const constantStub = pathToFileURL(
+    path.join(srcRoot, "common/constant.ts"),
+).href;
 
 const playerEnumStub = mk(`
 export const PlayerEvents = {
@@ -106,12 +116,67 @@ export async function setUserPreferenceIDB(key, value) {
 
 const typeStub = mk("export const __typeOnly = undefined;");
 
+/**
+ * 纯类型模块的空壳 stub。
+ *
+ * 源码里大量 `import { IAppConfig } from "@/types/app-config"` 这种写法 ——
+ * TypeScript 编译时会被擦除，但 Node ESM 直接加载就报
+ * "does not provide an export named 'IAppConfig'"，让整个 suite 被 cancelled。
+ *
+ * ESM 的具名导入是静态检查，Proxy 顶不上，只能显式导出这些名字，
+ * 运行时值一律 undefined（类型没有运行时语义，装配层不会真的用它）。
+ */
+const typeModuleStubs = new Map<string, string>([
+    [
+        "@/types/app-config",
+        mk("export const IAppConfig = undefined;"),
+    ],
+    [
+        "@/types/audio-controller",
+        mk("export const IAudioController = undefined;"),
+    ],
+    [
+        "@shared/message-bus/type",
+        mk(
+            "export const IAppState = undefined;" +
+                "export const ICommand = undefined;" +
+                "export const IPortMessage = undefined;",
+        ),
+    ],
+    ["./type", mk("export const IGlobalContext = undefined;")],
+]);
+
+/**
+ * `@shared/app-config/renderer` 的桩。
+ *
+ * 它在模块顶层读 `window["@shared/app-config"]` —— Node 里没有 window，
+ * 直接加载会 "window is not defined"。装配层只需要它能取到默认配置。
+ */
+const appConfigRendererStub = mk(`
+const defaultConfig = {
+  "playMusic.defaultQuality": "standard",
+  "playMusic.whenQualityMissing": "fallback",
+  "playMusic.smartTrackTitle": true,
+  "lyric.recognition.token": "",
+};
+export default {
+  getConfig(key) {
+    return defaultConfig[key];
+  },
+  setupConfig() {},
+  setConfig() {},
+  onConfigUpdate() {},
+  reset() {},
+};
+`);
+
 const specMocks = new Map<string, string>([
     ["@/common/store", storeStub],
     ["@/common/constant", constantStub],
     ["@renderer/core/track-player/enum", playerEnumStub],
     ["@renderer/core/track-player", trackPlayerStub],
     ["@/renderer/utils/user-perference", userPreferenceStub],
+    ["@shared/app-config/renderer", appConfigRendererStub],
 ]);
 
 function aliasBase(specifier: string): string | null {
@@ -132,6 +197,54 @@ registerHooks({
         if (specMocks.has(specifier)) {
             return { url: specMocks.get(specifier), shortCircuit: true };
         }
+        if (typeModuleStubs.has(specifier)) {
+            return {
+                url: typeModuleStubs.get(specifier),
+                shortCircuit: true,
+            };
+        }
+        /**
+         * 相对路径指向 `constant.ts` 的也要拦。
+         *
+         * `media-util.ts` 用 `from "./constant.ts"` 导入常量 ——
+         * 相对路径不经过别名分支，会加载真的 `constant.ts`，
+         * 而它含 TS enum（Node 的 strip-only 模式不支持）→ 整个 suite 被 cancelled，
+         * 进而让 `npm test` 退出码为 1、阻塞发版阶段 0。
+         */
+        if (/(^|[/\\])constant\.ts$/.test(specifier)) {
+            return { url: constantStub, shortCircuit: true };
+        }
+        /**
+         * 其余相对路径：补上 `.ts` 扩展名再解析。
+         *
+         * 源码里大量使用 `from "./xxx"`（webpack 能解析，Node ESM 不行）。
+         * 逐个改源码风险大且没必要 —— 这里在解析层统一补扩展名，
+         * 凡是磁盘上存在 `xxx.ts` / `xxx.tsx` / `xxx/index.ts` 的都按它解析。
+         */
+        if (specifier.startsWith(".")) {
+            const parentFile = context?.parentURL;
+            if (parentFile) {
+                const basePath = path.dirname(
+                    fileURLToPath(parentFile),
+                );
+                const candidate = path.resolve(basePath, specifier);
+                for (const suffix of [
+                    "",
+                    ".ts",
+                    ".tsx",
+                    "/index.ts",
+                    "/index.tsx",
+                ]) {
+                    const target = candidate + suffix;
+                    if (fs.existsSync(target) && fs.statSync(target).isFile()) {
+                        return {
+                            url: pathToFileURL(target).href,
+                            shortCircuit: true,
+                        };
+                    }
+                }
+            }
+        }
         const base = aliasBase(specifier);
         if (base) {
             for (const suffix of [".ts", ".tsx", ".js", "/index.ts"]) {
@@ -149,6 +262,18 @@ registerHooks({
 });
 
 let mod: any;
+
+/**
+ * 最小 `window` 桩。
+ *
+ * 渲染层的 preload 桥模式在模块顶层读 `window["@shared/xxx"]`
+ * （i18n / app-config / logger …）—— Node 里没有 window，直接加载会
+ * "window is not defined"，把整个 suite 取消。
+ *
+ * 逐个 stub 这些模块不现实（数量多且会变），这里给一个空的 window，
+ * 让 `window["@shared/…"]` 读到 undefined 而不是抛错。
+ */
+(globalThis as any).window = globalThis.window ?? {};
 
 /** setup 里 start() 是 async（要 await load），等一个宏任务确保事件已注册 */
 before(async () => {

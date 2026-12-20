@@ -5,7 +5,7 @@ import {
     qualityKeys,
     sortIndexSymbol,
     timeStampSymbol,
-} from "./constant";
+} from "./constant.ts";
 setAutoFreeze(false);
 
 export function isSameMedia(
