@@ -9,6 +9,8 @@
  *   5. https:// 源可下载并走完安装链路（已装的 PlaylistOut 同 hash 静默成功，
  *      能 resolve 即证明 HTTPS→SHA256→准入 全通）；
  *   6. 被拒的安装不落盘（插件目录文件快照前后一致）。
+ *      注：快照必须紧贴「http 被拒」那一步 —— https 安装会真的写目录
+ *      （远端插件同名替换更新），夹在两次快照之间会误判成「拒绝没拦住」。
  *
  * 用法：npm run verify:plugin-supply-chain
  * 前提：已 package + deploy:portable（测的是便携版实际产物）。
@@ -117,6 +119,17 @@ async function main() {
             `消息: ${insecureMsg}`,
         );
 
+        // ── 4.5 被拒的安装不落盘 ──
+        // 快照必须紧贴 http 拒绝测试：https 安装那一步会真的写目录
+        // （远端插件同名替换更新），若把它夹在两次快照之间，
+        // 差异来自 https 而非拒绝逻辑，会误判成「拒绝没拦住」。
+        const afterReject = snapshotPluginFiles();
+        assert(
+            "被拒的安装不落盘（插件目录快照不变）",
+            afterReject.join(",") === before.join(","),
+            `前 ${before.length} 个 / 后 ${afterReject.length} 个`,
+        );
+
         // ── 5. https 源走通全链路（已装的 PlaylistOut，同 hash 静默成功）──
         const httpsResult = await evaluate(
             `window["@shared/plugin-manager"]
@@ -137,14 +150,6 @@ async function main() {
             httpsResult,
         );
 
-        // ── 6. 被拒的安装不落盘（文件系统快照对比）──
-        // 明文 http 的拦截发生在「下载之前」，不可能有任何文件写入。
-        const after = snapshotPluginFiles();
-        assert(
-            "被拒的安装不落盘（插件目录快照不变）",
-            after.join(",") === before.join(","),
-            `前 ${before.length} 个 / 后 ${after.length} 个`,
-        );
     } finally {
         // harness 的 connect 返回 { ws, send, evaluate }，需手动关 ws
         try {
