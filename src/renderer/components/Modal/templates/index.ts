@@ -2,6 +2,7 @@ import AbLoopTuner from "./AbLoopTuner";
 import AbLoopExport from "./AbLoopExport";
 import AddMusicToSheet from "./AddMusicToSheet";
 import ArtistCandidatePicker from "./ArtistCandidatePicker";
+import ArtistProfile from "./ArtistProfile";
 import AudioQuality from "./AudioQuality";
 import AddNewSheet from "./AddNewSheet";
 import AudioRecognition from "./AudioRecognition";
@@ -16,6 +17,8 @@ import PluginSubscription from "./PluginSubscription";
 import Reconfirm from "./Reconfirm";
 import SearchLyric from "./SearchLyric";
 import SelectOne from "./SelectOne";
+import SongProfile from "./SongProfile";
+import SourceFallbackDecision from "./SourceFallbackDecision";
 import SimpleInputWithState from "./SimpleInputWithState";
 import SmartLyric from "./SmartLyric";
 import Sparkles from "./Sparkles";
@@ -28,6 +31,8 @@ export default {
     AbLoopExport,
     AudioQuality,
     ArtistCandidatePicker,
+    ArtistProfile,
+    SongProfile,
     ExitConfirm,
     AddNewSheet,
     AddMusicToSheet,
@@ -45,5 +50,6 @@ export default {
     Karaoke,
     MusicAlternatives,
     MusicVideoSearch,
+    SourceFallbackDecision,
     EditMusicMeta,
 };

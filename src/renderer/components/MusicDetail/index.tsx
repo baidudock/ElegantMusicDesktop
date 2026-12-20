@@ -54,6 +54,9 @@ function MusicDetail() {
     // 本地音乐的信息来自文件标签，不支持改
     const canEditMeta = !!musicItem && !isLocalMusic(musicItem);
 
+    // 歌曲档案与歌手档案：任何条目都能查（本地曲库走识别，线上条目走 MBID/文本搜索）
+    const canShowProfile = !!musicItem;
+
     const platformDisplayName = usePluginDisplayName(musicItem?.platform);
 
     useEffect(() => {
@@ -134,7 +137,7 @@ function MusicDetail() {
                         onError={setFallbackAlbum}
                         src={musicItem?.artwork ?? albumImg}
                     ></img>
-                    {canWatchMv || canSearchFullVersion || canSearchMv || canEditMeta ? (
+                    {canWatchMv || canSearchFullVersion || canSearchMv || canEditMeta || canShowProfile ? (
                         <div className="music-options">
                             {canWatchMv ? (
                                 <div
@@ -202,6 +205,34 @@ function MusicDetail() {
                                 >
                                     <SvgAsset iconName="pencil-square"></SvgAsset>
                                     <span>{t("music_detail.edit_music_meta")}</span>
+                                </div>
+                            ) : null}
+                            {canShowProfile ? (
+                                <div
+                                    className="music-option-button"
+                                    role="button"
+                                    title={t("music_detail.song_profile")}
+                                    onClick={() => {
+                                        showModal("SongProfile", { musicItem });
+                                    }}
+                                >
+                                    <SvgAsset iconName="identification"></SvgAsset>
+                                    <span>{t("music_detail.song_profile")}</span>
+                                </div>
+                            ) : null}
+                            {canShowProfile ? (
+                                <div
+                                    className="music-option-button"
+                                    role="button"
+                                    title={t("music_detail.artist_profile")}
+                                    onClick={() => {
+                                        showModal("ArtistProfile", {
+                                            artistName: displayItem?.artist,
+                                        });
+                                    }}
+                                >
+                                    <SvgAsset iconName="user"></SvgAsset>
+                                    <span>{t("music_detail.artist_profile")}</span>
                                 </div>
                             ) : null}
                         </div>
