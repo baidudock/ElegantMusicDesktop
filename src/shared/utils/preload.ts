@@ -62,6 +62,20 @@ const fsUtil = {
     addFileScheme,
 };
 
+/** 用 fpcalc 给本地音频生成 Chromaprint 指纹（主进程侧执行） */
+async function fingerprint(
+    filePath: string,
+): Promise<{ fingerprint: string; duration: number } | null> {
+    return await ipcRenderer.invoke("@shared/utils/fingerprint", filePath);
+}
+
+/** 轻量 stat：返回 size 与 mtimeMs（用于身份缓存键） */
+async function statFile(
+    filePath: string,
+): Promise<{ size: number; mtimeMs: number } | null> {
+    return await ipcRenderer.invoke("@shared/utils/stat-file", filePath);
+}
+
 /****** app utils *****/
 function exitApp() {
     ipcRenderer.send("@shared/utils/exit-app");
@@ -87,6 +101,14 @@ async function getProxyStatus() {
     return await ipcRenderer.invoke("@shared/utils/get-proxy-status");
 }
 
+/**
+ * 自动发现本机代理并应用（无需手填端口）。
+ * 返回是否成功启用代理及实际使用的地址。
+ */
+async function autoDetectProxy() {
+    return await ipcRenderer.invoke("@shared/utils/auto-detect-proxy");
+}
+
 const app = {
     exitApp,
     getPath,
@@ -94,6 +116,7 @@ const app = {
     getCacheSize,
     clearCache,
     getProxyStatus,
+    autoDetectProxy,
 };
 
 
@@ -231,6 +254,8 @@ const updater = {
 
 const mod = {
     fs: fsUtil,
+    fingerprint,
+    statFile,
     app,
     appWindow,
     shell,

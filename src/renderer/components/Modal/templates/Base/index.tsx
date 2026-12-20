@@ -77,7 +77,13 @@ function Header(props: IHeaderProps) {
                 <div
                     role="button"
                     className="components--modal-base-header-close opacity-button"
-                    onClick={() => {
+                    // 阻止 mousedown/mouseup 冒泡到遮罩层：遮罩用 target.id === baseId
+                    // 判断「点击空白处关闭」，内部按钮的点击不应参与该判定，
+                    // 否则在部分渲染层下 X 会被误判而失去关闭能力。
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onMouseUp={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                        e.stopPropagation();
                         if (onClose) {
                             onClose();
                         } else {

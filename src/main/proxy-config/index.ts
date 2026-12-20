@@ -122,5 +122,45 @@ export async function applySmartProxy(input: ISmartProxyInput): Promise<ISmartPr
     return currentResult;
 }
 
+/**
+ * 自动发现本机代理并立即应用（供渲染层在请求失败时调用）。
+ *
+ * 场景：档案源（维基百科等）在当前网络不可达，而用户已开启代理软件
+ * （Veee / Clash 等）。此时无需用户手填端口 —— 直接发现并下发到
+ * Chromium session，之后渲染层的 fetch 会自动走代理。
+ *
+ * 与用户手动配置的代理互不冲突：手动优先，发现仅在手动未配置时生效。
+ *
+ * @param force 是否忽略发现缓存强制重新探测
+ * @returns 发现与应用结果；未发现代理时 enabled 为 false
+ */
+export async function autoDetectAndApplyProxy(force = false): Promise<ISmartProxyResult> {
+    const discovered = await discoverLocalProxy(force);
+    if (!discovered.address) {
+        logger.logInfo("[proxy] 自动检测未发现本机代理", {
+            source: discovered.source,
+        });
+        return { ...currentResult };
+    }
+
+    // 手动代理优先：用户已填了就别用发现的地址覆盖
+    if (currentResult.source === "manual" && currentResult.enabled) {
+        logger.logInfo("[proxy] 已配置手动代理，跳过自动检测应用");
+        return { ...currentResult };
+    }
+
+    const result = await applySmartProxy({
+        manualEnabled: false,
+        discovered: discovered.address,
+        smartEnabled: true,
+    });
+
+    logger.logInfo("[proxy] 自动检测已应用本机代理", {
+        proxy: result.proxyUrl,
+        source: discovered.source,
+    });
+    return result;
+}
+
 /** 手动代理地址归一化（供 UI 展示与配置校验） */
 export { normalizeProxyAddress };

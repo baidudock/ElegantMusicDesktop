@@ -42,6 +42,17 @@ interface _IAppConfig {
     /** 授权返回的用户名，仅用于设置页展示连接状态 */
     "lastfm.username": string;
 
+    /** 是否启用 AcoustID 音频指纹识别（关闭时不发指纹/查询请求） */
+    "acoustid.enabled": boolean;
+    /** 用户自行在 acoustid.org 注册的应用 API key（不内置共享凭据） */
+    "acoustid.clientKey": string;
+    /** 用户自行申请的 TheAudioDB API key（免费 key 不得用于上架应用商店） */
+    "theaudiodb.apiKey": string;
+    /** 百度百科传记源开关（默认开启；许可未开放，可关闭） */
+    "baike.enabled": boolean;
+    /** 维基百科传记源开关（默认关闭，需网络可达） */
+    "wikipedia.enabled": boolean;
+
     /** 睡眠定时模式（倒计时在内存，重启不续跑） */
     "sleepTimer.mode": "off" | "duration" | "endOfQueue";
     /** 睡眠定时「指定时长」的分钟数，1–600 */

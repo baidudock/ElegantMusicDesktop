@@ -1,6 +1,6 @@
 import { ICommonTagsResult, IPicture, parseFile } from "music-metadata";
 import path from "path";
-import { localPluginName, supportLocalMediaType } from "./constant";
+import { localPluginName, supportLocalMediaType } from "./constant.ts";
 import CryptoJS from "crypto-js";
 import fs from "fs/promises";
 import url from "url";

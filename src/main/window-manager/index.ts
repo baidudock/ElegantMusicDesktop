@@ -146,6 +146,15 @@ class WindowManager implements IWindowManager {
                 // 详见 docs/superpowers/specs/2026-12-05-context-isolation-assessment.md。
                 contextIsolation: true,
                 nodeIntegration: true,
+                // 这里必须保持 true：主窗口的渲染层会 new Worker() 起
+                // downloader（src/renderer/core/downloader/index.ts）与
+                // local-file-watcher（src/renderer/core/local-music/index.ts），
+                // 这两个 worker 直接 import fs / fs/promises / path
+                // （src/webworkers/），需要 worker 内的 Node 集成。
+                // 真机实测：置 false 后 worker 加载直接报
+                // "Uncaught ReferenceError: require is not defined"，
+                // 下载功能与本地音乐监听会整体失效。
+                // 不需要 worker 的窗口（迷你模式）已经关掉了这一项。
                 nodeIntegrationInWorker: true,
                 // 收紧同源策略：带自定义头的 fetch 经本地转发服务（res/.service/
                 // request-forwarder.js）补 CORS 头后放行；封面图已去掉 crossOrigin。
@@ -483,7 +492,16 @@ class WindowManager implements IWindowManager {
                 // 详见 docs/superpowers/specs/2026-12-05-context-isolation-assessment.md。
                 contextIsolation: true,
                 nodeIntegration: true,
-                nodeIntegrationInWorker: true,
+                // 迷你模式不用任何 Web Worker（依赖链里没有 downloader /
+                // local-music），所以不需要 worker 里的 Node 集成。
+                // 真机实测：置 false 后迷你模式窗口正常打开、React 正常挂载、
+                // 无控制台错误，而主世界里的 require/process 已不可用。
+                // 主窗口那处必须保持 true —— 它要 new Worker() 起
+                // downloader / local-file-watcher，这两个 worker 直接 import
+                // fs / fs/promises / path（src/webworkers/），
+                // 置 false 会报 "require is not defined" 而彻底崩掉
+                // 下载功能与本地音乐监听。
+                nodeIntegrationInWorker: false,
                 webSecurity: true,
                 sandbox: false,
             },

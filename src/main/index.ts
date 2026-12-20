@@ -25,7 +25,6 @@ import voidCallback from "@/common/void-callback";
 import { applySmartProxy } from "./proxy-config/index.ts";
 import { startHealthProbe } from "./source-health/index.ts";
 import { setupPermissionHandlers } from "./permission/index.ts";
-
 // 开发调试：设 MUSICFREE_DEBUG_PORT=9223 可开启 CDP 远程调试端口
 if (process.env.MUSICFREE_DEBUG_PORT) {
     app.commandLine.appendSwitch(
