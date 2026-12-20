@@ -26,6 +26,7 @@ import { setupSleepTimer } from "@renderer/core/sleep-timer";
 import { setupLastFmScrobbler } from "@renderer/core/lastfm-scrobbler";
 import { setupPlayStats } from "@renderer/core/play-stats";
 import { setupTitleCorpus, installTrackTitleBridge } from "@renderer/core/track-title";
+import { installArtistProfileBridge } from "@renderer/core/artist-profile/bridge";
 import { installMetaCorrectBridge } from "@renderer/core/music-meta/correct";
 import { installArtistRecognitionBridge } from "@renderer/core/music-meta/artist-recognition";
 import { installBilingualBridge } from "@renderer/core/bilingual-lyric";
@@ -80,6 +81,8 @@ export default async function () {
     setupTitleCorpus();
     // 歌名解析只读诊断桥：供 CDP 验收检查语料库与解析结果
     installTrackTitleBridge();
+    // 歌手档案只读诊断桥：供 CDP 验收检查 UP 主名误匹配防护（2026-12-20）
+    installArtistProfileBridge();
     // 自动矫正诊断桥：预演决策 / 真机验收批量链路（写当前实例 userData）
     installMetaCorrectBridge();
     // 声音识别歌手诊断桥：预演决策 / 真机验收批量识别链路

@@ -5,6 +5,7 @@ import {
     PROFILE_TTL_MS,
     artistCacheKey,
     hasProfileContent,
+    isCachedArtistProfileValid,
     isFresh,
     normalizeCacheText,
     songCacheKey,
@@ -160,5 +161,72 @@ describe("hasProfileContent", () => {
         assert.equal(hasProfileContent(undefined, "song"), false);
         assert.equal(hasProfileContent("abc", "song"), false);
         assert.equal(hasProfileContent([], "song"), false);
+    });
+});
+
+describe("isCachedArtistProfileValid", () => {
+    /** 构造一个歌手档案缓存记录 */
+    const makeProfile = (name: string) => ({
+        name,
+        bio: { value: "某个简介", source: "baike" },
+        availability: {
+            musicbrainz: false,
+            theaudiodb: false,
+            lastfm: false,
+            itunes: true,
+            baike: false,
+            wikipedia: false,
+        },
+    });
+
+    it("★ 拦下 iTunes 模糊匹配写坏的旧缓存（本次缺陷本体）", () => {
+        // 实测落盘的一条错配记录：
+        //   cacheKey = artist:text:同学们的音乐君:similar
+        //   profile.name = 蚂蚁同学们
+        const stale = makeProfile("蚂蚁同学们");
+        assert.equal(
+            isCachedArtistProfileValid(stale, "同学们的音乐君"),
+            false,
+        );
+    });
+
+    it("名字与查询名一致 → 放行", () => {
+        assert.equal(
+            isCachedArtistProfileValid(makeProfile("Idina Menzel"), "Idina Menzel"),
+            true,
+        );
+    });
+
+    it("繁简差异 → 放行", () => {
+        assert.equal(
+            isCachedArtistProfileValid(makeProfile("周杰倫"), "周杰伦"),
+            true,
+        );
+    });
+
+    it("无查询名（按 MBID 命中）→ 放行，不做比对", () => {
+        assert.equal(
+            isCachedArtistProfileValid(makeProfile("任意名字"), undefined),
+            true,
+        );
+        assert.equal(isCachedArtistProfileValid(makeProfile("任意名字"), ""), true);
+    });
+
+    it("缓存里没有名字 → 视为无效", () => {
+        assert.equal(
+            isCachedArtistProfileValid({ availability: {} }, "Idina Menzel"),
+            false,
+        );
+        assert.equal(
+            isCachedArtistProfileValid({ name: "   " }, "Idina Menzel"),
+            false,
+        );
+    });
+
+    it("非对象输入一律无效", () => {
+        assert.equal(isCachedArtistProfileValid(null, "x"), false);
+        assert.equal(isCachedArtistProfileValid(undefined, "x"), false);
+        assert.equal(isCachedArtistProfileValid("abc", "x"), false);
+        assert.equal(isCachedArtistProfileValid([], "x"), false);
     });
 });

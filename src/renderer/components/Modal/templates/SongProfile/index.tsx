@@ -6,7 +6,7 @@ import "./index.scss";
 import Loading from "@/renderer/components/Loading";
 import Empty from "@/renderer/components/Empty";
 import { showModal } from "@renderer/components/Modal";
-import { useSongProfile } from "@renderer/core/artist-profile/use-profile";
+import { useSongProfile, useLastFmKeyMissing } from "@renderer/core/artist-profile/use-profile";
 import { shellUtil } from "@shared/utils/renderer";
 
 interface IProps {
@@ -51,6 +51,8 @@ export default function SongProfile(props: IProps) {
     const sourceLabel = useSourceLabel();
     const { stage, data, artistMbid, recordingMbid, note, reload } =
         useSongProfile(musicItem, props);
+    /** 未配置 Last.fm API Key → 该源整条不可用，给用户一句提示 */
+    const lastfmKeyMissing = useLastFmKeyMissing();
 
     const writers = data?.writers ?? [];
     const genres = data?.genres ?? [];
@@ -85,10 +87,16 @@ export default function SongProfile(props: IProps) {
                             <div className="hint">
                                 {note === "not_matched"
                                     ? t("modal.song_profile_not_matched")
-                                    : t("modal.song_profile_unavailable")}
+                                    : note === "artist_not_real"
+                                        ? t("modal.song_profile_artist_not_real")
+                                        : t("modal.song_profile_unavailable")}
                             </div>
                             <div className="hint hint--dim">
-                                {t("modal.song_profile_not_matched_hint")}
+                                {note === "artist_not_real"
+                                    ? t(
+                                        "modal.song_profile_artist_not_real_hint",
+                                    )
+                                    : t("modal.song_profile_not_matched_hint")}
                             </div>
                         </>
                     ) : (
@@ -242,6 +250,13 @@ export default function SongProfile(props: IProps) {
                                             </span>
                                         </div>
                                     ) : null}
+                                    {lastfmKeyMissing ? (
+                                        <div className="data-notice">
+                                            {t(
+                                                "modal.song_profile_lastfm_key_missing",
+                                            )}
+                                        </div>
+                                    ) : null}
                                     <div className="data-notice">
                                         {t("modal.song_profile_data_notice")}
                                     </div>
@@ -280,7 +295,7 @@ export default function SongProfile(props: IProps) {
                                         resolvedArtist:
                                             data?.artist || musicItem?.artist,
                                     },
-                                });
+                                });                            
                             }}
                         >
                             {t("modal.song_profile_view_artist")}

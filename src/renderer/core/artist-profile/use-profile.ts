@@ -11,6 +11,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import AppConfig from "@shared/app-config/renderer";
+
 import {
     buildArtistProfile,
     buildSongProfile,
@@ -20,9 +22,46 @@ import {
 import { identifyLocalTrack } from "@renderer/core/music-identify";
 import { searchRecordings } from "@renderer/core/music-identify/musicbrainz";
 import { buildQueryNameCandidates } from "./query-name.pure.ts";
+import { isUpOwnerNameLike } from "./match-quality.pure.ts";
 import isLocalMusic from "@renderer/utils/is-local-music";
 
 export type ProfileLoadStage = "idle" | "loading" | "done" | "failed";
+
+/**
+ * Last.fm API Key 是否缺失。
+ *
+ * 没有 key 时 Last.fm 这条数据源会被整条跳过（`readLastFmKey()` 返回空串 →
+ * `lfmKey ? ... : undefined`），用户看到的只是「Last.fm 没命中」，
+ * 根本不知道是自己没配 key。这里显式暴露出来，让 UI 能提示一句。
+ *
+ * 2026-12-20 实测：用户配置的 `lastfm.apiKey` 是空字符串，
+ * 于是「同学们的音乐君」这类查询只剩 iTunes 一个源，
+ * 而 iTunes 的模糊匹配恰好返回了「蚂蚁同学们」—— 缺 key 是这次误判的放大器。
+ */
+export function useLastFmKeyMissing(): boolean {
+    const [missing, setMissing] = useState<boolean>(() =>
+        isLastFmKeyMissing(),
+    );
+    useEffect(() => {
+        const callback = () => {
+            setMissing(isLastFmKeyMissing());
+        };
+        AppConfig.onConfigUpdate(callback);
+        return () => {
+            AppConfig.offConfigUpdate(callback);
+        };
+    }, []);
+    return missing;
+}
+
+/** 读取当前配置的 Last.fm key 是否为空 */
+function isLastFmKeyMissing(): boolean {
+    try {
+        return !String(AppConfig.getConfig("lastfm.apiKey") ?? "").trim();
+    } catch {
+        return false;
+    }
+}
 
 export interface IProfileState<T> {
     stage: ProfileLoadStage;
@@ -118,6 +157,24 @@ export async function resolveSongMbid(
                 resolution.degraded
                     ? "not_matched"
                     : (resolution.note ?? "identify_failed"),
+        };
+    }
+
+    /**
+     * 歌手名是 UP 主 / 歌单类噪声名时，不做文本搜索。
+     *
+     * 实测（2026-12-20）：条目 `Let it go（Idina Menzel）` 的歌手字段其实是
+     * B 站 UP 主名「同学们的音乐君」。拿它去查 MusicBrainz 会得到
+     * `artist:"同学们的音乐君" AND recording:"Let it go"` → 0 条，
+     * 歌曲资料永远空白；歌手档案那边则会被 iTunes 的模糊匹配带偏到
+     * 「蚂蚁同学们」。这里提前判定并给出明确的 note，让 UI 提示用户
+     * 「这个歌手字段不是歌手名」，而不是显示一个错的结果。
+     */
+    if (isUpOwnerNameLike(musicItem.artist)) {
+        return {
+            title: musicItem.title,
+            artist: musicItem.artist,
+            note: "artist_not_real",
         };
     }
 
@@ -307,6 +364,24 @@ export function useArtistProfile(
         const load = async () => {
             if (!artistMbid && !artistName) {
                 setState({ stage: "failed", data: null, note: "no_artist" });
+                return;
+            }
+            /**
+             * 歌手名是 UP 主 / 歌单类噪声名时直接拒绝查询。
+             *
+             * 实测（2026-12-20）：「同学们的音乐君」这类名字查下去，
+             * 各源要么 404 / 0 条，要么被 iTunes 的模糊匹配带到
+             * 「蚂蚁同学们」这类无关歌手。与其展示一个错的档案，
+             * 不如明确告诉用户「这个字段不是歌手名」。
+             *
+             * 有 MBID 时仍可查 —— MBID 是精确标识，不受名字噪声影响。
+             */
+            if (!artistMbid && artistName && isUpOwnerNameLike(artistName)) {
+                setState({
+                    stage: "failed",
+                    data: null,
+                    note: "artist_not_real",
+                });
                 return;
             }
             setState({ stage: "loading", data: null });

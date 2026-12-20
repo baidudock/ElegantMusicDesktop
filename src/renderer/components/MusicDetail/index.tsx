@@ -213,7 +213,15 @@ function MusicDetail() {
                                     role="button"
                                     title={t("music_detail.song_profile")}
                                     onClick={() => {
-                                        showModal("SongProfile", { musicItem });
+                                        /**
+                                         * 传 `displayItem`（已套用用户手动改过的歌名/歌手/专辑），
+                                         * 与下面「歌手资料」入口保持一致 ——
+                                         * 否则歌曲档案仍会用原始条目里的旧歌手名去检索，
+                                         * 用户明明改对了名字却查不到资料。
+                                         */
+                                        showModal("SongProfile", {
+                                            musicItem: displayItem ?? musicItem,
+                                        });
                                     }}
                                 >
                                     <SvgAsset iconName="identification"></SvgAsset>

@@ -17,6 +17,7 @@ import type {
     IItunesArtistRaw,
     IItunesTrackRaw,
 } from "./profile-merge.pure.ts";
+import { isArtistNameMatch } from "./match-quality.pure.ts";
 
 /** iTunes Search API 基础地址 */
 export const ITUNES_SEARCH_BASE = "https://itunes.apple.com/search";
@@ -48,7 +49,17 @@ export function buildItunesUrl(
 
 /**
  * 按名称搜索歌手。
- * 返回首个结果；无结果返回 null。
+ *
+ * ⚠️ **iTunes 的搜索是模糊匹配**，会返回与查询词只是「有点像」的歌手。
+ * 实测（2026-12-20）：查「同学们的音乐君」（B 站 UP 主名）返回
+ * **「蚂蚁同学们」**（Mandopop 艺人，artistId 1785272500）——
+ * 原实现直接取 `results[0]` 且不做任何校验，于是这个无关歌手
+ * 被当成查询对象展示在歌手档案里。
+ *
+ * 现在取回候选后逐个做**名字匹配校验**（见 match-quality.pure.ts），
+ * 只有确实是同一个歌手的才采用；全部不匹配则返回 null（降级，不展示错人）。
+ *
+ * @param options.limit 取回多少候选参与校验（默认 5，避免误伤合法写法）
  */
 export async function searchArtist(
     get: ItunesGet,
@@ -63,11 +74,24 @@ export async function searchArtist(
         const url = buildItunesUrl(
             name,
             "musicArtist",
-            options?.limit ?? 1,
+            options?.limit ?? 5,
             options?.country,
         );
         const data = (await get(url)) as { results?: IItunesArtistRaw[] };
-        return data?.results?.[0] ?? null;
+        const results = data?.results;
+        if (!Array.isArray(results) || !results.length) {
+            return null;
+        }
+        // 逐个校验：取第一个名字确实对得上的
+        for (const item of results) {
+            if (!item || typeof item !== "object") {
+                continue;
+            }
+            if (isArtistNameMatch(item.artistName, name)) {
+                return item;
+            }
+        }
+        return null;
     } catch {
         return null;
     }

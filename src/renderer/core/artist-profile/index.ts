@@ -348,7 +348,9 @@ export async function buildArtistProfile(input: {
         includeSimilar: input.includeSimilar,
     });
     if (!input.force) {
-        const cached = await getCachedArtistProfile(cacheKey);
+        // 传入查询名，读缓存时校验「缓存里的歌手名」与查询名是否对得上
+        // （拦下修复前落盘的 iTunes 模糊匹配错配记录）
+        const cached = await getCachedArtistProfile(cacheKey, artistName);
         if (cached) {
             return cached;
         }

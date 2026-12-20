@@ -66,6 +66,43 @@ describe("searchArtist", () => {
         assert.ok(urls[0].includes("entity=musicArtist"));
     });
 
+    it("★ 拦下 iTunes 的模糊误匹配（2026-12-20 缺陷本体）", async () => {
+        // 实测：查「同学们的音乐君」返回「蚂蚁同学们」—— 必须被拦下
+        const { get } = makeGet({
+            "search?": {
+                results: [
+                    {
+                        artistId: 1785272500,
+                        artistName: "蚂蚁同学们",
+                        primaryGenreName: "Mandopop",
+                    },
+                ],
+            },
+        });
+        assert.equal(await searchArtist(get, "同学们的音乐君"), null);
+    });
+
+    it("候选里第 2 个才匹配时也能取到（不只认第一个）", async () => {
+        const { get } = makeGet({
+            "search?": {
+                results: [
+                    {
+                        artistId: 1785272500,
+                        artistName: "蚂蚁同学们",
+                        primaryGenreName: "Mandopop",
+                    },
+                    {
+                        artistId: 3297504,
+                        artistName: "Idina Menzel",
+                        primaryGenreName: "Pop",
+                    },
+                ],
+            },
+        });
+        const artist = await searchArtist(get, "Idina Menzel");
+        assert.equal(artist?.artistName, "Idina Menzel");
+    });
+
     it("空名称不发请求返回 null", async () => {
         const { get, urls } = makeGet({});
         assert.equal(await searchArtist(get, "  "), null);

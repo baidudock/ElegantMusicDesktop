@@ -1,10 +1,13 @@
 /**
  * 档案缓存的纯逻辑（零依赖）。
  *
- * 只做三件事：生成缓存键、判断 TTL 是否新鲜、判断档案是否「有料可存」。
+ * 只做四件事：生成缓存键、判断 TTL 是否新鲜、判断档案是否「有料可存」、
+ * 判断缓存里的歌手档案是否与查询名对得上。
  * 不碰 Dexie、不碰网络、不读系统时间（now 由调用方传入）——
  * 便于 node:test 直接断言，符合项目 pure 模块约定。
  */
+
+import { isArtistNameMatch } from "./match-quality.pure.ts";
 
 /** 档案缓存保留时长：30 天（毫秒） */
 export const PROFILE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -58,6 +61,47 @@ export function isFresh(at: number, now: number): boolean {
         return false;
     }
     return now - at <= PROFILE_TTL_MS;
+}
+
+/**
+ * 缓存里的歌手档案是否**与查询名对得上**。
+ *
+ * ## 为什么需要这一层（2026-12-20）
+ *
+ * 修复前的实现把「查到的第一个结果」直接当成查询对象写进缓存。
+ * iTunes 的搜索是模糊匹配：查「同学们的音乐君」（B 站 UP 主名）返回
+ * **「蚂蚁同学们」**（Mandopop 艺人），于是缓存里存下了
+ * `cacheKey = artist:text:同学们的音乐君:similar`
+ * → `profile.name = 蚂蚁同学们` 的错配记录。
+ *
+ * 修复后新增的**写盘前**校验（`isArtistNameMatch`）挡住了新产生的错配，
+ * 但**已经写进缓存的旧记录仍在** —— 读路径不做任何校验，
+ * 30 天 TTL 内每次打开歌手档案都会命中那条错记录。
+ *
+ * 所以读路径也要验一次：缓存里的 `profile.name` 必须与查询名匹配，
+ * 否则视为无效缓存（返回 null，走重新查询）。
+ *
+ * @param profile    缓存里的档案对象
+ * @param queryName  查询时用的歌手名（有 MBID 时传 undefined，跳过校验）
+ */
+export function isCachedArtistProfileValid(
+    profile: unknown,
+    queryName: unknown,
+): boolean {
+    if (!profile || typeof profile !== "object" || Array.isArray(profile)) {
+        return false;
+    }
+    const name = (profile as Record<string, unknown>).name;
+    // 缓存里没有名字（理论上不该发生）→ 视为无效
+    if (typeof name !== "string" || !name.trim()) {
+        return false;
+    }
+    const query = typeof queryName === "string" ? queryName.trim() : "";
+    // 没有查询名（按 MBID 命中）→ 无法比对，放行
+    if (!query) {
+        return true;
+    }
+    return isArtistNameMatch(name, query);
 }
 
 /**

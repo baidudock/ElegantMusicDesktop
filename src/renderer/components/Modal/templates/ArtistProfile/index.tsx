@@ -6,7 +6,7 @@ import "./index.scss";
 import Loading from "@/renderer/components/Loading";
 import Empty from "@/renderer/components/Empty";
 import { showModal } from "@renderer/components/Modal";
-import { useArtistProfile } from "@renderer/core/artist-profile/use-profile";
+import { useArtistProfile, useLastFmKeyMissing } from "@renderer/core/artist-profile/use-profile";
 import { shellUtil } from "@shared/utils/renderer";
 import { setFallbackAlbum } from "@renderer/utils/img-on-error";
 import albumImg from "@/assets/imgs/album-cover.jpg";
@@ -35,6 +35,8 @@ export default function ArtistProfile(props: IProps) {
         artistMbid,
         artistName,
     );
+    /** 未配置 Last.fm API Key → 该源整条不可用，给用户一句提示 */
+    const lastfmKeyMissing = useLastFmKeyMissing();
 
     const sourceLabel = useMemo(
         () => (source?: string) => {
@@ -91,8 +93,19 @@ export default function ArtistProfile(props: IProps) {
                             <div className="hint">
                                 {note === "no_artist"
                                     ? t("modal.artist_profile_no_artist")
-                                    : t("modal.artist_profile_unavailable")}
+                                    : note === "artist_not_real"
+                                        ? t(
+                                            "modal.artist_profile_artist_not_real",
+                                        )
+                                        : t("modal.artist_profile_unavailable")}
                             </div>
+                            {note === "artist_not_real" ? (
+                                <div className="hint hint--dim">
+                                    {t(
+                                        "modal.artist_profile_artist_not_real_hint",
+                                    )}
+                                </div>
+                            ) : null}
                         </>
                     ) : (
                         <>
@@ -293,6 +306,13 @@ export default function ArtistProfile(props: IProps) {
                                         >
                                             last.fm
                                         </span>
+                                    </div>
+                                ) : null}
+                                {lastfmKeyMissing ? (
+                                    <div className="data-notice">
+                                        {t(
+                                            "modal.artist_profile_lastfm_key_missing",
+                                        )}
                                     </div>
                                 ) : null}
                                 <div className="data-notice">

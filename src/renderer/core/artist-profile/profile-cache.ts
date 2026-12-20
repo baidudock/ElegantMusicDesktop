@@ -7,7 +7,7 @@
 
 import musicSheetDB from "@renderer/core/db/music-sheet-db";
 
-import { PROFILE_TTL_MS, hasProfileContent, isFresh } from "./profile-cache.pure.ts";
+import { PROFILE_TTL_MS, hasProfileContent, isFresh, isCachedArtistProfileValid } from "./profile-cache.pure.ts";
 import type { IArtistProfile, ISongProfile } from "./profile-merge.pure.ts";
 
 export async function getCachedSongProfile(
@@ -28,8 +28,17 @@ export async function getCachedSongProfile(
     }
 }
 
+/**
+ * 读歌手档案缓存。
+ *
+ * @param queryName 查询时用的歌手名 —— 用于校验缓存里的 `profile.name`
+ *   是否与查询名匹配（见 {@link isCachedArtistProfileValid}）。
+ *   修复 iTunes 模糊匹配错配时，旧的错配记录已落盘，必须靠这道校验拦下，
+ *   否则 30 天 TTL 内每次都会命中那条「蚂蚁同学们」。
+ */
 export async function getCachedArtistProfile(
     cacheKey: string,
+    queryName?: string,
 ): Promise<IArtistProfile | null> {
     try {
         const record = await musicSheetDB.musicProfile.get(cacheKey);
@@ -40,7 +49,13 @@ export async function getCachedArtistProfile(
             await musicSheetDB.musicProfile.delete(cacheKey).catch(() => undefined);
             return null;
         }
-        return record.profile as IArtistProfile;
+        const profile = record.profile as IArtistProfile;
+        // 缓存里的歌手名与查询名对不上 → 这是一条错配记录，直接作废
+        if (!isCachedArtistProfileValid(profile, queryName)) {
+            await musicSheetDB.musicProfile.delete(cacheKey).catch(() => undefined);
+            return null;
+        }
+        return profile;
     } catch {
         return null;
     }
