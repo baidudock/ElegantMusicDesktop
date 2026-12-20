@@ -120,6 +120,28 @@ export class AudioAnalyzer {
     private readonly frequencyBuffer = new Uint8Array(2048);
     private readonly timeDomainBuffer = new Uint8Array(4096);
 
+    /**
+     * readFrame 返回给调用方的帧缓冲（复用，避免每帧分配）。
+     *
+     * 可视化窗口以 rAF（约 60fps）经 IPC 拉帧，原先每帧 new 两个
+     * Uint8Array，即约 120 次/秒的分配压力；改为实例级复用后归零。
+     *
+     * 复用的安全性已逐一核实（2026-12-17）：
+     * - 桌面可视化窗口：帧经 messageBus postMessage 结构化克隆，消费方
+     *   拿到的是拷贝（renderer-visualization/pages/index.tsx 的
+     *   frameRef 也是整帧替换，不跨帧持有）；
+     * - 网页版：frameProvider 同步回调，唯一订阅方 VisualizationOverlay
+     *   只同步更新 ref，不做异步保留；
+     * - 各效果对跨帧状态（previousSpectrum 等）均已 `new Uint8Array(...)`
+     *   拷贝后再存（fireworks.ts / harmonicRings.ts），无裸引用跨帧。
+     *
+     * 约束：正常路径 frequency.set(mapped) / 抽稀循环都会完整覆盖缓冲；
+     * **早退与异常路径必须先 fill(0)**，否则上一首歌的残数据会漏进
+     * 「暂时没数据」的静默帧（测试 analyzer.test.ts 断言静默帧全零）。
+     */
+    private readonly frameFrequency = new Uint8Array(FREQUENCY_BIN_COUNT);
+    private readonly frameWaveform = new Uint8Array(WAVEFORM_SAMPLE_COUNT);
+
     constructor(env: IAudioEnvironment = defaultAudioEnvironment) {
         this.env = env;
     }
@@ -336,8 +358,8 @@ export class AudioAnalyzer {
      * 任何一步失败都只降级（返回静默帧），不抛错、不中断播放。
      */
     readFrame(): IVisualization.IAudioFrame {
-        const frequency = new Uint8Array(FREQUENCY_BIN_COUNT);
-        const waveform = new Uint8Array(WAVEFORM_SAMPLE_COUNT);
+        const frequency = this.frameFrequency;
+        const waveform = this.frameWaveform;
 
         // context 被浏览器策略挂起时，每帧试一次恢复。
         // 用户一旦在页面上点过东西（sticky activation），
@@ -353,6 +375,9 @@ export class AudioAnalyzer {
         }
 
         if (!this.isAvailable || !this.analyser || !this.element) {
+            // 复用缓冲必须清零：上一首的残数据不能漏进「暂时没数据」的帧
+            frequency.fill(0);
+            waveform.fill(0);
             return {
                 frequency,
                 waveform,
@@ -431,6 +456,9 @@ export class AudioAnalyzer {
                 state: this.state,
             };
         } catch {
+            // 异常路径同样清零，保证静默帧语义不变
+            frequency.fill(0);
+            waveform.fill(0);
             return {
                 frequency,
                 waveform,

@@ -240,6 +240,43 @@ test("解绑后是 idle 状态，不是 unsupported", () => {
     assert.equal(analyzer.status, "idle");
 });
 
+test("帧缓冲复用：解绑后的静默帧不得残留上一帧的数据", () => {
+    // readFrame 返回的缓冲是实例级复用的（省掉约 120 次/秒的分配）。
+    // 复用最容易翻车的点：先读出有数据的帧，解绑后再读，
+    // 上一首的频谱残数据漏进「暂时没数据」的静默帧。
+    const spectrum = new Array(2048).fill(0);
+    for (let i = 0; i < 2048; i++) spectrum[i] = (i * 7) % 255;
+    const { env, mediaElement } = createFakeEnv({
+        audioTracks: 1,
+        frequency: spectrum,
+        timeDomain: new Array(4096).fill(160),
+    });
+    const analyzer = new AudioAnalyzer(env);
+
+    analyzer.attach(mediaElement);
+    const playingFrame = analyzer.readFrame();
+    assert.equal(playingFrame.available, true);
+    // 先确认这一帧确实有非零数据（前提成立才有「残留」可言）
+    assert.ok(
+        playingFrame.frequency.some((v) => v > 0),
+        "前提：播放帧的频谱应有非零数据",
+    );
+
+    // 换歌：解绑后再读——静默帧必须全零
+    analyzer.detach();
+    const silentFrame = analyzer.readFrame();
+    assert.equal(silentFrame.available, false);
+    assert.ok(
+        silentFrame.frequency.every((v) => v === 0),
+        "静默帧频谱残留了上一帧数据",
+    );
+    assert.ok(
+        silentFrame.waveform.every((v) => v === 0),
+        "静默帧波形残留了上一帧数据",
+    );
+    assert.equal(silentFrame.level, 0);
+});
+
 test("跨域时是 unsupported 状态", () => {
     const { env, mediaElement } = createFakeEnv({
         captureError: new Error("cross-origin"),

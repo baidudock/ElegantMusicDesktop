@@ -234,6 +234,18 @@ describe("包络连续性契约（B19：包络必须高频推进）", () => {
         assert.ok(crossfadeEnvelopeStep(265) > CROSSFADE_MAX_ENVELOPE_STEP);
     });
 
+    it("包络循环实际间隔 33ms（30Hz）的步进仍在阈值内——唤醒减半的契约依据", () => {
+        // track-player 的包络循环 2026-12-17 从 16ms 调到 33ms：
+        // 16ms 步进 ≈ 0.0053 有 4 倍冗余，33ms 步进 ≈ 0.011 仍有约 2 倍冗余。
+        // 这里把「33ms 在阈值内」固化为契约，防止未来有人调回更慢的间隔。
+        assert.ok(
+            crossfadeEnvelopeStep(33) < CROSSFADE_MAX_ENVELOPE_STEP,
+            `33ms 步进 ${crossfadeEnvelopeStep(33)} 不应超过 ${CROSSFADE_MAX_ENVELOPE_STEP}`,
+        );
+        // 阈值语义：60ms 间隔是分界点（0.02 = 60/3000）
+        assert.ok(Math.abs(crossfadeEnvelopeStep(60) - 0.02) < 1e-9);
+    });
+
     it("crossfadeEnvelopeStep：间隔越大步进越大，非法输入归 0，越界钳到 1", () => {
         assert.ok(Math.abs(crossfadeEnvelopeStep(16, 3) - 16 / 3000) < 1e-9);
         assert.ok(Math.abs(crossfadeEnvelopeStep(265, 3) - 265 / 3000) < 1e-9);

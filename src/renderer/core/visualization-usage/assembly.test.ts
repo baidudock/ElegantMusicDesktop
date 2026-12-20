@@ -83,7 +83,7 @@ export function useUserPreferenceIDBValue() { return [null, () => {}]; }
 const specMocks = new Map<string, string>([
     ["@/common/store", storeStub],
     ["@shared/message-bus/renderer/main", messageBusStub],
-    ["@renderer/utils/user-preference", userPreferenceStub],
+    ["@renderer/utils/user-perference", userPreferenceStub],
 ]);
 
 registerHooks({
@@ -91,7 +91,7 @@ registerHooks({
         if (specMocks.has(specifier)) {
             return { url: specMocks.get(specifier), shortCircuit: true };
         }
-        // Node 会把 "@renderer/utils/user-preference" 当成 npm 包 "@renderer/utils" 的子路径，
+        // Node 会把 "@renderer/utils/user-perference" 当成 npm 包 "@renderer/utils" 的子路径，
         // 从而报 Cannot find package。这里按「路径前缀」匹配回我们的 mock。
         for (const [mockKey, mockUrl] of specMocks) {
             if (mockKey.startsWith("@") && specifier.startsWith(mockKey.split("/").slice(0, 2).join("/"))) {
