@@ -42,6 +42,7 @@ import { isEmptyLyricSource } from "@/common/lyric-util";
 import { fsUtil } from "@shared/utils/renderer";
 import PluginManager from "@shared/plugin-manager/renderer";
 import { correctDurationByMeasured } from "@renderer/core/music-duration";
+import { migrateMusicMeta } from "@renderer/core/music-meta";
 import {
     findFullVersion,
     getCachedFullVersion,
@@ -57,6 +58,9 @@ import {
 } from "@renderer/core/source-fallback";
 import { withHardTimeout } from "@renderer/core/source-fallback/timeout";
 import { SOURCE_FETCH_TIMEOUT } from "@renderer/core/source-fallback/pure";
+import { preserveOriginalIdentity } from "@/common/same-song";
+import { clearDeclinedSourceDecisions } from "@renderer/core/source-fallback/same-song-guard";
+import { getSourceMap, rememberSourceMap, resolveSourceChainItem } from "@renderer/core/source-map";
 import isLocalMusic from "@renderer/utils/is-local-music";
 import { i18n } from "@/shared/i18n/renderer";
 import { toast } from "react-toastify";
@@ -581,7 +585,20 @@ class TrackPlayer {
         }
 
         // update music
-        const nextMusicItem = this.musicQueue[index];
+        let nextMusicItem = this.musicQueue[index];
+
+        /**
+         * 这个条目之前换过源（源失效过，系统找过替代）：直接用替代条目，
+         * **不再重新搜一遍**。
+         *
+         * 这是「下次播放同一首歌还是要搜索」的解法 ——
+         * 换源成功时映射就记下来了（见 core/source-map）。
+         */
+        const mapped = await this.applyMappedSource(nextMusicItem, index);
+        if (mapped) {
+            nextMusicItem = mapped;
+        }
+
         this.setCurrentMusic(nextMusicItem);
         this.currentIndex = index;
 
@@ -1082,8 +1099,8 @@ class TrackPlayer {
     }
 
     /**
-     * 高频包络循环：按墙钟每 16ms 推进一次，相邻增益步进 ≈ 0.0053，
-     * 远低于 CROSSFADE_MAX_ENVELOPE_STEP(0.02)。
+     * 高频包络循环：按墙钟每 33ms 推进一次，相邻增益步进 ≈ 0.011，
+     * 仍远低于 CROSSFADE_MAX_ENVELOPE_STEP(0.02)（该阈值相当于 60ms 间隔）。
      *
      * 用 setInterval 而不是 requestAnimationFrame：包络是**时间驱动**、
      * 不是画面驱动；rAF 在窗口不可见 / 最小化时会被 Chromium 完全暂停，
@@ -1091,6 +1108,12 @@ class TrackPlayer {
      * （实测 CDP 环境下 rAF 采样 0 帧，开启焦点模拟后才有 16.6ms）。
      * 主窗口已设 `backgroundThrottling: false`，保证隐藏窗口里定时器不被引擎节流。
      * 交叉结束 / 取消时由 stopCrossfadeEnvelopeLoop 严格取消。
+     *
+     * 33ms（2026-12-17，从 16ms 调整）：16ms 的步进 ≈ 0.0053 远低于阈值，
+     * 有约 4 倍冗余；Windows 上 62.5Hz 的定时器唤醒有可观的调度成本，
+     * 且每次推进写两路 `<audio>.volume` 会触发 Chromium 音频管线更新。
+     * 降到 33ms（30Hz）唤醒次数近乎减半，步进 ≈ 0.011 仍有约 2 倍冗余，
+     * 听感无差别（0.02 阈值本身按「60ms 间隔才越界」设计）。
      */
     private startCrossfadeEnvelopeLoop(): void {
         this.stopCrossfadeEnvelopeLoop();
@@ -1100,7 +1123,7 @@ class TrackPlayer {
                 return;
             }
             this.advanceCrossfadeEnvelope();
-        }, 16);
+        }, 33);
     }
 
     private stopCrossfadeEnvelopeLoop(): void {
@@ -1770,6 +1793,10 @@ class TrackPlayer {
                     triedItemKeys: [...this.triedFallbackItems],
                     currentQuality: this.currentQuality,
                     budgetMs: 20000,
+                    // 2026-12-19：只有播放器的源救援链路允许弹窗请用户决策。
+                    // 自动候选被同曲校验挡光时，把「像但不确定」的候选交给用户挑，
+                    // 不自动换成另一首歌（用户底线：不能改了原歌曲名）。
+                    allowUserDecision: true,
                 });
                 if (!result && round === 0 && this.isCurrentMusic(musicItem)) {
                     await delay(500);
@@ -1791,6 +1818,22 @@ class TrackPlayer {
                 layer: result.layer,
             });
 
+            /**
+             * 2026-12-19：换源只换「哪个平台能播」，**不换歌名**。
+             *
+             * 用户底线：不能改了原歌曲名。
+             *
+             * 跨平台搜索可能搜到根本不是同一首歌的条目（同名歌、翻唱、改编）。
+             * 候选的同一性已由 `source-fallback` 的同曲校验把关（只有 `accept`
+             * 才允许自动换），但这里是最后一道保险 —— 落到队列 / 歌单 / 映射里的
+             * 条目一律沿用**原曲**的歌名、歌手、专辑，只换 platform@id 与音源。
+             * 万一判定有偏差，用户看到的歌名也不会凭空变成另一首。
+             */
+            const adopted = preserveOriginalIdentity(
+                musicItem,
+                result.musicItem,
+            ) ?? result.musicItem;
+
             if (shouldReplaceQueueItem(musicItem, result.musicItem)) {
                 /**
                  * 换成了别的平台的版本：队列里的条目也要换 ——
@@ -1801,7 +1844,7 @@ class TrackPlayer {
                  */
                 const fallbackCount = this.sourceFallbackCount;
                 const triedItems = new Set(this.triedFallbackItems);
-                await this.replaceMusic(musicItem, result.musicItem, {
+                await this.replaceMusic(musicItem, adopted, {
                     play: false,
                     mediaSource: result.mediaSource,
                     quality: result.quality,
@@ -1812,14 +1855,27 @@ class TrackPlayer {
             }
 
             this.setCurrentQuality(result.quality);
-            this.setTrack(result.mediaSource, result.musicItem, {
+            this.setTrack(result.mediaSource, adopted, {
                 seekTo: position,
                 autoPlay: true,
             });
             if (shouldReplaceQueueItem(musicItem, result.musicItem)) {
                 // 本地歌单里的同一首也换掉，下次从歌单播不用重新搜索。
                 // 放在开始播放之后 await：写盘不该挡住出声。
-                await replaceInSheets(musicItem, result.musicItem);
+                await replaceInSheets(musicItem, adopted);
+                /**
+                 * 把「旧条目 → 新条目」记下来。
+                 *
+                 * 这是「下次播放同一首歌还是要搜索」的解法 ——
+                 * 映射落盘后，下次播到旧条目时直接用新条目，不再走一遍
+                 * 「取源 → 探测 → 跨平台搜索」。
+                 */
+                await rememberSourceMap(musicItem, adopted, "failed");
+                /**
+                 * 用户手动改过的歌名 / 歌手 / 专辑跟着迁到新条目 ——
+                 * 否则旧条目被替换掉时，用户改的信息就一起消失了。
+                 */
+                await migrateMusicMeta(musicItem, adopted);
             }
             toast.info(
                 i18n.t("playback.source_switched", {
@@ -1848,6 +1904,9 @@ class TrackPlayer {
             // 换歌了，换源的计数与「试过哪些」也要作废
             this.sourceFallbackCount = 0;
             this.triedFallbackItems.clear();
+            // 换歌了，上一首「用户拒绝换源」的记录也作废，
+            // 下一首歌遇到同样情况仍可以弹窗让用户决定
+            clearDeclinedSourceDecisions();
 
             if (musicItem) {
                 setUserPreference("currentMusic", musicItem);
@@ -1904,6 +1963,70 @@ class TrackPlayer {
     }
 
     /**
+     * 队列里的条目之前换过源：直接换成映射的目标条目。
+     *
+     * 换源成功时映射就记进了数据库（见 `core/source-map`），
+     * 所以下次播到原来那个失效条目时，这里直接把它换成能播的那一个 ——
+     * **不用再走一遍「取源 → 探测 → 跨平台搜索」**。
+     *
+     * 同时把歌单里的同一首也换掉（`replaceInSheets` 会按映射表找），
+     * 这样用户在哪个列表里看到的都是能播的版本。
+     *
+     * @returns 换成的条目；没有映射则 null
+     */
+    private async applyMappedSource(
+        musicItem: IMusic.IMusicItem,
+        index: number,
+    ): Promise<IMusic.IMusicItem | null> {
+        const record = getSourceMap(musicItem);
+        if (!record) {
+            return null;
+        }
+        // 目标就是自己 —— 没有可换的
+        if (record.toPlatform === musicItem.platform && record.toId === musicItem.id) {
+            return null;
+        }
+        /**
+         * 取映射链末端的完整条目。
+         *
+         * 沿链走到底很重要：映射可能成链
+         * （QQ音乐@123 → 网易云@456 → 酷狗@789），
+         * 中间层自己失效时，直接用它会又播不出来。
+         */
+        const target = await resolveSourceChainItem(musicItem);
+        if (!target) {
+            // 目标条目拿不到（可能是搜索结果直接播的条目）：
+            // 拿不到完整信息就不换 —— 让它照常走取源流程，
+            // 失败时再走换源救援。
+            logger.logInfo("[source-map] 映射目标不可得，跳过", {
+                from: getMediaPrimaryKey(musicItem),
+                to: `${record.toPlatform}@${record.toId}`,
+            });
+            return null;
+        }
+
+        // 队列里原地替换，保持位置
+        const queue = this.musicQueue;
+        const newQueue = [...queue];
+        const origin = newQueue[index];
+        newQueue[index] = {
+            ...target,
+            [timeStampSymbol]: origin?.[timeStampSymbol] ?? Date.now(),
+            [sortIndexSymbol]: origin?.[sortIndexSymbol] ?? 0,
+        };
+        this.setMusicQueue(newQueue);
+
+        // 歌单里的同一首也换掉（放在后面：写盘不该挡住出声）
+        void replaceInSheets(musicItem, target);
+
+        logger.logInfo("[source-map] 用映射的替代条目直接播放", {
+            from: getMediaPrimaryKey(musicItem),
+            to: getMediaPrimaryKey(target),
+        });
+        return newQueue[index];
+    }
+
+    /**
      * 用实际播出来的音频长度校正歌曲时长：
      * 插件给的时长有的是毫秒、有的是空的、有的干脆是错的，
      * 音频文件本身的长度才是准的。
@@ -1956,12 +2079,27 @@ class TrackPlayer {
             // 先标记再替换：replaceMusic 内部会回到 playIndex，
             // 那时新条目已经进了队列，不先标记会被判定成片段再来一遍
             markAutoReplaced(fullVersion);
-            await this.replaceMusic(musicItem, fullVersion, {
+            /**
+             * 2026-12-19：换完整版同样**不改编名**。
+             *
+             * 找完整版走的是跨平台搜索，搜到的可能根本是另一首歌
+             * （同名歌、翻唱、改编）。候选的同一性已由 `music-full-version`
+             * 的同曲校验把关，这里是最后一道保险 ——
+             * 落到队列 / 歌单 / 映射里的条目沿用**原曲**的歌名、歌手、专辑。
+             */
+            const adopted =
+                preserveOriginalIdentity(musicItem, fullVersion) ??
+                fullVersion;
+            await this.replaceMusic(musicItem, adopted, {
                 play: true,
                 restartFromStart: true,
             });
             // 本地歌单里的同一首也换掉，下次从歌单播不用重新检索
-            replaceInSheets(musicItem, fullVersion);
+            replaceInSheets(musicItem, adopted);
+            // 映射落盘：下次播到这个条目直接用完整版，不再重新检索
+            await rememberSourceMap(musicItem, adopted, "preview");
+            // 用户改过的歌名 / 歌手 / 专辑跟着迁过去
+            await migrateMusicMeta(musicItem, adopted);
             toast.success(i18n.t("playback.full_version_replaced"));
         } catch (e) {
             console.log(e);

@@ -19,6 +19,13 @@ export interface ISongCollection<T> {
     put(item: T): Promise<void>;
     /** 删除一条 */
     remove(platform: string, id: string): Promise<void>;
+    /**
+     * 批量删除。
+     *
+     * 过期清理一次要删几十条 —— 桌面版走 Dexie 的 `bulkDelete`，
+     * 网页版走服务端的批量接口，都比逐条删快得多。
+     */
+    removeMany(refs: { platform: string; id: string }[]): Promise<void>;
 }
 
 /** 歌曲本身 */
@@ -30,6 +37,13 @@ export interface ISongMusicStore {
     getMany(
         refs: { platform: string; id: string }[],
     ): Promise<(IMusic.IMusicItem | undefined)[]>;
+    /**
+     * 取出库里全部歌曲条目。
+     *
+     * 用途：换源映射的过期清理要判断「用户是否还持有这个条目」——
+     * 库里有就说明还被歌单引用（`$$ref` 引用计数归零即从表移除）。
+     */
+    getAll(): Promise<IMusic.IMusicItem[]>;
     put(item: IMusic.IMusicItem): Promise<void>;
 }
 
@@ -40,6 +54,13 @@ export interface ISongStore {
     mv: ISongCollection<IMusic.IMusicMvItem>;
     /** 校正过的时长 */
     duration: ISongCollection<IMusic.IMusicDurationItem>;
+    /**
+     * 换源映射：失效的源 → 换上去的可用源。
+     *
+     * 主键是失效条目的 (platform, id)；
+     * 值里带着新条目的 (platform, id)。
+     */
+    sourceMap: ISongCollection<IMusic.IMusicSourceMapItem>;
     /** 歌曲详情 */
     music: ISongMusicStore;
 }

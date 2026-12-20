@@ -108,6 +108,7 @@ export function importSnapshot(
         data.musicMeta = [...(snapshot?.musicMeta ?? [])];
         data.musicMv = [...(snapshot?.musicMv ?? [])];
         data.musicDuration = [...(snapshot?.musicDuration ?? [])];
+        data.musicSourceMap = [...(snapshot?.musicSourceMap ?? [])];
         data.starredMusicSheets = [...(snapshot?.starredMusicSheets ?? [])];
         result.sheetsAdded = data.sheets.length;
         result.musicAdded = data.musicStore.length;
@@ -162,6 +163,15 @@ export function importSnapshot(
             data.musicDuration.push({ ...item });
         }
     }
+    for (const item of snapshot?.musicSourceMap ?? []) {
+        if (
+            !data.musicSourceMap.some(
+                (it) => it.platform === item.platform && it.id === item.id,
+            )
+        ) {
+            data.musicSourceMap.push({ ...item });
+        }
+    }
     for (const item of snapshot?.starredMusicSheets ?? []) {
         if (
             !data.starredMusicSheets.some(
@@ -175,6 +185,37 @@ export function importSnapshot(
     // 计数一律自己重数一遍
     rebuildRefCounts(data);
     return result;
+}
+
+/**
+ * 批量删除换源映射。
+ *
+ * 过期清理一次要删几十条 —— 逐条发 HTTP 往返太慢，所以提供批量接口。
+ *
+ * 比对用**逐字段比较**而不是拼 `platform@id` 字符串 ——
+ * platform / id 里都可能带 `@`，拼起来会歧义
+ * （与 `findMusic` 同一口径）。
+ *
+ * @param refs 要删的条目引用
+ * @returns 实际删掉了多少条
+ */
+export function removeSourceMaps(
+    data: ILibraryData,
+    refs: Array<{ platform: string; id: string }>,
+): number {
+    if (!refs?.length) {
+        return 0;
+    }
+    // 用 null 字符分隔：正常字符串不会包含它，拼接后无歧义
+    const SEP = "\u0000";
+    const targets = new Set(
+        refs.map((ref) => `${ref.platform}${SEP}${ref.id}`),
+    );
+    const before = data.musicSourceMap.length;
+    data.musicSourceMap = data.musicSourceMap.filter((it) => {
+        return !targets.has(`${it.platform}${SEP}${it.id}`);
+    });
+    return before - data.musicSourceMap.length;
 }
 
 export { refCountKey, sortIndexKey, timeStampKey };

@@ -15,6 +15,8 @@ import { normalizeDuration } from "@/common/duration-util";
 import { isWeb } from "@/renderer/utils/is-web";
 import MusicSheet from "@renderer/core/music-sheet";
 import { getVerifiedDuration } from "@renderer/core/music-duration";
+import { getSearchKeyFor, getSearchableItem } from "@renderer/core/search-key";
+import { getStaleChainRefs } from "@renderer/core/source-map";
 import PluginManager from "@shared/plugin-manager/renderer";
 import {
     isSearchConclusive,
@@ -126,22 +128,34 @@ export function isPreviewClip(
  *
  * 「找完整版」与「换源」两条链路都要用它 —— 单独抽出来免得各写一份插件池逻辑。
  *
+ * 检索词与条目副本都先过一遍**统一搜索键出口**：
+ * - `keyword` 作为第三个参数传给插件（插件支持，覆盖默认歌名）；
+ * - 同时给插件一份「标题已清洗」的条目副本 ——
+ *   插件内部从 `musicItem.title` 拼关键词矩阵，标题带修饰词时矩阵每一项都被污染。
+ *
  * @returns items 所有插件返回的条目（合并后）；conclusive 这次检索算不算「查完了」
  */
 export async function searchAlternativeItems(
     musicItem: IMusic.IMusicItem,
+    options: { keyword?: string | null } = {},
 ): Promise<{ items: IMusic.IMusicItem[]; conclusive: boolean }> {
     const plugins = PluginManager.getSupportedPlugin("getMusicAlternatives");
     if (!plugins.length) {
         return { items: [], conclusive: true };
     }
 
+    const key = getSearchKeyFor(musicItem);
+    const keyword =
+        options.keyword?.trim() || key.keyword || undefined;
+    const searchable = getSearchableItem(musicItem) ?? musicItem;
+
     const requests = plugins.map((plugin) => () =>
         PluginManager.callPluginDelegateMethod(
             { platform: plugin.platform, hash: plugin.hash },
             "getMusicAlternatives",
-            musicItem,
+            searchable,
             1,
+            keyword,
         ),
     );
 
@@ -236,13 +250,42 @@ export function getCachedFullVersion(
  * 换了歌单里的条目，下次从歌单再播时不用重新检索。
  *
  * 覆盖**所有**包含这首歌的歌单：用户在哪个列表里看都应该是新版本。
+ *
+ * 找歌单时用**两把钥匙**：
+ *
+ * | 钥匙 | 命中条件 | 为什么需要 |
+ * | --- | --- | --- |
+ * | 精确匹配 | 歌单里存的就是这个 platform@id | 常规情况 |
+ * | 映射匹配 | 歌单里存的是「之前换过源的那个失效条目」 | 旧条目已被移出歌单、但映射表还记着 |
+ *
+ * 只用精确匹配会漏掉一种常见情形：
+ * 歌单里的条目已经被换过一次（换成了别的平台的版本），
+ * 之后再遇到同一个失效条目时，旧条目根本不在歌单里 ——
+ * 精确匹配找不到，就再也覆盖不了。
  */
 export async function replaceInSheets(
     original: IMusic.IMusicItem,
     replacement: IMusic.IMusicItem,
 ) {
     const sheets = MusicSheet.frontend.getAllSheets() ?? [];
-    const sheetIds = pickSheetIdsWithSong(sheets, original);
+    const sheetIds = new Set(pickSheetIdsWithSong(sheets, original));
+
+    /**
+     * 映射匹配：歌单里存的可能是「换过源之前的那个失效条目」。
+     *
+     * 这里查的是**映射链上除末端外的每一层** ——
+     * 链末端（最终可用的那个）不需要再覆盖，链中间层才是要清理的。
+     *
+     * 例：QQ音乐@123 → 网易云@456 → 酷狗@789
+     * 播 QQ音乐@123 时最终用 酷狗@789，
+     * 那歌单里存的 QQ音乐@123 和 网易云@456 都该被覆盖掉。
+     */
+    for (const stale of getStaleChainRefs(original)) {
+        for (const sheetId of pickSheetIdsWithSong(sheets, stale)) {
+            sheetIds.add(sheetId);
+        }
+    }
+
     for (const sheetId of sheetIds) {
         // 每个歌单单独兜底：一个歌单写失败不影响其它歌单
         try {

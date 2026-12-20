@@ -6,6 +6,7 @@
  */
 
 import { normalizeDuration } from "../../../common/duration-util.ts";
+import { verifySameSong } from "../../../common/same-song.ts";
 
 /** 试听片段的时长上限（秒）。插件给的试听链接一般只有 30~60 秒 */
 export const PREVIEW_MAX_DURATION = 60;
@@ -37,6 +38,16 @@ export const MIN_FULL_DURATION = 120;
 export interface IVersionItem {
     platform?: string | null;
     id?: string | null;
+    /**
+     * 歌名。
+     *
+     * 2026-12-19 新增：自动换完整版与自动换源都必须确认「是不是同一首歌」，
+     * 而判定必须有歌名 —— 只比时长会把《Hotel California》换成
+     * 《Hotel Californian》。缺失时按「无法确认」处理（不放行）。
+     */
+    title?: string | null;
+    /** 歌手 */
+    artist?: string | null;
     /** 单位：秒 */
     duration?: number | null;
     /** 是不是原唱 */
@@ -177,6 +188,23 @@ export function isFullVersionCandidate(
     }
     if (duration <= PREVIEW_MAX_DURATION) {
         return false;
+    }
+    /**
+     * 2026-12-19：确认「是不是同一首歌」。
+     *
+     * 只比时长会把《Hotel California》换成《Hotel Californian》——
+     * 两者时长都够长，但根本不是同一首。换完整版同样会把条目写进
+     * 队列与歌单，歌名被替换后不可逆。
+     *
+     * 双方都有歌名时才判：缺歌名无法比对（插件有时不返回歌名），
+     * 此时不放行校验，但**歌名保留**由 `preserveOriginalIdentity` 兜底 ——
+     * 换源只换 platform@id 与音源，歌名一律沿用原条目。
+     */
+    if (original?.title && candidate.title) {
+        const verdict = verifySameSong(original, candidate);
+        if (verdict.verdict !== "accept") {
+            return false;
+        }
     }
     const originalDuration =
         normalizeDuration(baseDuration) ?? normalizeDuration(original?.duration) ?? 0;

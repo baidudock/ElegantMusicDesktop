@@ -54,6 +54,7 @@ export interface ILibrarySnapshot {
     musicMeta: IMusic.IMusicMetaItem[];
     musicMv: IMusic.IMusicMvItem[];
     musicDuration: IMusic.IMusicDurationItem[];
+    musicSourceMap: IMusic.IMusicSourceMapItem[];
     starredMusicSheets: IMedia.IMediaBase[];
 }
 
@@ -150,6 +151,7 @@ export function toSnapshot(input: {
     musicMeta: IMusic.IMusicMetaItem[];
     musicMv: IMusic.IMusicMvItem[];
     musicDuration: IMusic.IMusicDurationItem[];
+    musicSourceMap: IMusic.IMusicSourceMapItem[];
     starredMusicSheets: IMedia.IMediaBase[];
 }): ILibrarySnapshot {
     return {
@@ -158,6 +160,7 @@ export function toSnapshot(input: {
         musicMeta: input.musicMeta,
         musicMv: input.musicMv,
         musicDuration: input.musicDuration,
+        musicSourceMap: input.musicSourceMap,
         starredMusicSheets: input.starredMusicSheets,
     };
 }
@@ -190,6 +193,7 @@ export function fromSnapshot(snapshot: ILibrarySnapshot): {
     musicMeta: IMusic.IMusicMetaItem[];
     musicMv: IMusic.IMusicMvItem[];
     musicDuration: IMusic.IMusicDurationItem[];
+    musicSourceMap: IMusic.IMusicSourceMapItem[];
     starredMusicSheets: IMedia.IMediaBase[];
 } {
     return {
@@ -198,6 +202,7 @@ export function fromSnapshot(snapshot: ILibrarySnapshot): {
         musicMeta: snapshot?.musicMeta ?? [],
         musicMv: snapshot?.musicMv ?? [],
         musicDuration: snapshot?.musicDuration ?? [],
+        musicSourceMap: snapshot?.musicSourceMap ?? [],
         starredMusicSheets: snapshot?.starredMusicSheets ?? [],
     };
 }

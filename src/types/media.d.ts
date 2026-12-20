@@ -84,6 +84,72 @@ declare namespace IMusic {
     duration: number;
   }
 
+  /**
+   * 换源映射：失效的源 → 换上去的可用源。
+   *
+   * 源播不出来时（403/404/签名过期/防盗链），系统会跨平台找到同一首歌的
+   * 另一个能播的源。这个映射把「换过源」这件事**记下来**，
+   * 下次播到原来那个失效条目时直接用新源，不再重新搜一遍。
+   */
+  interface IMusicSourceMapItem {
+    /** 失效条目的 platform */
+    platform: string;
+    /** 失效条目的 id */
+    id: string;
+    /** 换上去的条目的 platform */
+    toPlatform: string;
+    /** 换上去的条目的 id */
+    toId: string;
+    /** 换源原因（failed / preview / quality 等，用于排查） */
+    reason?: string;
+    /** 记录时间（毫秒时间戳） */
+    at?: number;
+  }
+
+  /**
+   * 本地歌曲 → MusicBrainz 身份识别结果（缓存）。
+   *
+   * localKey 由文件路径 + 大小 + mtime 哈希得到（identityCacheKey），
+   * 同一文件不变则输出稳定；文件被替换则键变化、缓存自然失效。
+   */
+  interface IMusicIdentityItem {
+    /** 身份缓存键（主键） */
+    localKey: string;
+    /** MusicBrainz recording MBID */
+    recordingMbid?: string;
+    /** MusicBrainz artist MBID */
+    artistMbid?: string;
+    /** 发行组（release group）MBID */
+    releaseGroupMbid?: string;
+    /** 采用的识别方法 */
+    method?: "cache" | "isrc" | "acoustid" | "text" | "none";
+    /** 置信度 0~1 */
+    confidence?: number;
+    /** 识别来源的本地文件路径（便于回查与重新识别） */
+    filePath?: string;
+    /** 记录时间（毫秒时间戳） */
+    at?: number;
+  }
+
+  /**
+   * 歌曲 / 歌手档案缓存（30 天 TTL）。
+   *
+   * cacheKey 有 MBID 时用 MBID，否则用归一化后的标题/歌手文本；
+   * 同一档案不变则键稳定，可直接从缓存读，省去三源网络请求。
+   * profile 存合并后的 ISongProfile / IArtistProfile —— 此处用 unknown
+   * 避免 common 层的类型声明反向依赖 renderer 模块，由 store 层收窄。
+   */
+  interface IMusicProfileCacheItem {
+    /** 缓存键（主键），形如 "song:mb:<id>" / "artist:text:<归一化名>" */
+    cacheKey: string;
+    /** 档案类型 */
+    kind: "song" | "artist";
+    /** 写入时间（毫秒时间戳），TTL 判定用 */
+    at: number;
+    /** 合并后的档案对象 */
+    profile: unknown;
+  }
+
   // 音乐的内部数据
   interface IMusicItemInternalData {
     downloadData?: {

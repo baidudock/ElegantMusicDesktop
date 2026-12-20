@@ -15,6 +15,7 @@ export interface ILibraryData {
     musicMeta: IMusic.IMusicMetaItem[];
     musicMv: IMusic.IMusicMvItem[];
     musicDuration: IMusic.IMusicDurationItem[];
+    musicSourceMap: IMusic.IMusicSourceMapItem[];
     starredMusicSheets: IMedia.IMediaBase[];
     /** 数据来源标记：desktop / web-migration / manual */
     source?: string;

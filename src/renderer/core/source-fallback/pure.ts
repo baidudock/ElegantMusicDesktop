@@ -14,6 +14,7 @@ import {
     isPreviewItem,
     MIN_FULL_DURATION,
 } from "../music-full-version/pure.ts";
+import { verifySameSong } from "../../../common/same-song.ts";
 
 /**
  * 探测一个音源的判定结果。
@@ -307,6 +308,25 @@ export function pickCandidates<T extends IFallbackItem>(
             isPreviewItem(it.duration, undefined)
         ) {
             return false;
+        }
+        /**
+         * 2026-12-19：挡掉「不是同一首歌」的候选。
+         *
+         * 换源成功后，新条目会被写进播放队列、写进**所有歌单**、落盘映射关系，
+         * 原歌曲的歌名 / 歌手 / 专辑会被整体替代 —— 已落盘，不可逆。
+         *
+         * 判定见 `same-song.pure.ts`（歌名相似度为主 + 歌手辅助），
+         * 结论分 `accept` / `confirm` / `reject` 三档：
+         * **只有 `accept` 允许自动换**；`confirm` 交人工决策，`reject` 不给用户看。
+         *
+         * 没有原曲可比时（original 缺失）一律放行 —— 那是冷启动的极端情况，
+         * 正常流程里 original 一定存在。
+         */
+        if (original) {
+            const verdict = verifySameSong(original, it);
+            if (verdict.verdict !== "accept") {
+                return false;
+            }
         }
         return true;
     });

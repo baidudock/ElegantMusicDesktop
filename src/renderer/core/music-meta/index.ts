@@ -80,6 +80,42 @@ export function applyMusicMetaToList<T extends IMusic.IMusicItem>(
 }
 
 /**
+ * 把用户手动改过的信息从旧条目迁到新条目。
+ *
+ * 换源时旧条目会被替换掉 —— 用户改过的歌名 / 歌手 / 专辑
+ * 如果不跟着走，就随旧条目一起消失了（用户「改好了的歌名」又变回原样）。
+ *
+ * @returns 真的迁了信息才返回 true
+ */
+export async function migrateMusicMeta(
+    from: IMusic.IMusicItem,
+    to: IMusic.IMusicItem,
+): Promise<boolean> {
+    const meta = getMusicMeta(from);
+    if (!meta) {
+        return false;
+    }
+    // 新条目上已经有自己的覆盖信息：不覆盖用户后来的修改
+    const existing = getMusicMeta(to);
+    const override: Partial<Record<IMetaField, string>> = {};
+    metaFields.forEach((field) => {
+        const value = meta[field];
+        if (value === undefined) {
+            return;
+        }
+        if (existing?.[field] !== undefined) {
+            return;
+        }
+        override[field] = value;
+    });
+    if (!Object.keys(override).length) {
+        return false;
+    }
+    await setMusicMeta(to, override);
+    return true;
+}
+
+/**
  * 保存覆盖信息，override 里只放要改的字段
  * 没放的字段表示「恢复原始信息」
  */

@@ -18,6 +18,7 @@ import { hideModal } from "../..";
 import { getMediaPrimaryKey } from "@/common/media-util";
 import { delay } from "@/common/time-util";
 import { applyMusicMeta } from "@/renderer/core/music-meta";
+import { getSearchKeyFor } from "@renderer/core/search-key";
 import SvgAsset from "@/renderer/components/SvgAsset";
 
 interface IProps {
@@ -110,7 +111,6 @@ export default function MusicAlternatives(props: IProps) {
         setKeyword(displayItem?.title ?? "");
         setSubmittedKeyword(null);
     }, [musicItem?.platform, musicItem?.id]);
-
     useEffect(() => {
         let canceled = false;
         const target = musicItem;
@@ -148,7 +148,11 @@ export default function MusicAlternatives(props: IProps) {
                             "getMusicAlternatives",
                             target,
                             1,
-                            submittedKeyword?.trim() || undefined,
+                            // 检索词走统一搜索键出口：语料库投票优先，失败降级到启发式提取。
+                            // 用户自己填了词就用用户的。
+                            submittedKeyword?.trim() ||
+                                getSearchKeyFor(target).keyword ||
+                                undefined,
                         );
                         // 插件挂住时按时返回空结果，别把整个弹窗拖死
                         const timeout = delay(PLUGIN_TIMEOUT).then(() => null);

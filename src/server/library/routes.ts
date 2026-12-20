@@ -113,6 +113,7 @@ export async function handleLibraryRequest(
                 musicMeta: data.musicMeta,
                 musicMv: data.musicMv,
                 musicDuration: data.musicDuration,
+                musicSourceMap: data.musicSourceMap,
                 starredMusicSheets: data.starredMusicSheets,
             });
             return true;
@@ -156,16 +157,41 @@ export async function handleLibraryRequest(
             return true;
         }
 
-        /* 附属表：meta / mv / duration */
-        const collectionMatch = rest.match(/^\/(meta|mv|duration)$/);
+        /**
+         * 批量删除换源映射（过期清理用）。
+         *
+         * 必须排在下面的 `/source-map` 集合匹配**之前** ——
+         * 否则 `/source-map/prune` 会被 `/source-map` 抢先匹配掉。
+         */
+        if (rest === "/source-map/prune" && method === "POST") {
+            const body = await readJson<{
+                refs?: { platform: string; id: string }[];
+            }>(req);
+            const removed = await ctx.store.mutate((data) =>
+                ops.removeSourceMaps(data, body.refs ?? []),
+            );
+            sendJson(res, { ok: true, removed });
+            return true;
+        }
+
+        /* 附属表：meta / mv / duration / source-map */
+        const collectionMatch = rest.match(
+            /^\/(meta|mv|duration|source-map)$/,
+        );
         if (collectionMatch) {
-            const kind = collectionMatch[1] as "meta" | "mv" | "duration";
+            const kind = collectionMatch[1] as
+                | "meta"
+                | "mv"
+                | "duration"
+                | "source-map";
             const listName =
                 kind === "meta"
                     ? "musicMeta"
                     : kind === "mv"
                         ? "musicMv"
-                        : "musicDuration";
+                        : kind === "duration"
+                            ? "musicDuration"
+                            : "musicSourceMap";
             if (method === "GET") {
                 sendJson(res, ctx.store.snapshot()[listName]);
                 return true;
@@ -177,8 +203,10 @@ export async function handleLibraryRequest(
                         ops.putMeta(data, body);
                     } else if (kind === "mv") {
                         ops.putMv(data, body);
-                    } else {
+                    } else if (kind === "duration") {
                         ops.putDuration(data, body);
+                    } else {
+                        ops.putSourceMap(data, body);
                     }
                 });
                 sendJson(res, { ok: true });
@@ -192,8 +220,10 @@ export async function handleLibraryRequest(
                         ops.removeMeta(data, platform, id);
                     } else if (kind === "mv") {
                         ops.removeMv(data, platform, id);
-                    } else {
+                    } else if (kind === "duration") {
                         ops.removeDuration(data, platform, id);
+                    } else {
+                        ops.removeSourceMap(data, platform, id);
                     }
                 });
                 sendJson(res, { ok: true });
@@ -202,6 +232,12 @@ export async function handleLibraryRequest(
         }
 
         /* 单曲 */
+        // 注意：/music/all 必须排在 /music 之前 —— 否则会被 /music 的 GET 抢先匹配
+        if (rest === "/music/all" && method === "GET") {
+            const data = ctx.store.snapshot();
+            sendJson(res, data.musicStore);
+            return true;
+        }
         if (rest === "/music" && method === "GET") {
             const platform = searchParams.get("platform") ?? "";
             const id = searchParams.get("id") ?? "";

@@ -31,6 +31,7 @@ export function createEmptyLibrary(): ILibraryData {
         musicMeta: [],
         musicMv: [],
         musicDuration: [],
+        musicSourceMap: [],
         starredMusicSheets: [],
     };
 }
@@ -160,6 +161,7 @@ export class LibraryStore {
                 musicMeta: parsed?.musicMeta ?? [],
                 musicMv: parsed?.musicMv ?? [],
                 musicDuration: parsed?.musicDuration ?? [],
+                musicSourceMap: parsed?.musicSourceMap ?? [],
                 starredMusicSheets: parsed?.starredMusicSheets ?? [],
             };
         } catch (e) {
@@ -180,6 +182,7 @@ export function libraryFromSnapshot(
         musicMeta: snapshot?.musicMeta ?? [],
         musicMv: snapshot?.musicMv ?? [],
         musicDuration: snapshot?.musicDuration ?? [],
+        musicSourceMap: snapshot?.musicSourceMap ?? [],
         starredMusicSheets: snapshot?.starredMusicSheets ?? [],
     };
 }

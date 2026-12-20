@@ -26,6 +26,13 @@ import { delay } from "@/common/time-util";
 import { probeMediaSource } from "./probe";
 import { isSourceKnownFailed, markSourceFailed } from "./cache";
 import {
+    collectDecidableCandidates,
+    DECISION_TIMEOUT,
+    filterDecidedCandidate,
+    hasDeclinedSourceDecision,
+    requestSourceDecision,
+} from "./same-song-guard";
+import {
     buildCandidateAttempts,
     buildQualityLadder,
     clampTimeout,
@@ -78,6 +85,18 @@ export interface IFallbackOptions {
     budgetMs?: number;
     /** 当前用的音质，换音质时从这里排顺序 */
     currentQuality?: IMusic.IQualityKey;
+    /**
+     * 自动候选被同曲校验挡光时，是否弹窗请用户决定（2026-12-19）。
+     *
+     * **默认 false** —— 换源链路还有别的调用方，它们不该突然弹窗打断用户。
+     * 只有播放器的源救援链路传 true。
+     *
+     * 开启后：
+     * - 外层硬超时把用户决策时间算进去（见 `findPlayableSource`）；
+     * - 用户拍板后重新计算预算 —— 决策可能等几分钟，
+     *   沿用旧 deadline 会让探测直接超时（用户选了也播不出来）。
+     */
+    allowUserDecision?: boolean;
 }
 
 /** 当前环境该给多少预算与探测超时 */
@@ -362,7 +381,73 @@ async function tryCrossPlatform(
         triedItemKeys: options.triedItemKeys,
     });
     if (!candidates.length) {
-        return null;
+        /**
+         * 2026-12-19：自动候选被同曲校验挡光时，请用户决定。
+         *
+         * 跨平台搜索很可能搜到**不是同一首**的歌（同名歌、翻唱、改编）。
+         * 自动换会把原曲的歌名/歌手整体替换掉且不可逆，所以这里不自动换，
+         * 而是把「像但不确定」的候选交给用户挑。
+         *
+         * 用户不选就返回 null —— 宁可播不出来，也不能悄悄换成另一首歌。
+         *
+         * 只有 `allowUserDecision` 的调用方（播放器源救援）才会弹窗；
+         * 其它调用方直接返回 null，保持既有行为。
+         */
+        if (!options.allowUserDecision) {
+            return null;
+        }
+        /**
+         * 用户已经对这首歌说过「不替换」—— 两轮重试不再弹第二次。
+         * 切歌时播放器会清空这个记录。
+         */
+        if (hasDeclinedSourceDecision(musicItem)) {
+            return null;
+        }
+        const decidable = collectDecidableCandidates(musicItem, items);
+        if (!decidable.length) {
+            return null;
+        }
+        const decision = await requestSourceDecision(musicItem, decidable);
+        if (!decision.selected) {
+            return null;
+        }
+        /**
+         * 用户已经亲自确认过了 —— 这里不再走同曲校验。
+         *
+         * `pickCandidates` 只放行 `accept`，而用户选的可能正是 `confirm` 档
+         * （「像但不确定」）。用户的选择就是最终裁决，
+         * 但试听片段 / 已试过的条目仍要排除，所以只过一遍基础过滤。
+         */
+        const chosen = filterDecidedCandidate(decision.selected, {
+            original: musicItem,
+            triedItemKeys: options.triedItemKeys,
+        });
+        if (!chosen) {
+            return null;
+        }
+        /**
+         * **必须重算 deadline**（本轮修复）。
+         *
+         * 用户决策可能等几分钟（DECISION_TIMEOUT = 5 分钟），
+         * 而传入的 deadline 是按自动救援的预算算的，早就过期了。
+         * 沿用旧值会让 `raceCandidates` 在第一行就退出 ——
+         * 用户选了也播不出来。
+         */
+        const { budget: freshBudget } = getBudgets();
+        const userDeadline = Date.now() + Math.min(freshBudget, 20000);
+        const userResult = await raceCandidates(
+            buildCandidateAttempts(
+                [chosen],
+                options.currentQuality ?? "standard",
+                8,
+            ),
+            userDeadline,
+            probeTimeout,
+        );
+        if (userResult) {
+            userResult.layer = "cross-platform";
+        }
+        return userResult;
     }
 
     const result = await raceCandidates(
@@ -477,7 +562,18 @@ export async function findPlayableSource(
     }
     const { budget } = getBudgets();
     const budgetMs = options.budgetMs ?? budget;
-    return withHardTimeout(runFallback(musicItem, options), budgetMs + 500);
+    /**
+     * 2026-12-19 修复：开启人工决策后，外层硬超时必须把等待用户的时间算进去。
+     *
+     * 原先固定 `budgetMs + 500`（桌面版约 20.5 秒），
+     * 而弹窗最长要等 5 分钟 —— 用户在 20 秒后作出选择时，
+     * 整个 runFallback 已被 Promise.race 判成超时返回 null，
+     * 用户的选择根本没机会被处理。
+     */
+    const timeoutMs = options.allowUserDecision
+        ? budgetMs + DECISION_TIMEOUT + 500
+        : budgetMs + 500;
+    return withHardTimeout(runFallback(musicItem, options), timeoutMs);
 }
 
 /**

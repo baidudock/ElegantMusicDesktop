@@ -773,14 +773,21 @@ export async function exportAllSheetDetails() {
  * 这个是给机器看的（原始数据，一字不改）。
  */
 export async function exportLibrarySnapshot(): Promise<ILibrarySnapshot> {
-    const [sheets, musicStore, musicMeta, musicMv, musicDuration] =
-        await Promise.all([
-            musicSheetDB.sheets.toArray(),
-            musicSheetDB.musicStore.toArray(),
-            musicSheetDB.musicMeta.toArray(),
-            musicSheetDB.musicMv.toArray(),
-            musicSheetDB.musicDuration.toArray(),
-        ]);
+    const [
+        sheets,
+        musicStore,
+        musicMeta,
+        musicMv,
+        musicDuration,
+        musicSourceMap,
+    ] = await Promise.all([
+        musicSheetDB.sheets.toArray(),
+        musicSheetDB.musicStore.toArray(),
+        musicSheetDB.musicMeta.toArray(),
+        musicSheetDB.musicMv.toArray(),
+        musicSheetDB.musicDuration.toArray(),
+        musicSheetDB.musicSourceMap.toArray(),
+    ]);
     const starredMusicSheets =
         (await getUserPreferenceIDB("starredMusicSheets")) ?? [];
 
@@ -790,6 +797,7 @@ export async function exportLibrarySnapshot(): Promise<ILibrarySnapshot> {
         musicMeta,
         musicMv,
         musicDuration,
+        musicSourceMap,
         starredMusicSheets,
     });
 }

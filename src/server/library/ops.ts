@@ -24,6 +24,7 @@ import {
     getMusicKey,
     getRefCount,
     rebuildRefCounts,
+    removeSourceMaps as removeSourceMapsPure,
 } from "./pure";
 import type { ILibraryData } from "./types";
 
@@ -320,6 +321,51 @@ export function removeDuration(
     data.musicDuration = data.musicDuration.filter(
         (it) => !(it.platform === platform && it.id === id),
     );
+}
+
+/**
+ * 记下换源映射：失效的条目 → 换上去的可用条目。
+ *
+ * 主键是失效条目的 (platform, id)，重复写覆盖。
+ */
+export function putSourceMap(
+    data: ILibraryData,
+    item: IMusic.IMusicSourceMapItem,
+): void {
+    const index = data.musicSourceMap.findIndex(
+        (it) => it.platform === item.platform && it.id === item.id,
+    );
+    if (index === -1) {
+        data.musicSourceMap.push({ ...item });
+    } else {
+        data.musicSourceMap[index] = { ...item };
+    }
+}
+
+export function removeSourceMap(
+    data: ILibraryData,
+    platform: string,
+    id: string,
+): void {
+    data.musicSourceMap = data.musicSourceMap.filter(
+        (it) => !(it.platform === platform && it.id === id),
+    );
+}
+
+/**
+ * 批量删除换源映射。
+ *
+ * 过期清理一次要删几十条 —— 逐条发 HTTP 往返太慢，
+ * 所以提供批量接口。
+ *
+ * @param refs 要删的条目引用
+ * @returns 实际删掉了多少条
+ */
+export function removeSourceMaps(
+    data: ILibraryData,
+    refs: Array<{ platform: string; id: string }>,
+): number {
+    return removeSourceMapsPure(data, refs);
 }
 
 export function setStarred(

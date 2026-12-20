@@ -1,6 +1,6 @@
 import Store from "@/common/store";
 import * as backend from "@renderer/core/music-sheet/backend";
-import defaultSheet from "../common/default-sheet";
+import defaultSheet from "../common/default-sheet.ts";
 import { useEffect, useRef, useState } from "react";
 import { RequestStateCode, localPluginName } from "@/common/constant";
 import { toMediaBase } from "@/common/media-util";

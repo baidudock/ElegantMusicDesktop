@@ -251,7 +251,7 @@ test("兜底源排最后", () => {
             { platform: "bili", id: "x", title: "晴天", artist: "周杰伦", isFallback: true },
             { platform: "qq", id: "y", title: "晴天", artist: "周杰伦" },
         ],
-        { original: { platform: "163", id: "a" } },
+        { original: { platform: "163", id: "a", title: "晴天", artist: "周杰伦" } },
     );
     assert.equal(picked[0].platform, "qq");
     assert.equal(picked[1].platform, "bili");
@@ -263,7 +263,7 @@ test("同平台优先于别的平台", () => {
             { platform: "qq", id: "y", title: "晴天", artist: "周杰伦" },
             { platform: "163", id: "z", title: "晴天", artist: "周杰伦" },
         ],
-        { original: { platform: "163", id: "a" } },
+        { original: { platform: "163", id: "a", title: "晴天", artist: "周杰伦" } },
     );
     assert.equal(picked[0].platform, "163");
 });
@@ -274,7 +274,7 @@ test("原唱优先", () => {
             { platform: "qq", id: "y", title: "晴天", artist: "周杰伦" },
             { platform: "qq", id: "z", title: "晴天", artist: "周杰伦", isOriginArtist: true },
         ],
-        { original: { platform: "163", id: "a" } },
+        { original: { platform: "163", id: "a", title: "晴天", artist: "周杰伦" } },
     );
     assert.equal(picked[0].id, "z");
 });
@@ -285,7 +285,7 @@ test("时长更接近原曲的优先（别选成 DJ 版）", () => {
             { platform: "qq", id: "dj", title: "晴天", artist: "周杰伦", duration: 395 },
             { platform: "qq", id: "std", title: "晴天", artist: "周杰伦", duration: 275 },
         ],
-        { original: { platform: "163", id: "a", duration: 275 } },
+        { original: { platform: "163", id: "a", title: "晴天", artist: "周杰伦", duration: 275 } },
     );
     assert.equal(picked[0].id, "std");
 });
@@ -296,7 +296,7 @@ test("30 秒的试听片段顶上去也白搭，要排除掉", () => {
             { platform: "qq", id: "clip", title: "晴天", artist: "周杰伦", duration: 30 },
             { platform: "qq", id: "full", title: "晴天", artist: "周杰伦", duration: 275 },
         ],
-        { original: { platform: "163", id: "a", duration: 275 } },
+        { original: { platform: "163", id: "a", title: "晴天", artist: "周杰伦", duration: 275 } },
     );
     assert.equal(picked.length, 1);
     assert.equal(picked[0].id, "full");
@@ -305,7 +305,7 @@ test("30 秒的试听片段顶上去也白搭，要排除掉", () => {
 test("原曲本来就短的时候，短片段不算问题", () => {
     const picked = pickCandidates(
         [{ platform: "qq", id: "clip", title: "儿歌", artist: "某人", duration: 30 }],
-        { original: { platform: "163", id: "a", duration: 40 } },
+        { original: { platform: "163", id: "a", title: "儿歌", artist: "某人", duration: 40 } },
     );
     assert.equal(picked.length, 1);
 });

@@ -18,8 +18,17 @@ import type {
     ISongStore,
 } from "./song-store-types";
 
+/**
+ * 一组 HTTP 集合。
+ *
+ * @param path 集合的基础路径
+ * @param batchRemovePath 批量删除的路径（可选）。
+ *   服务端只为「换源映射」提供了批量端点（过期清理一次要删几十条）；
+ *   没提供时退回逐条删除。
+ */
 function httpCollection<T extends { platform: string; id: string }>(
     path: string,
+    batchRemovePath?: string,
 ): ISongCollection<T> {
     return {
         async getAll() {
@@ -34,6 +43,23 @@ function httpCollection<T extends { platform: string; id: string }>(
                     platform,
                 )}&id=${encodeURIComponent(id)}`,
             );
+        },
+        async removeMany(refs) {
+            if (!refs?.length) {
+                return;
+            }
+            if (batchRemovePath) {
+                await postJson(batchRemovePath, { refs });
+                return;
+            }
+            // 没有批量端点时逐条删
+            for (const ref of refs) {
+                await deleteJson(
+                    `${path}?platform=${encodeURIComponent(
+                        ref.platform,
+                    )}&id=${encodeURIComponent(ref.id)}`,
+                );
+            }
         },
     };
 }
@@ -56,6 +82,9 @@ const music: ISongMusicStore = {
         });
         return result as (IMusic.IMusicItem | undefined)[];
     },
+    async getAll() {
+        return await getJson<IMusic.IMusicItem[]>("/api/library/music/all");
+    },
     async put(item: IMusic.IMusicItem) {
         await putJson("/api/library/music", item);
     },
@@ -66,6 +95,11 @@ const songStore: ISongStore = {
     mv: httpCollection<IMusic.IMusicMvItem>("/api/library/mv"),
     duration: httpCollection<IMusic.IMusicDurationItem>(
         "/api/library/duration",
+    ),
+    sourceMap: httpCollection<IMusic.IMusicSourceMapItem>(
+        "/api/library/source-map",
+        // 过期清理一次要删几十条，走批量端点
+        "/api/library/source-map/prune",
     ),
     music,
 };

@@ -12,6 +12,7 @@ import {
     getRefCount,
     importSnapshot,
     rebuildRefCounts,
+    removeSourceMaps,
 } from "./pure.ts";
 import type { ILibraryData, ILibrarySnapshot } from "./types.ts";
 import { refCountKey } from "../../common/library-keys.ts";
@@ -25,6 +26,7 @@ function emptyData(): ILibraryData {
         musicMeta: [],
         musicMv: [],
         musicDuration: [],
+        musicSourceMap: [],
         starredMusicSheets: [],
     };
 }
@@ -131,6 +133,14 @@ describe("导入合并", () => {
             musicMeta: [{ platform: "QQ音乐", id: "1", title: "改过的名字" }],
             musicMv: [],
             musicDuration: [{ platform: "QQ音乐", id: "1", duration: 233 }],
+            musicSourceMap: [
+                {
+                    platform: "QQ音乐",
+                    id: "1",
+                    toPlatform: "网易云",
+                    toId: "2",
+                },
+            ],
             starredMusicSheets: [
                 { platform: "网易云", id: "9", title: "收藏的歌单" },
             ],
@@ -146,6 +156,7 @@ describe("导入合并", () => {
         assert.equal(data.sheets.length, 1);
         assert.equal(data.musicMeta.length, 1);
         assert.equal(data.musicDuration.length, 1);
+        assert.equal(data.musicSourceMap.length, 1);
         assert.equal(data.starredMusicSheets.length, 1);
     });
 
@@ -231,4 +242,69 @@ it("导出契约：findSheet / findMusic / isOrphan 与排序键", async () => {
     assert.equal(m.isOrphan(orphan), true);
     const kept = { $: "lyric" } as unknown as Parameters<typeof m.isOrphan>[0];
     assert.equal(m.isOrphan(kept), false);
+});
+
+describe("批量删除换源映射", () => {
+    function withMaps() {
+        const data = emptyData();
+        data.musicSourceMap = [
+            { platform: "QQ音乐", id: "1", toPlatform: "网易云", toId: "2" },
+            { platform: "网易云", id: "2", toPlatform: "酷狗", toId: "3" },
+            { platform: "酷狗", id: "3", toPlatform: "QQ音乐", toId: "4" },
+        ];
+        return data;
+    }
+
+    it("按引用批量删除，返回实际删掉的条数", () => {
+        const data = withMaps();
+        const removed = removeSourceMaps(data, [
+            { platform: "QQ音乐", id: "1" },
+            { platform: "酷狗", id: "3" },
+        ]);
+        assert.equal(removed, 2);
+        assert.equal(data.musicSourceMap.length, 1);
+        assert.equal(data.musicSourceMap[0].platform, "网易云");
+    });
+
+    it("引用为空 → 什么都不删", () => {
+        const data = withMaps();
+        const removed = removeSourceMaps(data, []);
+        assert.equal(removed, 0);
+        assert.equal(data.musicSourceMap.length, 3);
+    });
+
+    it("引用不存在的条目 → 不报错，删 0 条", () => {
+        const data = withMaps();
+        const removed = removeSourceMaps(data, [
+            { platform: "不存在的平台", id: "999" },
+        ]);
+        assert.equal(removed, 0);
+        assert.equal(data.musicSourceMap.length, 3);
+    });
+
+    it("引用里有重复 → 只删一次", () => {
+        const data = withMaps();
+        const removed = removeSourceMaps(data, [
+            { platform: "QQ音乐", id: "1" },
+            { platform: "QQ音乐", id: "1" },
+        ]);
+        assert.equal(removed, 1);
+        assert.equal(data.musicSourceMap.length, 2);
+    });
+
+    it("platform 与 id 里带 @ 也不会误匹配", () => {
+        const data = emptyData();
+        data.musicSourceMap = [
+            { platform: "a@b", id: "c", toPlatform: "x", toId: "y" },
+            { platform: "a", id: "b@c", toPlatform: "x", toId: "y" },
+        ];
+        // 只删第一个 —— 第二个的 (platform,id) 是 ('a','b@c')，不该被误删
+        const removed = removeSourceMaps(data, [
+            { platform: "a@b", id: "c" },
+        ]);
+        assert.equal(removed, 1);
+        assert.equal(data.musicSourceMap.length, 1);
+        assert.equal(data.musicSourceMap[0].platform, "a");
+        assert.equal(data.musicSourceMap[0].id, "b@c");
+    });
 });
