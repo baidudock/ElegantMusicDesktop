@@ -6,6 +6,22 @@
     gap: 12px;
   }
 
+  & .backup-hint {
+    font-size: 1rem;
+    line-height: 1.6;
+    opacity: 0.6;
+  }
+
+  & .backup-shortcut-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    & .backup-hint {
+      flex: 1;
+    }
+  }
+
   & .webdav-backup-container {
     display: grid;
     grid-template-columns: 33% 33%;

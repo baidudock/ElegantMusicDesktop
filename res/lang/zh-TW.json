@@ -849,7 +849,16 @@
       "username": "用戶名",
       "password": "密碼",
       "webdav_data_not_complete": "URL、用戶名和密碼不能為空",
-      "webdav_backup_file_not_exist": "備份文件不存在"
+      "webdav_backup_file_not_exist": "備份文件不存在",
+      "backup_all_data": "備份全部資料",
+      "resume_all_data": "恢復全部資料",
+      "backup_file_default_name": "備份",
+      "file_backup_hint": "檔案備份包含歌單、全部設定與播放統計（含帳號權杖等敏感資訊）；預設檔名含備份日期，可於儲存時修改。",
+      "full_backup_hint": "線上備份包含歌單、全部設定（含網頁版伺服器位址）與播放統計，請妥善保管雲端檔案。",
+      "restore_excluded_hint": "恢復設定與播放統計會覆蓋目前資料；不會覆蓋視窗狀態與目前的 WebDAV 連線資訊。",
+      "use_jianguoyun": "填入堅果雲位址",
+      "jianguoyun_filled": "已填入堅果雲 WebDAV 位址，請填寫帳號信箱與應用密碼",
+      "jianguoyun_hint": "堅果雲：帳號用註冊信箱，密碼須在網頁端「帳戶資訊 → 安全選項 → 第三方應用管理」產生應用密碼，勿用登入密碼。"
     },
     "about": {
       "current_version": "當前版本：{{version}}",

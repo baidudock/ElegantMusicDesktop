@@ -849,7 +849,16 @@
       "username": "账号",
       "password": "密码",
       "webdav_data_not_complete": "URL、账号、密码不可为空",
-      "webdav_backup_file_not_exist": "备份文件不存在"
+      "webdav_backup_file_not_exist": "备份文件不存在",
+      "backup_all_data": "备份全部数据",
+      "resume_all_data": "恢复全部数据",
+      "backup_file_default_name": "备份",
+      "file_backup_hint": "文件备份包含歌单、全部设置与播放统计（含账号令牌等敏感信息）；默认文件名带备份日期，可在保存时修改。",
+      "full_backup_hint": "在线备份包含歌单、全部设置（含网页版服务端地址）与播放统计，请妥善保管云端文件。",
+      "restore_excluded_hint": "恢复设置与播放统计会覆盖当前数据；不会覆盖窗口状态与当前 WebDAV 连接信息。",
+      "use_jianguoyun": "填入坚果云地址",
+      "jianguoyun_filled": "已填入坚果云 WebDAV 地址，请填写账号邮箱与应用密码",
+      "jianguoyun_hint": "坚果云：账号用注册邮箱，密码需在网页端「账户信息 → 安全选项 → 第三方应用管理」生成应用密码，勿用登录密码。"
     },
     "about": {
       "current_version": "当前版本: {{version}}",

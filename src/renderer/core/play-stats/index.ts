@@ -25,6 +25,7 @@ import { resolveMusicItem } from "@renderer/core/track-title";
 
 import {
     emptyStats,
+    normalizeStats,
     rebuildStatsAfterCorrection,
     type IPlayStatsData,
     type IStatsRebuildResult,
@@ -144,6 +145,27 @@ export function rescanPlayStats(): IStatsRebuildResult | null {
 /** 设置页「清空统计」按钮 */
 export function clearPlayStats() {
     runtime?.clear();
+}
+
+/**
+ * 从备份恢复播放统计（覆盖当前统计）。
+ *
+ * 用 normalizeStats 容错解析，坏字段回退到零值，避免损坏的备份拖垮统计模块。
+ * runtime 已挂载时走 replace（先结算未落盘的累计、替换内存、通知 UI 并写盘）；
+ * 未挂载时直接落盘，下次 start() 会读到。
+ * @returns 备份里是否有可恢复的统计对象；null / 非对象返回 false，不覆盖当前统计
+ */
+export function restorePlayStats(raw: unknown): boolean {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        return false;
+    }
+    const stats = normalizeStats(raw);
+    if (runtime) {
+        runtime.replace(stats);
+    } else {
+        void setUserPreferenceIDB("playStats", stats);
+    }
+    return true;
 }
 
 /** 完整卸载（测试 / 将来热卸载用） */

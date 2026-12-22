@@ -20,6 +20,13 @@ export interface ISmartSearchOptions {
     pluginHashes?: string[];
     /** 已经拿到得分不低于该值的候选就不再继续搜索 */
     stopWhenScore?: number;
+    /**
+     * 早停时额外要求候选的歌词确实是双语。
+     *
+     * 自动匹配双语字幕用的是这个模式：只要求「有歌词」就早停的话，
+     * 可能停在一首高分单语歌上，把后面的双语候选漏掉。
+     */
+    requireBilingual?: boolean;
 }
 
 /** 参与匹配的目标，可以只是一段识别出来的歌名 */
@@ -61,7 +68,7 @@ const pluginLimitedDuration = 20000;
 const maxSecondPageCount = 3;
 
 /** 达到这个得分就算找到了合适的候选 */
-const defaultGoodScore = 0.8;
+export const defaultGoodScore = 0.8;
 
 /**
  * 双语优先的容差：得分差在这个范围之内就认为两者是同一个来源的两份歌词，
@@ -310,13 +317,21 @@ export async function searchLyricCandidates(
         });
     };
 
-    /** 是否已经有足够匹配、而且确实带歌词的候选 */
+    /** 是否已经有足够匹配、而且确实带歌词（双语模式下还要确实双语）的候选 */
     const hasGoodCandidate = async () => {
         const best = [...collected.values()]
             .filter((it) => it.score >= goodScore)
             .sort((a, b) => b.score - a.score)
             .slice(0, goodCandidateCheckCount);
-        const flags = await Promise.all(best.map((it) => hasLyricCached(it)));
+        const flags = await Promise.all(
+            best.map(async (it) => {
+                if (!(await hasLyricCached(it))) {
+                    return false;
+                }
+                // pickLyricSource 在取歌词时已替候选标好 bilingual，直接用
+                return !options?.requireBilingual || it.bilingual === true;
+            }),
+        );
         return flags.some(Boolean);
     };
 
@@ -471,6 +486,9 @@ async function pickLyricSource(
         source.bilingual = bilingual;
         // 来源可能是候选的备选，主候选也要记上这个标记
         candidate.bilingual = bilingual;
+        // 歌词已经取到了，留在本轮匹配里复用：
+        // 避免「探测是否带歌词」和「真正采用」对同一候选重复调插件 getLyric
+        candidate.lyricSource = lyric;
         return source;
     }
     return null;

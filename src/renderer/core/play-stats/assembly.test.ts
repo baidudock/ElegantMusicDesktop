@@ -369,6 +369,38 @@ describe("播放统计真实装配层", () => {
         assert.deepEqual(last.days, {});
     });
 
+    it("restorePlayStats 从备份恢复统计并落盘，空值不覆盖", () => {
+        const before = state.writes.length;
+        assert.equal(mod.restorePlayStats(null), false);
+        assert.equal(state.writes.length, before, "null 不应触发写盘");
+
+        const restored = {
+            version: 1,
+            updatedAt: 1766320000000,
+            tracks: {
+                "qq|1": {
+                    platform: "qq",
+                    id: "1",
+                    title: "Song A",
+                    artist: "Artist A",
+                    playCount: 3,
+                    totalSeconds: 420.5,
+                    lastPlayedAt: 1766320000000,
+                },
+            },
+            days: { "2026-12-21": { playCount: 3, totalSeconds: 420.5 } },
+        };
+        assert.equal(mod.restorePlayStats(restored), true);
+        assert.ok(state.writes.length > before);
+        const last = state.writes.at(-1);
+        assert.equal(last.key, "playStats");
+        assert.equal(last.value.tracks["qq|1"].playCount, 3);
+        assert.equal(last.value.tracks["qq|1"].totalSeconds, 420.5);
+        assert.equal(last.value.days["2026-12-21"].playCount, 3);
+        assert.equal(state.storeValues.at(-1).tracks["qq|1"].title, "Song A");
+        assert.deepEqual(state.forbiddenCalls, []);
+    });
+
     it("teardown 解绑所有订阅且可重复调用", () => {
         mod.teardownPlayStats();
         assert.equal(state.playerOffCalls.length, 3);

@@ -21,6 +21,11 @@ export interface ISmartLyricCandidate {
      * 得分接近时优先选双语的。
      */
     bilingual?: boolean;
+    /**
+     * 探测阶段已经取到的歌词源，供同一轮匹配复用。
+     * 只在本轮流程内传递，不写盘。
+     */
+    lyricSource?: ILyric.ILyricSource;
 }
 
 interface ISmartLyricState {

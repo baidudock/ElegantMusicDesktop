@@ -849,7 +849,16 @@
       "username": "Username",
       "password": "Password",
       "webdav_data_not_complete": "URL, username, and password cannot be empty",
-      "webdav_backup_file_not_exist": "Backup file does not exist"
+      "webdav_backup_file_not_exist": "Backup file does not exist",
+      "backup_all_data": "Backup All Data",
+      "resume_all_data": "Restore All Data",
+      "backup_file_default_name": "Backup",
+      "file_backup_hint": "File backup contains playlists, all app settings, and play stats (including account tokens and other sensitive data); the default name includes the backup date and can be changed while saving.",
+      "full_backup_hint": "Online backup contains playlists, all app settings (including the web server URL), and play stats. Keep the remote file private.",
+      "restore_excluded_hint": "Restoring settings and play stats overwrites current data; window state and the current WebDAV connection are preserved.",
+      "use_jianguoyun": "Use Jianguoyun",
+      "jianguoyun_filled": "Jianguoyun WebDAV URL filled in; enter your account email and app password",
+      "jianguoyun_hint": "Jianguoyun: use your account email and an app password generated under Account Info > Security > Third-party Apps, not the login password."
     },
     "about": {
       "current_version": "Current Version: {{version}}",

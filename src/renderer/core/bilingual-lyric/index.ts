@@ -15,9 +15,11 @@ import { isBilingualLyric } from "@/common/lyric-util";
 import { getMediaPrimaryKey } from "@/common/media-util";
 import PluginManager from "@shared/plugin-manager/renderer";
 import trackPlayer from "@renderer/core/track-player";
+import { linkLyricText } from "@renderer/core/link-lyric";
 import { setUserPreference } from "@/renderer/utils/user-perference";
 import {
     checkCandidateLyrics,
+    defaultGoodScore,
     getCandidateKey,
     searchLyricCandidates,
     type ISmartLyricCandidate,
@@ -84,6 +86,11 @@ function currentHasTranslation(): boolean {
 async function fetchCandidateLyric(
     candidate: ISmartLyricCandidate,
 ): Promise<ILyric.ILyricSource | null> {
+    // 探测阶段（checkCandidateLyrics）已经取过这份歌词，直接复用，
+    // 不再对同一候选重复发一次插件 getLyric 请求
+    if (candidate.lyricSource) {
+        return candidate.lyricSource;
+    }
     try {
         const plugin = PluginManager.getPluginByHash(candidate.pluginHash);
         if (!plugin) {
@@ -141,6 +148,32 @@ function applyDecision(
         return decision.alignedCount;
     }
     return 0;
+}
+
+/**
+ * 应用匹配结果，并把实际生效的歌词文本固定下来。
+ *
+ * linkLyricText 把「原文 + 译文」写进歌曲的 internalData；trackPlayer 加载
+ * 歌词时优先读这份关联文本，所以下次打开同一首歌直接就是双语，
+ * 不会再次走自动匹配（入口的 isBilingualLyric 也会直接返回 already）。
+ *
+ * 边界：linkLyricText 只对已入库歌曲落盘；未入库的歌曲只进进程内 LRU 缓存。
+ */
+async function applyAndPersistDecision(
+    musicItem: IMusic.IMusicItem,
+    rawLrc: string,
+    decision: IBilingualDecision,
+): Promise<number> {
+    const count = applyDecision(musicItem, rawLrc, decision);
+    const appliedRaw =
+        decision.kind === "replace" && decision.rawLrc
+            ? decision.rawLrc
+            : rawLrc;
+    await linkLyricText(musicItem, {
+        rawLrc: appliedRaw,
+        translation: decision.translation,
+    });
+    return count;
 }
 
 /**
@@ -205,6 +238,10 @@ export async function autoMatchBilingualLyric(
 
             const candidates = await searchLyricCandidates(item, {
                 ...(onlyNetease ? { pluginHashes: neteaseHashes } : {}),
+                // 启用搜索层已有的早停：拿到高分且确实双语的候选就不再
+                // 继续跑后面的检索词与第二页，这是本次提速的大头
+                stopWhenScore: defaultGoodScore,
+                requireBilingual: true,
             });
             if (!candidates.length) {
                 return { status: "notfound", reason: "no-candidate" };
@@ -214,6 +251,13 @@ export async function autoMatchBilingualLyric(
             const targets = candidates
                 .filter((it) => usable.get(getCandidateKey(it)))
                 .sort((a, b) => {
+                    // 探测阶段已经确认哪些候选是双语（pickLyricSource 顺手标记），
+                    // 把真正会命中的候选项前移；此前这里传空文本重算，标记恒为 false
+                    const ba = a.bilingual === true ? 1 : 0;
+                    const bb = b.bilingual === true ? 1 : 0;
+                    if (bb !== ba) {
+                        return bb - ba;
+                    }
                     // 网易来源排在最前，其次按匹配得分
                     const pa = rankBilingualCandidate({
                         platform: getCandidatePlatform(a),
@@ -265,7 +309,7 @@ export async function autoMatchBilingualLyric(
                 if (!trackPlayer.isCurrentMusic(item)) {
                     return { status: "notfound", reason: "music-changed" };
                 }
-                const count = applyDecision(item, rawLrc, decision);
+                const count = await applyAndPersistDecision(item, rawLrc, decision);
                 return {
                     status: "matched",
                     kind: decision.kind,
@@ -285,7 +329,7 @@ export async function autoMatchBilingualLyric(
                     tried.add(key);
                     return { status: "notfound", reason: "no-bilingual-candidate" };
                 }
-                const count = applyDecision(item, rawLrc, decision);
+                const count = await applyAndPersistDecision(item, rawLrc, decision);
                 return {
                     status: "matched",
                     kind: decision.kind,
