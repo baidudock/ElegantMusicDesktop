@@ -54,6 +54,10 @@ export const TITLE_NOISE_PHRASES = [
     "经典金曲",
     "世界顶级音乐",
     "顶级音乐",
+    // B 站试听类视频的统一前缀：`百万级装备试听Fix You- Coldplay 酷玩【Hi-Res】`
+    "百万级装备试听",
+    "百万级装备听",
+    "百万级装备",
     "百听不厌",
     "单曲循环",
     "循环播放",
@@ -107,13 +111,32 @@ const QUOTED_RE = /[《「『]([^》」』]{1,80})[》」』]/g;
  * 要求它原样保留（连字符被视为歌名的一部分）。为避免误伤既有行为，
  * 只有当**尾部片段确实是已知可识别的歌手形态**时才拆分。
  */
-const TRAILING_ARTIST_RE = /^(.+?)\s*[-–—]\s*([^-–—]{1,40})$/;
+/**
+ * 连字符两侧至少要有一侧是空白，才算「歌名 - 歌手」的分隔符。
+ * 无空白的 `Loopty-Loo`、`T-Shirt` 是歌名自身的连字符，不能拆。
+ */
+const TRAILING_ARTIST_RE =
+    /^(.+?)(?:\s+[-–—]\s*|[-–—]\s+)([^-–—]{1,40})$/;
 
-/** 尾部片段看起来像歌手名的形态：纯字母/汉字/数字与空格，不含括号与标点 */
-const ARTIST_LIKE_RE = /^[\p{L}\p{N}][\p{L}\p{N} '’&.-]{0,38}$/u;
+/** 尾部片段看起来像歌手名的形态：纯字母/汉字/数字与空格，不含括号与标点（允许间隔号 ·） */
+const ARTIST_LIKE_RE = /^[\p{L}\p{N}][\p{L}\p{N} '’&.\-·]{0,38}$/u;
+/**
+ * 尾部同时带英文名与中文译名：`Coldplay 酷玩`、`Pink Floyd 平克·弗洛伊德`。
+ * 只保留前面的拉丁文原名，中文译名（含间隔号）不进歌手字段。
+ */
+const ARTIST_WITH_CJK_ALIAS_RE =
+    /^([A-Za-z][A-Za-z0-9 .'’&-]*?)\s+[\p{Script=Han}·]{2,12}$/u;
+/**
+ * 直角引号作**分类标签前缀**：`「R&B经典」The Loneliness - Babyface`。
+ *
+ * 只认「引号后紧跟拉丁字母/数字开头的内容」这一形态：真实歌名引号后
+ * 接的通常是中文歌手名（`「我怀念的」孙燕姿`），不会被当标签剥掉。
+ */
+const CORNER_LABEL_PREFIX_RE =
+    /^[「『][^」』]{1,40}[」』]\s*(?=[A-Za-z0-9])/;
 /** 书名号内容明显是影视 / 片段标注而非歌名 */
 const QUOTED_REJECT =
-    /(片段|电影|电视剧|剪辑|预告|花絮|合集|精选|ost|原声带|主题曲|插曲)/i;
+    /(片段|电影|电视剧|剪辑|预告|花絮|合集|精选|原声带|主题曲|插曲)|\bost\b/i;
 /**
  * 尾部括号里的「已知信号 + 未知词」标注。
  *
@@ -300,17 +323,20 @@ export function splitTrailingArtist(
     if (!ARTIST_LIKE_RE.test(tail)) {
         return null;
     }
+    // `Coldplay 酷玩` / `Pink Floyd 平克·弗洛伊德`：去掉尾随中文译名，只留原名
+    const aliasMatched = ARTIST_WITH_CJK_ALIAS_RE.exec(tail);
+    const artist = aliasMatched ? aliasMatched[1].trim() : tail;
     // 尾部是明显的噪声 / 占位名 → 不拆
-    const lowerTail = tail.toLowerCase();
+    const lowerTail = artist.toLowerCase();
     if (ARTIST_NOISE_WORDS.some((word) => lowerTail.includes(word))) {
         return null;
     }
     // 尾部太长，多半是描述文字
-    if (tail.length > 24) {
+    if (artist.length > 24) {
         return null;
     }
     // 首段明显更像歌手（`Madonna - Hung Up`）→ 方向是「歌手 - 歌名」，不拆
-    if (artistScore(head, tail) >= 0.8 && artistScore(tail, head) < 0.8) {
+    if (artistScore(head, artist) >= 0.8 && artistScore(artist, head) < 0.8) {
         return null;
     }
     /**
@@ -333,7 +359,7 @@ export function splitTrailingArtist(
      * 语料库仍参与，但只作为**加分项**：命中时歌名/歌手用库里的规范写法
      * （由 `resolveTitleCorpus` 在上层完成），这里不再用它做准入门槛。
      */
-    return { title: head, artist: tail };
+    return { title: head, artist };
 }
 
 /**
@@ -425,7 +451,7 @@ export function stripTailTag(value: unknown): string | null {
     // `(DJ小白版)`、`(《大话西游》片段)` 这类 B 站型标注不是歌名主体。
     const tagText = matched[0];
     const hasSignal =
-        /(feat|ft)\b\.?|remix|extended|edit|mix|version|伴奏|纯音乐|完整版|原版|无损|试听版|live|remaster|radio|explicit|instrumental|demo|cover|改编|翻唱|填词|slowed|sped|reverb|演唱会|巡回|音乐会|现场版|歌友会|见面会|音乐节|专场|巡演|音乐会|演出/i.test(
+        /(feat|ft)\b\.?|remix|extended|edit|mix|version|伴奏|纯音乐|完整版|原版|无损|试听版|live|remaster|radio|explicit|instrumental|demo|cover|改编|翻唱|填词|slowed|sped|reverb|演唱会|巡回|音乐会|现场版|歌友会|见面会|音乐节|专场|巡演|演出|hi-?res|高解析|母带/i.test(
             tagText,
         ) || TAIL_TAG_MIXED_SIGNAL.test(tagText);
     if (!hasSignal) {
@@ -447,7 +473,17 @@ export function extractTrackTitle(
         return originalResult("");
     }
     const detected = nfkc(originalTitle);
-    const masked = maskBracketed(detected);
+    /**
+     * 直角引号分类标签前缀先剥掉再走后续流水线：
+     * `「R&B经典」The Loneliness - Babyface` → `The Loneliness - Babyface`。
+     * 之后仍可能命中语料库 / 尾部歌手拆分，不能在这里提前返回。
+     */
+    let working = detected;
+    let strippedCornerLabel = false;
+    if (CORNER_LABEL_PREFIX_RE.test(working)) {
+        working = working.replace(CORNER_LABEL_PREFIX_RE, "").trim();
+        strippedCornerLabel = !!working;
+    }
 
     /**
      * 0) **语料库优先**（2026-12-17 用户确认「两段式也直接拆」后的配套修正）。
@@ -463,7 +499,7 @@ export function extractTrackTitle(
      */
     const corpusHit = resolveTitleCorpus(
         corpus ?? null,
-        detected,
+        working,
     );
     if (corpusHit) {
         return acceptedResult(
@@ -476,6 +512,7 @@ export function extractTrackTitle(
     }
 
     // 1) 最强信号：书名号包裹。多个书名号视为歧义，保守回退。
+    const masked = maskBracketed(working);
     const quoted = [...masked.matchAll(QUOTED_RE)];
     if (quoted.length === 1) {
         const inner = stripVersionTags(quoted[0][1]);
@@ -490,8 +527,8 @@ export function extractTrackTitle(
     }
 
     // 2) 【标签】/ [标签] 前缀：去掉标签后再清一遍噪声短语
-    if (LABEL_PREFIX_RE.test(detected)) {
-        const withoutLabel = detected.replace(LABEL_PREFIX_RE, "");
+    if (LABEL_PREFIX_RE.test(working)) {
+        const withoutLabel = working.replace(LABEL_PREFIX_RE, "");
         return acceptedResult(
             originalTitle,
             stripNoisePhrases(withoutLabel),
@@ -500,13 +537,46 @@ export function extractTrackTitle(
         );
     }
 
-    // 3) 尾部括号标注：`(网友改编)`、`(feat. Bo Bruce) (Extended Mix)`
+    // 3) 尾部括号标注：`(网友改编)`、`(feat. Bo Bruce) (Extended Mix)`、`[Hi-Res无损音质]`
     //    这类版本/来源信息不是歌名主体，独立于其它信号剥离。
-    const withoutTail = stripTailTag(detected);
+    //    剥完之后仍要继续尝试「歌名 - 歌手」拆分：`歌名 - 歌手 [Hi-Res无损音质]`
+    //    的歌手信息在方括号前面，不能只剥后缀就把带歌手的串原样返回。
+    let withoutTail = stripTailTag(working);
+    if (!withoutTail) {
+        /**
+         * 尾部带游离噪声词的写法：`...【Hi-Res】百万级装备试听`。
+         * 先清掉噪声短语，让方括号标注回到串尾，再按尾部标注剥离。
+         */
+        const noiseStripped = stripNoisePhrases(working);
+        if (noiseStripped && noiseStripped !== working) {
+            withoutTail = stripTailTag(noiseStripped);
+        }
+    }
     if (withoutTail) {
+        const headClean = stripNoisePhrases(withoutTail);
+        const headHit = resolveTitleCorpus(corpus ?? null, headClean);
+        if (headHit) {
+            return acceptedResult(
+                originalTitle,
+                headHit.title,
+                "corpus",
+                headHit.confidence,
+                headHit.artist,
+            );
+        }
+        const headSplit = splitTrailingArtist(headClean, corpus);
+        if (headSplit) {
+            return acceptedResult(
+                originalTitle,
+                headSplit.title,
+                "artistSuffix",
+                0.7,
+                headSplit.artist,
+            );
+        }
         return acceptedResult(
             originalTitle,
-            withoutTail,
+            headClean,
             "tailTag",
             0.75,
         );
@@ -516,7 +586,7 @@ export function extractTrackTitle(
     //    只在连字符位于尾部、且语料库确认尾部片段确实是歌手时才拆
     //    （三段式 `歌名 - 歌手 - 版本描述` 例外：剥掉版本尾段后可直接拆，
     //      见 splitTrailingArtist 里的说明）。
-    const split = splitTrailingArtist(detected, corpus);
+    const split = splitTrailingArtist(working, corpus);
     if (split) {
         return acceptedResult(
             originalTitle,
@@ -530,12 +600,22 @@ export function extractTrackTitle(
 
     // 5) 没有书名号也没有标签，但含明确视频营销 / 画质 / 字幕短语
     NOISE_PHRASE_RE.lastIndex = 0;
-    if (NOISE_PHRASE_RE.test(detected)) {
+    if (NOISE_PHRASE_RE.test(working)) {
         return acceptedResult(
             originalTitle,
-            stripNoisePhrases(detected),
+            stripNoisePhrases(working),
             "noise",
             0.65,
+        );
+    }
+
+    // 6) 只剥掉了直角引号分类标签（没有其它可提取的信号）
+    if (strippedCornerLabel) {
+        return acceptedResult(
+            originalTitle,
+            stripNoisePhrases(working),
+            "labeled",
+            0.8,
         );
     }
 
@@ -763,7 +843,8 @@ export function buildTitleCorpus(entries: ICorpusEntry[]): ITitleCorpus {
     const corpus: ITitleCorpus = { groups, artistNames };
 
     for (const entry of list) {
-        const title = getEffectiveTitle(entry?.title, undefined, true, corpus);
+        const extracted = extractTrackTitle(entry?.title, corpus);
+        const title = extracted.title;
         const key = normalizeTrackKey(title);
         if (!key) {
             continue;
@@ -778,7 +859,18 @@ export function buildTitleCorpus(entries: ICorpusEntry[]): ITitleCorpus {
                 ? Number(entry.weight)
                 : 1;
         group.variants.set(title, (group.variants.get(title) ?? 0) + weight);
-        const artist = cleanArtist(entry?.artist);
+        /**
+         * 歌手投票优先用**标题里拆出来的歌手**：
+         * `百万级装备试听Fix You- Coldplay 酷玩【Hi-Res】` 的 artist 字段是
+         * UP 主名 `JLRS日落fm`，拆出来的 `Coldplay` 才是真歌手。
+         * 只采信 `artistSuffix` 策略拆出的歌手；`corpus` 策略的歌手来自
+         * 半成品语料，若采信会把先扫到的条目歌手错记到后面同名的条目上。
+         */
+        const splitArtist =
+            extracted.strategy === "artistSuffix"
+                ? cleanArtist(extracted.artist)
+                : "";
+        const artist = splitArtist || cleanArtist(entry?.artist);
         if (artist && artistScore(artist, title) > 0) {
             group.artists.set(
                 artist,
@@ -1082,4 +1174,52 @@ export function resolveEffectiveMusic(
         source: extracted.changed ? "extract" : "raw",
         confidence: extracted.confidence,
     };
+}
+
+/**
+ * 覆盖层里的标题是不是上一版自动矫正留下的「歌名 - 歌手」脏值。
+ *
+ * 背景：旧版自动矫正把 `「R&B经典」The Loneliness - Babyface` 写成了
+ * `title: "he Loneliness - Babyface"`。meta 优先级最高，之后无论再点几次
+ * 「自动矫正」，`resolveEffectiveMusic` 都把这段脏 meta 当成用户手改值原样
+ * 返回，表现为「没法自动提取歌曲名和歌手」。
+ *
+ * 判定刻意保守：只有 meta 标题尾部能拆出**可信歌手**（原始标题重新提取也
+ * 拆出同一歌手、与原始 artist 字段同名，或语料库里作为歌手出现过）才算脏
+ * meta，避免把用户手改的普通标题误当脏值。
+ * 仅在显式「自动矫正」动作里使用；展示层仍严格尊重 meta 优先级。
+ */
+export function isStaleArtistSuffixMeta(
+    metaTitle: unknown,
+    rawTitle: unknown,
+    rawArtist: unknown,
+    corpus?: ITitleCorpus | null,
+): boolean {
+    const title = toText(metaTitle);
+    if (!title) {
+        return false;
+    }
+    const split = splitTrailingArtist(title, corpus ?? null);
+    if (!split) {
+        return false;
+    }
+    const tailKey = normalizeTrackKey(split.artist);
+    if (!tailKey) {
+        return false;
+    }
+    if (tailKey === normalizeTrackKey(rawArtist)) {
+        return true;
+    }
+    /**
+     * 原始标题重新提取也拆出**同一个歌手** —— 说明覆盖层里的标题就是
+     * 同一串「歌名 - 歌手」，只是旧版没拆开。用无语料提取避免被脏语料带偏。
+     */
+    const rawExt = extractTrackTitle(toText(rawTitle), null);
+    if (
+        rawExt.strategy === "artistSuffix" &&
+        normalizeTrackKey(rawExt.artist) === tailKey
+    ) {
+        return true;
+    }
+    return corpus?.artistNames?.has(tailKey) ?? false;
 }

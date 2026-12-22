@@ -10,6 +10,7 @@ import {
     extractTrackTitle,
     getEffectiveTitle,
     isNoiseArtistLike,
+    isStaleArtistSuffixMeta,
     listCorpusArtistCandidates,
     normalizeTrackKey,
     resolveEffectiveMusic,
@@ -798,5 +799,122 @@ describe("三段式放宽 + extract.artist 带出（2026-12-17 用户确认）",
         const r = extractTrackTitle("漫步人生路 (1983年15周年香港巡回演唱会)", null);
         assert.equal(r.title, "漫步人生路");
         assert.equal(r.strategy, "tailTag");
+    });
+});
+
+describe("2026-12-22 回归：歌名-歌手叠加标签 / 前缀 / 中文译名", () => {
+    it("直角引号分类标签前缀 + 歌名-歌手", () => {
+        const r = extractTrackTitle("「R&B经典」The Loneliness - Babyface");
+        assert.equal(r.title, "The Loneliness");
+        assert.equal(r.artist, "Babyface");
+        assert.equal(r.strategy, "artistSuffix");
+    });
+
+    it("直角引号后接中文时不按标签剥（真实歌名引号）", () => {
+        const r = extractTrackTitle("「我怀念的」孙燕姿");
+        assert.notEqual(r.title, "孙燕姿");
+    });
+
+    it("营销前缀 + 尾部 [Hi-Res] + 歌手中文译名", () => {
+        const r = extractTrackTitle(
+            "百万级装备试听Fix You- Coldplay 酷玩【Hi-Res】",
+        );
+        assert.equal(r.title, "Fix You");
+        assert.equal(r.artist, "Coldplay");
+        assert.equal(r.strategy, "artistSuffix");
+    });
+
+    it("尾部标签剥离后仍继续拆「歌名 - 歌手」", () => {
+        const r = extractTrackTitle(
+            "Leave Out All The Rest - Linkin Park [Hi-Res无损音质]",
+        );
+        assert.equal(r.title, "Leave Out All The Rest");
+        assert.equal(r.artist, "Linkin Park");
+        assert.equal(r.strategy, "artistSuffix");
+        assert.equal(stripTailTag("Song Name [Hi-Res]"), "Song Name");
+    });
+
+    it("游离噪声词在括号后也能先清掉再剥尾部标签", () => {
+        const r = extractTrackTitle(
+            "...Baby One More Time - Britney Spears 布兰妮【Hi-Res】百万级装备试听",
+        );
+        assert.equal(r.title, "Baby One More Time");
+        assert.equal(r.artist, "Britney Spears");
+    });
+
+    it("歌手中文译名（含间隔号）不进 artist 字段", () => {
+        const r = splitTrailingArtist(
+            "Wish You Were Here - Pink Floyd 平克·弗洛伊德",
+        );
+        assert.ok(r);
+        assert.equal(r.title, "Wish You Were Here");
+        assert.equal(r.artist, "Pink Floyd");
+    });
+
+    it("歌名自身的无空白连字符不再被当歌手分隔符", () => {
+        assert.equal(splitTrailingArtist("Here We Go Loopty-Loo"), null);
+        assert.equal(splitTrailingArtist("T-Shirt"), null);
+        // 一侧有空白的仍是拆分信号（`Fix You- Coldplay`）
+        const r = splitTrailingArtist("Fix You- Coldplay");
+        assert.ok(r);
+        assert.equal(r.title, "Fix You");
+        assert.equal(r.artist, "Coldplay");
+    });
+
+    it("ost 拒判必须有词边界，不误伤 Almost Lover", () => {
+        assert.equal(
+            extractTrackTitle("「开口跪」Almost Lover - A Fine Frenzy 百万级装备试听【Hi-Res】")
+                .title,
+            "Almost Lover",
+        );
+        assert.equal(
+            extractTrackTitle("奥斯卡金曲！《Almost Lover》百听不厌").title,
+            "Almost Lover",
+        );
+    });
+
+    it("语料库歌手投票优先采信标题里拆出的歌手", () => {
+        const corpus = buildTitleCorpus([
+            { title: "Fix You- Coldplay", artist: "JLRS日落fm" },
+        ]);
+        const hit = resolveTitleCorpus(corpus, "Fix You");
+        assert.ok(hit);
+        assert.equal(hit.artist, "Coldplay");
+    });
+
+    it("isStaleArtistSuffixMeta 只认「歌名 - 可信歌手」的旧覆盖", () => {
+        const corpus = buildTitleCorpus([
+            { title: "Fix You", artist: "Coldplay" },
+            { title: "Leave Out All The Rest", artist: "Linkin Park" },
+        ]);
+        assert.equal(
+            isStaleArtistSuffixMeta(
+                "Fix You- Coldplay",
+                "百万级装备试听Fix You- Coldplay 酷玩【Hi-Res】",
+                "JLRS日落fm",
+                corpus,
+            ),
+            true,
+        );
+        assert.equal(
+            isStaleArtistSuffixMeta(
+                "Leave Out All The Rest - Linkin Park",
+                "Leave Out All The Rest - Linkin Park [Hi-Res无损音质]",
+                "海上渐有白云生",
+                corpus,
+            ),
+            true,
+        );
+        // 用户手改的普通标题 / 歌名自带连字符都不算脏覆盖
+        assert.equal(isStaleArtistSuffixMeta("我的备注", "原始标题", "UP主", corpus), false);
+        assert.equal(
+            isStaleArtistSuffixMeta(
+                "Here We Go Loopty-Loo",
+                "Here We Go Loopty-Loo (Album Version)",
+                "Disney",
+                corpus,
+            ),
+            false,
+        );
     });
 });

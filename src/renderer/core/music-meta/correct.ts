@@ -21,7 +21,12 @@ import {
 } from "@renderer/core/track-title";
 import {
     artistScore,
+    cleanArtist,
+    extractTrackTitle,
+    isStaleArtistSuffixMeta,
     resolveEffectiveMusic,
+    splitTrailingArtist,
+    type IEffectiveMusic,
 } from "@renderer/core/track-title/pure.ts";
 import {
     getPlayStatsSnapshot,
@@ -92,13 +97,61 @@ function analyzeAutoCorrect(musicItem: IMusic.IMusicItem): IAutoCorrectAnalysis 
     const meta = getMusicMeta(musicItem);
     const rawTitle = musicItem.title;
     const rawArtist = musicItem.artist;
-    const effective = resolveEffectiveMusic(rawTitle, rawArtist, {
-        // 显式动作强制开启；语料库与 meta 仍然照常参与
-        enabled: true,
-        metaTitle: meta?.title,
-        metaArtist: meta?.artist,
-        corpus: getTitleCorpus(),
-    });
+    const corpus = getTitleCorpus();
+    /**
+     * 旧版自动矫正可能把「歌名 - 歌手」整段写进了 meta.title（如
+     * `he Loneliness - Babyface`）。meta 优先级最高，直接再跑一次矫正会被
+     * 当成用户手改值原样返回 —— 这里识别出这类脏覆盖后，忽略 meta.title、
+     * 退回**原始标题**重新提取（用户显式设置的 meta.artist 仍然保留）。
+     */
+    const staleMetaTitle =
+        typeof meta?.title === "string" &&
+        !String(meta?.artist ?? "").trim() &&
+        isStaleArtistSuffixMeta(meta.title, rawTitle, rawArtist, corpus);
+    /**
+     * 脏覆盖的处理：用**无语料提取**从原始标题重新拿歌名与嵌入歌手，
+     * 再以覆盖层自身的拆分结果补齐歌手（例如 `《Hung Up》- Madonna` 的
+     * 歌手只在覆盖层里）。不查语料库是因为此刻语料库正是由这些旧 meta
+     * 标题构建的，拿它来判会绕回脏标题（`he Loneliness`）。
+     */
+    let effective: IEffectiveMusic;
+    if (staleMetaTitle) {
+        const rawExt = extractTrackTitle(rawTitle, null);
+        const metaSplit = splitTrailingArtist(meta?.title, corpus);
+        let title = rawExt.changed
+            ? rawExt.title
+            : metaSplit?.title || rawTitle;
+        const artist =
+            cleanArtist(rawExt.artist) ||
+            cleanArtist(metaSplit?.artist) ||
+            cleanArtist(rawArtist);
+        // 标签前缀类分支可能把 `歌名 - 歌手` 原样留下（如 `[庆典]Celebration - Madonna`），
+        // 若尾段正好就是拆出的歌手，再把歌名段单独留下。
+        const titleSplit = splitTrailingArtist(title, null);
+        if (
+            titleSplit &&
+            cleanArtist(titleSplit.artist).toLowerCase() ===
+                artist.toLowerCase()
+        ) {
+            title = titleSplit.title;
+        }
+        effective = {
+            title: String(title ?? ""),
+            artist,
+            originalTitle: String(rawTitle ?? "").trim(),
+            originalArtist: cleanArtist(rawArtist),
+            source: rawExt.changed || metaSplit ? "extract" : "raw",
+            confidence: rawExt.changed ? rawExt.confidence : 0.7,
+        };
+    } else {
+        effective = resolveEffectiveMusic(rawTitle, rawArtist, {
+            // 显式动作强制开启；语料库与 meta 仍然照常参与
+            enabled: true,
+            metaTitle: meta?.title,
+            metaArtist: meta?.artist,
+            corpus,
+        });
+    }
 
     // 噪声歌手/空歌手判定：歌名可信 + 原歌手是噪声名或空 + 语料确实没给出
     // 可信歌手 + 用户没手动改过歌手。四者同时满足即「只提取到歌曲名」：
