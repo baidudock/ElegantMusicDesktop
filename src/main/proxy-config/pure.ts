@@ -95,6 +95,13 @@ export function shouldBypassEnvProxy(_input: IProxyInput): boolean {
  *
  * 依据 2026-12-03 实测：Veee 智能模式未对音乐域名分流，全部送海外出口；
  * 而国内音乐 API 直连耗时 0.4–1.35 s，明显优于经代理。这些域名必须直连。
+ *
+ * 2026-12-23 补 `music.163.com`：网易云的搜索与歌词接口全在这个域
+ * （`/api/search/get`、`/api/cloudsearch/pc`、`/api/song/lyric`），
+ * 而音源直链在 `music.126.net`。白名单原先只有 `126.net` / `netease.com`，
+ * 于是开智能分流后音源能播、检索却被送到海外出口，被网易按 IP 分级风控
+ * 挡成 400 / code=-462 —— 表现即「搜索歌词里网易音乐总是空」。
+ * 这里用 `music.163.com` 后缀而非 `163.com` 全域，避免把邮箱等非音乐域名一并直连。
  */
 export const DOMESTIC_MUSIC_DOMAINS: ReadonlyArray<string> = [
     "qq.com",
@@ -106,6 +113,7 @@ export const DOMESTIC_MUSIC_DOMAINS: ReadonlyArray<string> = [
     "kuwo.cn",
     "126.net",
     "music.126.net",
+    "music.163.com",
     "netease.com",
     "vkeys.cn",
     "injahow.cn",
