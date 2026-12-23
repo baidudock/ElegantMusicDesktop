@@ -918,3 +918,61 @@ describe("2026-12-22 回归：歌名-歌手叠加标签 / 前缀 / 中文译名"
         );
     });
 });
+
+describe("2026-12-23 回归：双连字符 + 演唱后缀 + 曲谱尾注", () => {
+    it("B 站「歌名（译名）--歌手演唱--动态简谱」自动拆出歌名与歌手", () => {
+        const r = extractTrackTitle(
+            "Moonlight Shadow（月光之影）--Dana Winner演唱--动态简谱",
+            null,
+        );
+        assert.equal(r.title, "Moonlight Shadow");
+        assert.equal(r.artist, "Dana Winner");
+        assert.equal(r.strategy, "artistSuffix");
+    });
+
+    it("旧脏覆盖「Moonlight Shadow --Dana Winner演唱」可拆且被识别为陈旧", () => {
+        const corpus = buildTitleCorpus([
+            { title: "Moonlight Shadow", artist: "Dana Winner" },
+        ]);
+        assert.deepEqual(
+            splitTrailingArtist("Moonlight Shadow --Dana Winner演唱", corpus),
+            { title: "Moonlight Shadow", artist: "Dana Winner" },
+        );
+        assert.equal(
+            isStaleArtistSuffixMeta(
+                "Moonlight Shadow --Dana Winner演唱",
+                "Moonlight Shadow（月光之影）--Dana Winner演唱--动态简谱",
+                "scot-1988",
+                corpus,
+            ),
+            true,
+        );
+    });
+
+    it("【标签】前缀 + 演唱后缀 + 曲谱尾注仍可拆出歌手", () => {
+        const r = extractTrackTitle(
+            "【欧美金曲】Love to Be Loved by You - Marc Terenzi演唱--动态简谱",
+            null,
+        );
+        assert.equal(r.title, "Love to Be Loved by You");
+        assert.equal(r.artist, "Marc Terenzi");
+        assert.equal(r.strategy, "artistSuffix");
+    });
+
+    it("歌名自带单连字符与「歌手 - 歌名」labeled 契约不受影响", () => {
+        assert.equal(splitTrailingArtist("Here We Go Loopty-Loo"), null);
+        assert.equal(splitTrailingArtist("T-Shirt"), null);
+        const r = extractTrackTitle(
+            "【贾斯汀汀布莱克】Justin Timberlake - Cry Me A River 中英字幕",
+        );
+        assert.equal(r.strategy, "labeled");
+        assert.equal(r.title, "Justin Timberlake - Cry Me A River");
+    });
+
+    it("原唱后缀与双连字符无空白均支持", () => {
+        assert.deepEqual(
+            splitTrailingArtist("《阳光总在风雨后》--许美静原唱"),
+            { title: "《阳光总在风雨后》", artist: "许美静" },
+        );
+    });
+});

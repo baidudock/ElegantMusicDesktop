@@ -114,9 +114,11 @@ const QUOTED_RE = /[《「『]([^》」』]{1,80})[》」』]/g;
 /**
  * 连字符两侧至少要有一侧是空白，才算「歌名 - 歌手」的分隔符。
  * 无空白的 `Loopty-Loo`、`T-Shirt` 是歌名自身的连字符，不能拆。
+ * 允许连续两个连字符（`--Dana Winner演唱`）：B 站标题常用 `--` 接歌手，
+ * 第二个连字符后可以不带空白。
  */
 const TRAILING_ARTIST_RE =
-    /^(.+?)(?:\s+[-–—]\s*|[-–—]\s+)([^-–—]{1,40})$/;
+    /^(.+?)(?:\s+[-–—]{1,2}\s*|[-–—]\s+|[-–—]{2}\s*)([^-–—]{1,40})$/;
 
 /** 尾部片段看起来像歌手名的形态：纯字母/汉字/数字与空格，不含括号与标点（允许间隔号 ·） */
 const ARTIST_LIKE_RE = /^[\p{L}\p{N}][\p{L}\p{N} '’&.\-·]{0,38}$/u;
@@ -126,6 +128,18 @@ const ARTIST_LIKE_RE = /^[\p{L}\p{N}][\p{L}\p{N} '’&.\-·]{0,38}$/u;
  */
 const ARTIST_WITH_CJK_ALIAS_RE =
     /^([A-Za-z][A-Za-z0-9 .'’&-]*?)\s+[\p{Script=Han}·]{2,12}$/u;
+/**
+ * 歌手名尾随的「表演标注」：`Dana Winner演唱`、`Marc Terenzi演唱`、`许美静原唱`。
+ * 这类后缀是视频标题的演唱说明，不是歌手名的一部分；不剥会让
+ * `isNoiseArtistLike` 把整个歌手名判成噪声，进而误弹「选择歌手」。
+ */
+const ARTIST_PERFORMANCE_SUFFIX_RE =
+    /(?:演唱者|演唱|原唱|主唱|翻唱|cover(?:ed)?(?:\s+by)?|sung\s+by)\s*$/i;
+/** 歌名尾随的中文译名括号：`Moonlight Shadow（月光之影）` */
+const HEAD_CJK_TRANSLATION_RE = /\s*[(（][\p{Script=Han}·]{2,12}[)）]\s*$/u;
+/** 尾部「--动态简谱 / --简谱 / --教学」等 B 站曲谱与演示标注 */
+const TRAILING_NOTE_TAG_RE =
+    /\s*[-–—]{1,2}\s*(?:动态简谱|简谱|吉他谱|钢琴谱|乐谱|曲谱|动态歌词|歌词|字幕|教学|示范)\s*$/;
 /**
  * 直角引号作**分类标签前缀**：`「R&B经典」The Loneliness - Babyface`。
  *
@@ -300,8 +314,10 @@ export function splitTrailingArtist(
      * 先剥掉这段明确是版本描述的尾巴，让串退化回两段式再走原逻辑。
      * 判据严格（见 {@link stripTrailingVersionSegment}）：宁漏勿错。
      */
-    const strippedTail = stripTrailingVersionSegment(text, corpus);
-    const textForSplit = strippedTail ?? text;
+    // 先剥 B 站曲谱/演示尾注（如 `--动态简谱`），让串退化回两段式
+    const withoutNoteTag = text.replace(TRAILING_NOTE_TAG_RE, "").trim();
+    const strippedTail = stripTrailingVersionSegment(withoutNoteTag, corpus);
+    const textForSplit = strippedTail ?? withoutNoteTag;
     const matched = TRAILING_ARTIST_RE.exec(textForSplit);
     if (!matched) {
         return null;
@@ -323,9 +339,15 @@ export function splitTrailingArtist(
     if (!ARTIST_LIKE_RE.test(tail)) {
         return null;
     }
+    // `Dana Winner演唱` / `许美静原唱`：先剥表演标注，再剥中文译名
+    const performanceStripped = tail
+        .replace(ARTIST_PERFORMANCE_SUFFIX_RE, "")
+        .trim();
     // `Coldplay 酷玩` / `Pink Floyd 平克·弗洛伊德`：去掉尾随中文译名，只留原名
-    const aliasMatched = ARTIST_WITH_CJK_ALIAS_RE.exec(tail);
-    const artist = aliasMatched ? aliasMatched[1].trim() : tail;
+    const aliasMatched = ARTIST_WITH_CJK_ALIAS_RE.exec(performanceStripped);
+    const artist = aliasMatched
+        ? aliasMatched[1].trim()
+        : performanceStripped;
     // 尾部是明显的噪声 / 占位名 → 不拆
     const lowerTail = artist.toLowerCase();
     if (ARTIST_NOISE_WORDS.some((word) => lowerTail.includes(word))) {
@@ -359,7 +381,8 @@ export function splitTrailingArtist(
      * 语料库仍参与，但只作为**加分项**：命中时歌名/歌手用库里的规范写法
      * （由 `resolveTitleCorpus` 在上层完成），这里不再用它做准入门槛。
      */
-    return { title: head, artist };
+    // `Moonlight Shadow（月光之影）` 里的中文译名括号不是歌名主体
+    return { title: head.replace(HEAD_CJK_TRANSLATION_RE, "").trim(), artist };
 }
 
 /**
@@ -528,10 +551,34 @@ export function extractTrackTitle(
 
     // 2) 【标签】/ [标签] 前缀：去掉标签后再清一遍噪声短语
     if (LABEL_PREFIX_RE.test(working)) {
-        const withoutLabel = working.replace(LABEL_PREFIX_RE, "");
+        const withoutLabel = stripNoisePhrases(
+            working.replace(LABEL_PREFIX_RE, ""),
+        );
+        /**
+         * 标签后若还带「歌名 -- 歌手演唱--动态简谱」，歌手信息在标签之后，
+         * 继续拆；否则维持既有 labeled 行为，保留「歌手 - 歌名」连字符
+         * （如 `【贾斯汀汀布莱克】Justin Timberlake - Cry Me A River 中英字幕`）。
+         */
+        const noteStripped = withoutLabel
+            .replace(TRAILING_NOTE_TAG_RE, "")
+            .trim();
+        const lastSegment = noteStripped.split(/[-–—]{1,2}/).pop() ?? "";
+        const labeledSplit =
+            ARTIST_PERFORMANCE_SUFFIX_RE.test(lastSegment)
+                ? splitTrailingArtist(noteStripped, corpus)
+                : null;
+        if (labeledSplit) {
+            return acceptedResult(
+                originalTitle,
+                labeledSplit.title,
+                "artistSuffix",
+                0.7,
+                labeledSplit.artist,
+            );
+        }
         return acceptedResult(
             originalTitle,
-            stripNoisePhrases(withoutLabel),
+            withoutLabel,
             "labeled",
             0.8,
         );
