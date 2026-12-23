@@ -25,6 +25,11 @@ interface IMod {
     /** 安装成功返回插件 hash（供 UI 展示代码指纹）；重复安装等无新写入时返回 undefined */
     installPluginFromRemote: (url: string) => Promise<string | undefined>,
     installPluginFromLocal: (rawCode: string) => Promise<void>,
+    /** 最近一次安装的执行边界审计结果（只读，用于风险告知） */
+    getLastInstallAudit: () => Promise<{
+        level: "clean" | "warning" | "critical";
+        findings: Array<{ rule: string; level: "warning" | "critical"; label: string; count: number }>;
+    } | null>,
 }
 
 const mod = window["@shared/plugin-manager" as any] as unknown as IMod;
@@ -142,6 +147,7 @@ const PluginManager = {
     uninstallPlugin: mod.uninstallPlugin,
     installPluginFromRemote: mod.installPluginFromRemote,
     installPluginFromLocal: mod.installPluginFromLocal,
+    getLastInstallAudit: mod.getLastInstallAudit,
 };
 
 export default PluginManager;

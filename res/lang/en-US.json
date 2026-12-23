@@ -113,7 +113,8 @@
     "importing_media": "Importing",
     "placeholder_import_music_item": "Enter {{plugin}} song link",
     "import_failed": "Import Failed",
-    "placeholder_import_music_sheet": "Enter {{plugin}} playlist link"
+    "placeholder_import_music_sheet": "Enter {{plugin}} playlist link",
+    "escape_audit_warning": "Security notice: this plugin uses execution-boundary escape ({{rules}}) and can gain full Node privileges in the main process. Install only plugins from trusted sources."
   },
   "local_music_page": {
     "local_music": "Local Music",

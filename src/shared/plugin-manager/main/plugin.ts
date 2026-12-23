@@ -13,6 +13,10 @@ import AppConfig from "@shared/app-config/main";
 import pluginStorage from "@shared/plugin-manager/main/polyfill/storage";
 import logger from "@shared/logger/main";
 import { getSourceHealth } from "@main/source-health/index.ts";
+import {
+    auditPluginEscapeRisk,
+    type IEscapeAuditResult,
+} from "./escape-audit.pure.ts";
 
 axios.defaults.timeout = 15000;
 
@@ -79,6 +83,8 @@ export class Plugin {
     public path: string;
     /** 插件方法 */
     public methods: PluginMethods;
+    /** 执行边界风险审计结果（只告知、不阻断；见 escape-audit.pure.ts） */
+    public escapeAudit: IEscapeAuditResult = { level: "clean", findings: [] };
 
     constructor(
         funcCode: string | (() => IPlugin.IPluginInstance),
@@ -195,6 +201,26 @@ export class Plugin {
             }
         }
         _module.loaded = true;
+
+        // 执行边界风险审计（2026-12-23）：只记录与告知，不拒绝执行。
+        // 真实样本（PlaylistOut）已依赖 Function() 逃逸读取本地歌单，
+        // 直接拦截会破坏现网功能；根本收口需进程隔离 + 受控能力通道。
+        if (typeof funcCode === "string") {
+            this.escapeAudit = auditPluginEscapeRisk(funcCode);
+            if (this.escapeAudit.level !== "clean") {
+                logger.logInfo("[plugin][escape-audit] 插件含执行边界逃逸特征", {
+                    name: this.name,
+                    path: pluginPath,
+                    hash: this.hash,
+                    level: this.escapeAudit.level,
+                    rules: this.escapeAudit.findings.map((f) => ({
+                        rule: f.rule,
+                        count: f.count,
+                        label: f.label,
+                    })),
+                });
+            }
+        }
 
         // 放在最后
         this.methods = new PluginMethods(this);

@@ -25,6 +25,7 @@ import {
     resolveReusableHash,
     shouldIncludePlugin,
 } from "./pure";
+import type { IEscapeAuditResult } from "./escape-audit.pure.ts";
 
 const axios = _axios.create({
     httpsAgent: new https.Agent({
@@ -52,6 +53,9 @@ interface ICallPluginMethodParams<
 
 class PluginManager {
     private clonedPlugins: IPlugin.IPluginDelegate[] = [];
+
+    /** 最近一次安装的执行边界审计结果（供 UI 在安装成功后告知风险） */
+    public lastInstallAudit: IEscapeAuditResult | null = null;
 
     private inited = false;
 
@@ -135,6 +139,10 @@ class PluginManager {
 
         ipcMain.handle("@shared/plugin-manager/install-plugin-remote", async (_, urlLike) => {
             return await this.installPluginFromRemoteUrl(urlLike);
+        });
+
+        ipcMain.handle("@shared/plugin-manager/last-install-audit", () => {
+            return this.lastInstallAudit;
         });
 
         ipcMain.handle("@shared/plugin-manager/install-plugin-local", async (_, urlLike) => {
@@ -239,6 +247,9 @@ class PluginManager {
     ): Promise<string | undefined> {
         const plugins = this.plugins;
         const plugin = new Plugin(funcCode, "");
+        // 保存本次安装的执行边界审计结果（Plugin 构造时已写日志）；
+        // 只告知、不阻断，保持既有安装流程与返回值不变。
+        this.lastInstallAudit = plugin.escapeAudit;
 
         // 解析失败的插件直接拒掉 —— 不写盘、不进列表
         const rejection = decideInstallAcceptance(

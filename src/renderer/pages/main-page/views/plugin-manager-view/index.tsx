@@ -88,6 +88,24 @@ export default function PluginManagerView() {
                                         }`,
                                     );
                                     hideModal();
+                                    // 执行边界风险告知（2026-12-23）：只提示不阻断，
+                                    // 见 docs/review-2026-12-16.md §1.1 与 escape-audit.pure.ts
+                                    PluginManager.getLastInstallAudit()
+                                        .then((audit) => {
+                                            if (audit && audit.level !== "clean") {
+                                                toast.warn(
+                                                    t(
+                                                        "plugin_management_page.escape_audit_warning",
+                                                        {
+                                                            rules: audit.findings
+                                                                .map((f) => f.rule)
+                                                                .join(", "),
+                                                        },
+                                                    ),
+                                                );
+                                            }
+                                        })
+                                        .catch(() => undefined);
                                 },
                                 onPromiseRejected(e) {
                                     toast.warn(

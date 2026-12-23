@@ -56,6 +56,10 @@ async function installPluginFromLocal(url: string) {
     return await ipcRenderer.invoke("@shared/plugin-manager/install-plugin-local", url);
 }
 
+async function getLastInstallAudit() {
+    return await ipcRenderer.invoke("@shared/plugin-manager/last-install-audit");
+}
+
 const mod = {
     onPluginUpdated,
     callPluginMethod,
@@ -64,6 +68,7 @@ const mod = {
     updateAllPlugins,
     installPluginFromLocal,
     installPluginFromRemote,
+    getLastInstallAudit,
 };
 
 contextBridge.exposeInMainWorld("@shared/plugin-manager", mod);
