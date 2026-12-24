@@ -23,8 +23,24 @@ const config: ForgeConfig = {
       },
     ],
   },
-  // 空数组 = 跳过所有原生模块重编译：better-sqlite3 / sharp 直接用预编译的 .node
-  rebuildConfig: { onlyModules: [] },
+  /**
+   * 原生模块重编译范围。
+   *
+   * 2026-12-24（Electron 升级阶段 1）：从 `onlyModules: []` 改为只重编译 better-sqlite3。
+   *
+   * - 改之前：空数组 = 跳过全部重编译，better-sqlite3 沿用与旧 Electron 绑死的二进制，
+   *   升级 Electron 即崩（歌单库 / 备份 / 本地音乐三条链路）。
+   * - 改之后：打包时由 @electron/rebuild 自动走 prebuild-install 路径，
+   *   下载与目标 Electron 版本 ABI 匹配的预编译包（Electron 25.3.0 = ABI 116）。
+   *   预编译包存在时**不进 node-gyp**，因此本机无需 MSVC C++ 工具链。
+   *
+   * 版本约束：better-sqlite3 必须锁在带 `electron-v116` 资产的版本上。
+   *   - 12.1.1 的 Electron 预编译包从 v121 起，**无 v116** → 会 fallback 到 node-gyp → 本机缺 MSVC 会失败；
+   *   - 11.10.0 提供 v116/v118/v119/v121…，且无 engines 限制，可覆盖 Electron 25~27+。
+   *
+   * sharp 是 Node-API 模块（napi_versions:[7]），与 Electron ABI 无关，无需重编译。
+   */
+  rebuildConfig: { onlyModules: ["better-sqlite3"] },
   makers: [
     // new MakerSquirrel({
     //   exe: "MusicFree",

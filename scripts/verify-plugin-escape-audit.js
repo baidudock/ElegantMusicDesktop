@@ -26,10 +26,40 @@ const { assert, finalize } = reporter;
 const repoRoot = H.repoRoot;
 const debugPort = Number(args.port || process.env.MUSICFREE_DEBUG_PORT || 9225);
 const appPath = path.resolve(repoRoot, "release/portable/MusicFree.exe");
-const playlistOutPath = path.resolve(
-    repoRoot,
-    "release/portable/portable/userData/musicfree-plugins/K6sFXJk3NHdJ4cH9lxom_.js",
-);
+
+/**
+ * 定位 PlaylistOut 的本地插件文件。
+ *
+ * 插件文件名是内容哈希（更新即改名），不能写死 —— 12-23 该插件更新后
+ * 文件名从 K6sFXJk… 变成 XvJn9Q5…，写死会让验收脚本假阴性。
+ * 改为按内容特征识别：含 PlaylistOut 标记且命中逃逸特征。
+ */
+function findPlaylistOut() {
+    const dir = path.resolve(
+        repoRoot,
+        "release/portable/portable/userData/musicfree-plugins",
+    );
+    if (!fs.existsSync(dir)) {
+        return null;
+    }
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith(".js"));
+    // 优先按内容标记精确匹配
+    const marked = files.filter((f) => {
+        const s = fs.readFileSync(path.join(dir, f), "utf8");
+        return s.includes("PlaylistOut") || s.includes("__PLAYLISTOUT_MOCK_ELECTRON__");
+    });
+    if (marked.length) {
+        return path.join(dir, marked[0]);
+    }
+    // 兜底：任何命中逃逸特征的插件
+    const escaped = files.filter((f) => {
+        const s = fs.readFileSync(path.join(dir, f), "utf8");
+        return /mainModule|new Function\(/.test(s);
+    });
+    return escaped.length ? path.join(dir, escaped[0]) : null;
+}
+
+const playlistOutPath = findPlaylistOut();
 
 async function main() {
     // 7. 三语 i18n 静态检查（Node 侧）
