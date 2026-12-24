@@ -647,6 +647,31 @@ const server = http.createServer(async (req, res) => {
             } catch (e: any) {
                 probe.kugouUaErr = String(e?.message || e);
             }
+            const variants: Record<string, Record<string, string>> = {
+                curlLike: { "user-agent": "curl/8.0.1", accept: "*/*" },
+                noAcceptEncoding: { "accept-encoding": "identity" },
+                slashAccept: { accept: "*/*" },
+                chromeNoBr: {
+                    "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+                    accept: "*/*",
+                    "accept-encoding": "identity",
+                },
+            };
+            probe.variants = {};
+            for (const [name, headers] of Object.entries(variants)) {
+                try {
+                    const rv = await axios.get("https://songsearch.kugou.com/song_search_v2", {
+                        params: kugouFull, headers, timeout: 15000,
+                    });
+                    probe.variants[name] = {
+                        lists: rv.data?.data?.lists?.length,
+                        errCode: rv.data?.error_code,
+                        size: JSON.stringify(rv.data || {}).length,
+                    };
+                } catch (e: any) {
+                    probe.variants[name] = { err: String(e?.message || e) };
+                }
+            }
             try {
                 const r2 = await axios.get("https://c.y.qq.com/soso/fcgi-bin/client_search_cp", {
                     params: { p: 1, n: 3, w: "晴天", format: "json" },
