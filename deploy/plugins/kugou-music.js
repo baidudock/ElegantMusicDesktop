@@ -180,6 +180,17 @@ async function getJson(url, params, options) {
         return data;
     } catch (e) {
         const via = await fallback();
+        try {
+            globalThis.__diag = {
+                err: String((e && e.message) || e),
+                viaOk: via ? true : false,
+                viaType: typeof via,
+            };
+            if (via && typeof via === 'object') {
+                globalThis.__diag.viaKeys = Object.keys(via).join(',');
+                globalThis.__diag.viaLists = via?.data?.lists?.length;
+            }
+        } catch (e2) {}
         if (via !== null && via !== undefined) {
             return via;
         }
