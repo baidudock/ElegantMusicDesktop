@@ -231,9 +231,17 @@ async function fetchViaServerProxy(url, params, headers) {
     }
     try {
         const full = withParams(url, params);
+        const proxyHeaders = Object.assign({}, headers || {});
+        try {
+            const extra = env && typeof env.getClientProxyHeaders === 'function'
+                ? env.getClientProxyHeaders() : null;
+            if (extra && typeof extra === 'object') {
+                Object.assign(proxyHeaders, extra);
+            }
+        } catch (e) {}
         const res = await fetch(
             'http://127.0.0.1:' + port + '/api/proxy?url=' + encodeURIComponent(full) +
-                '&method=GET&headers=' + encodeURIComponent(JSON.stringify(headers || {})),
+                '&method=GET&headers=' + encodeURIComponent(JSON.stringify(proxyHeaders)),
         );
         if (!res.ok) {
             return { ok: false, reason: 'status-' + res.status };

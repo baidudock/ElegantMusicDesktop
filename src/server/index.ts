@@ -28,6 +28,7 @@ import {
 } from "./relay.ts";
 import { readBody, sendJson } from "./http-util";
 import { decidePluginFileAction } from "./seed-plugins.pure.ts";
+import { getClientContext, withClientContext } from "./client-context.ts";
 import { LibraryStore } from "./library/store";
 import { handleLibraryRequest } from "./library/routes";
 import {
@@ -54,6 +55,12 @@ const host = process.env.HOST || "0.0.0.0";
  * 但服务端自带的转发口能拿到结果，插件拿这个端口就能改走转发口。
  */
 process.env.MUSICFREE_WEB_SERVER_PORT = String(port);
+
+/**
+ * 把「读取当前请求链客户端 IP 头」的能力交给插件运行环境。
+ * 插件走服务端代理兜底时带上这些头，绕过国内音源对海外机房 IP 的静默风控。
+ */
+(globalThis as any).__musicfreeGetClientProxyHeaders = getClientContext;
 
 /** 前端构建产物目录 */
 const webRoot = path.resolve(
@@ -399,14 +406,16 @@ const server = http.createServer(async (req, res) => {
                  * 在取源失败时接管并跨平台兜底换源 —— 绕过 handler 表，
                  * 这条兜底链就断了（表现为「某些歌永远播不出来」）。
                  */
-                const result = await ipcRenderer.invoke(
-                    "@shared/plugin-manager/call-plugin-method",
-                    {
-                        hash,
-                        platform,
-                        method,
-                        args: args ?? [],
-                    },
+                const result = await withClientContext(req.headers, () =>
+                    ipcRenderer.invoke(
+                        "@shared/plugin-manager/call-plugin-method",
+                        {
+                            hash,
+                            platform,
+                            method,
+                            args: args ?? [],
+                        },
+                    ),
                 );
                 /**
                  * 服务端在海外，网易云 / 酷狗这些平台会直接风控掉
@@ -592,170 +601,6 @@ const server = http.createServer(async (req, res) => {
                 res.writeHead(404);
                 res.end("Not Found");
             }
-            return;
-        }
-
-        /* 临时诊断端点（排查完即删） */
-        if (pathname === "/api/diag") {
-            const axios = (await import("axios")).default;
-            const probe: any = {};
-            try {
-                const r = await axios.get("https://songsearch.kugou.com/song_search_v2", {
-                    params: { keyword: "晴天", page: 1, pagesize: 5 },
-                    timeout: 15000,
-                });
-                probe.kugouStatus = r.status;
-                probe.kugouLists = r.data?.data?.lists?.length;
-                probe.kugouKeys = Object.keys(r.data || {}).join(",");
-            } catch (e: any) {
-                probe.kugouErr = String(e?.message || e);
-                probe.kugouResp = String(e?.response?.data || "").slice(0, 120);
-                probe.kugouCode = e?.response?.status;
-            }
-            // 逐组加参数，找出触发失败的那一组
-            const kugouFull = {
-                keyword: "晴天", page: 1, pagesize: 30, platform: "WebFilter",
-                userid: 0, clientver: 2000, iscorrection: 1, privilege_filter: 0,
-                area_code: 1, filter: 10,
-            };
-            try {
-                const rf = await axios.get("https://songsearch.kugou.com/song_search_v2", {
-                    params: kugouFull, timeout: 15000,
-                });
-                probe.kugouFullStatus = rf.status;
-                probe.kugouFullLists = rf.data?.data?.lists?.length;
-                probe.kugouFullErrCode = rf.data?.error_code;
-                probe.kugouFullErrMsg = rf.data?.error_msg;
-                probe.kugouFullRaw = JSON.stringify(rf.data || {}).slice(0, 300);
-                probe.kugouFullStatusField = rf.data?.status;
-            } catch (e: any) {
-                probe.kugouFullErr = String(e?.message || e);
-                probe.kugouFullCode = e?.response?.status;
-                probe.kugouFullResp = String(e?.response?.data || "").slice(0, 150);
-            }
-            try {
-                const ru = await axios.get("https://songsearch.kugou.com/song_search_v2", {
-                    params: kugouFull,
-                    headers: {
-                        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-                        "referer": "https://www.kugou.com/",
-                    },
-                    timeout: 15000,
-                });
-                probe.kugouUaStatus = ru.status;
-                probe.kugouUaLists = ru.data?.data?.lists?.length;
-                probe.kugouUaErrCode = ru.data?.error_code;
-                probe.kugouUaErrMsg = ru.data?.error_msg;
-            } catch (e: any) {
-                probe.kugouUaErr = String(e?.message || e);
-            }
-            const variants: Record<string, Record<string, string>> = {
-                curlLike: { "user-agent": "curl/8.0.1", accept: "*/*" },
-                noAcceptEncoding: { "accept-encoding": "identity" },
-                slashAccept: { accept: "*/*" },
-                chromeNoBr: {
-                    "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-                    accept: "*/*",
-                    "accept-encoding": "identity",
-                },
-            };
-            probe.variants = {};
-            for (const [name, headers] of Object.entries(variants)) {
-                try {
-                    const rv = await axios.get("https://songsearch.kugou.com/song_search_v2", {
-                        params: kugouFull, headers, timeout: 15000,
-                    });
-                    probe.variants[name] = {
-                        lists: rv.data?.data?.lists?.length,
-                        errCode: rv.data?.error_code,
-                        size: JSON.stringify(rv.data || {}).length,
-                    };
-                } catch (e: any) {
-                    probe.variants[name] = { err: String(e?.message || e) };
-                }
-            }
-            probe.envProxy = {
-                HTTP_PROXY: process.env.HTTP_PROXY ? "SET" : null,
-                HTTPS_PROXY: process.env.HTTPS_PROXY ? "SET" : null,
-                http_proxy: process.env.http_proxy ? "SET" : null,
-                https_proxy: process.env.https_proxy ? "SET" : null,
-                NO_PROXY: process.env.NO_PROXY ? "SET" : null,
-            };
-            // 用与 /api/proxy 完全相同的 https.request 方式直连
-            const httpsMod = await import("node:https");
-            const { URL } = await import("node:url");
-            const target = new URL("https://songsearch.kugou.com/song_search_v2?" + new URLSearchParams(kugouFull as any).toString());
-            probe.inboundHeaderKeys = Object.keys(req.headers);
-            probe.inboundClientIpHeaders = {
-                "cf-connecting-ip": req.headers["cf-connecting-ip"] || null,
-                "x-forwarded-for": req.headers["x-forwarded-for"] || null,
-                "x-real-ip": req.headers["x-real-ip"] || null,
-            };
-            try {
-                const fwd: Record<string, string> = {};
-                for (const k of ["cf-connecting-ip", "x-forwarded-for", "x-real-ip", "cf-ipcountry", "user-agent", "accept"]) {
-                    const v = req.headers[k];
-                    if (typeof v === "string") fwd[k] = v;
-                }
-                const loopUrl2 = `http://127.0.0.1:${port}/api/proxy?url=${encodeURIComponent(target.toString())}`;
-                const rl2 = await axios.get(loopUrl2, { headers: fwd, timeout: 15000 });
-                probe.loopbackWithClientHeaders = {
-                    lists: rl2.data?.data?.lists?.length,
-                    size: JSON.stringify(rl2.data || {}).length,
-                };
-            } catch (e: any) {
-                probe.loopbackWithClientHeaders = { err: String(e?.message || e) };
-            }
-            probe.raw = await new Promise<any>((resolve) => {
-                const req = httpsMod.request(target, {
-                    method: "GET",
-                    headers: { host: target.host, accept: "*/*", "user-agent": "curl/8.0.1" },
-                    servername: target.hostname,
-                    timeout: 15000,
-                }, (resp) => {
-                    let body = "";
-                    resp.on("data", (c) => (body += c));
-                    resp.on("end", () => {
-                        try {
-                            const j = JSON.parse(body);
-                            resolve({ status: resp.statusCode, lists: j?.data?.lists?.length, size: body.length, errCode: j?.error_code });
-                        } catch {
-                            resolve({ status: resp.statusCode, size: body.length, head: body.slice(0, 100) }); 
-                        }
-                    });
-                });
-                req.on("error", (e) => resolve({ err: e.message }));
-                req.on("timeout", () => {
-                    req.destroy(); resolve({ err: "timeout" }); 
-                });
-                req.end();
-            });
-            // 走本服务自己的 /api/proxy（与插件兜底完全同一条路径）
-            try {
-                const loopUrl = `http://127.0.0.1:${port}/api/proxy?url=${encodeURIComponent(target.toString())}`;
-                const rl = await axios.get(loopUrl, { timeout: 15000 });
-                probe.loopback = {
-                    status: rl.status,
-                    lists: rl.data?.data?.lists?.length,
-                    size: JSON.stringify(rl.data || {}).length,
-                    head: typeof rl.data === "string" ? rl.data.slice(0, 100) : null,
-                };
-            } catch (e: any) {
-                probe.loopback = { err: String(e?.message || e), code: e?.response?.status };
-            }
-            try {
-                const r2 = await axios.get("https://c.y.qq.com/soso/fcgi-bin/client_search_cp", {
-                    params: { p: 1, n: 3, w: "晴天", format: "json" },
-                    timeout: 15000,
-                });
-                probe.qqStatus = r2.status;
-                probe.qqList = r2.data?.data?.song?.list?.length;
-            } catch (e: any) {
-                probe.qqErr = String(e?.message || e);
-                probe.qqResp = String(e?.response?.data || "").slice(0, 120);
-                probe.qqCode = e?.response?.status;
-            }
-            sendJson(res, probe);
             return;
         }
 

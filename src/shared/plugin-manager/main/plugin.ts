@@ -118,6 +118,17 @@ export class Plugin {
                      */
                     webServerPort: process.env.MUSICFREE_WEB_SERVER_PORT || "",
                     /**
+                     * 网页服务端场景：当前请求链的访问者 IP 头。
+                     * 插件直连被风控后改走 /api/proxy 时带上，
+                     * 避免服务端机房 IP 被国内音源静默返回空列表。
+                     * 桌面版没有这个注入，调用方返回空对象。
+                     */
+                    getClientProxyHeaders: () => {
+                        const getter = (globalThis as any)
+                            .__musicfreeGetClientProxyHeaders;
+                        return typeof getter === "function" ? getter() : {};
+                    },
+                    /**
                      * 音源健康状态（2026-12-03 新增）。
                      *
                      * 取链上游（vkeys / 酷我 openapi）经常单方面失效，插件可据此
