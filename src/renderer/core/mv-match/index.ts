@@ -194,7 +194,7 @@ export interface IMvMatchBridge {
     boundMv(musicItem: IMusic.IMusicItem): IMusic.IMusicItem | null;
     /** 仅供 CDP 验收：清除绑定，回到未匹配状态 */
     clearMv(musicItem: IMusic.IMusicItem): Promise<void>;
-    /** 入口文案，用于核对三语资源落地 */
+    /** 入口文案，用于核对三语资源落地（整合后为「搜索 MV」） */
     menuLabel(): string;
 }
 
@@ -214,7 +214,7 @@ export function installMvMatchBridge(): boolean {
         boundMv: (musicItem) => getMusicMv(musicItem),
         clearMv: (musicItem) => clearMusicMv(musicItem),
         menuLabel: () =>
-            i18n.t("music_list_context_menu.auto_match_mv") as string,
+            i18n.t("music_list_context_menu.search_mv") as string,
     };
     Object.defineProperty(root, MV_MATCH_BRIDGE, {
         value: Object.freeze(api),

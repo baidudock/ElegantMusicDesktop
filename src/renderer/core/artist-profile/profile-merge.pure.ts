@@ -567,3 +567,30 @@ export function mergeSongProfile(input: {
         },
     };
 }
+
+/**
+ * 合并结果里是否真的有可用资料。
+ *
+ * 供「MB 身份没命中 → 降级走 iTunes / Last.fm 兜底」判定：
+ * 兜底也没拿到任何字段时，UI 才显示「未匹配到这首歌」。
+ */
+export function hasSongProfileData(
+    profile?: Pick<ISongProfile, "background" | "year" | "writers" | "genres" | "availability"> | null,
+): boolean {
+    if (!profile) {
+        return false;
+    }
+    const a = profile.availability;
+    return Boolean(
+        a?.musicbrainz ||
+            a?.theaudiodb ||
+            a?.lastfm ||
+            a?.itunes ||
+            a?.baike ||
+            a?.wikipedia ||
+            profile.background?.value ||
+            profile.year ||
+            profile.writers?.length ||
+            profile.genres?.length,
+    );
+}

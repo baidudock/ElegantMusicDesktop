@@ -52,7 +52,7 @@ import {
 } from "@/renderer/core/music-meta";
 import { autoCorrectMusicMeta } from "@/renderer/core/music-meta/correct";
 import { recognizeArtistForItems } from "@/renderer/core/music-meta/artist-recognition";
-import { runAutoMatchMv } from "@renderer/core/mv-match/run";
+import { handleSearchMv } from "@renderer/core/mv-match/entry";
 import {
     getDisplayDuration,
     normalizeDuration,
@@ -260,17 +260,7 @@ export function showMusicContextMenu(
             icon: "film",
             show: !isArray && !isLocalMusic(musicItems),
             onClick() {
-                showModal("MusicVideoSearch", {
-                    musicItem: musicItems as IMusic.IMusicItem,
-                });
-            },
-        },
-        {
-            title: i18n.t("music_list_context_menu.auto_match_mv"),
-            icon: "sparkles",
-            show: !isArray && !isLocalMusic(musicItems),
-            onClick() {
-                void runAutoMatchMv(musicItems as IMusic.IMusicItem);
+                void handleSearchMv(musicItems as IMusic.IMusicItem);
             },
         },
         {

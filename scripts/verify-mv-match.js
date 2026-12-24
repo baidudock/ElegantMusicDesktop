@@ -149,7 +149,7 @@ async function main() {
         await waitFor(evaluate, `!!globalThis.${bridge}`, 30000);
 
         const label = await evaluate(`${bridge}.menuLabel()`);
-        assert("入口文案三语资源落地", label === "自动匹配 MV", label);
+        assert("入口文案三语资源落地", label === "搜索 MV", label);
 
         // 1) 纯评分契约
         const goodScore = await evaluate(

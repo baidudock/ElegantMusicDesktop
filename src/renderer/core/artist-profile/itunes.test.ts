@@ -148,4 +148,32 @@ describe("searchTrack", () => {
         };
         assert.equal(await searchTrack(failing, "x"), null);
     });
+
+    it("跳过模糊错配，取首个通过歌名+歌手校验的曲目", async () => {
+        const { get } = makeGet({
+            "search?": {
+                results: [
+                    { trackName: "Fix You", artistName: "Some Other Singer" },
+                    { trackName: "Fix You", artistName: "Coldplay" },
+                ],
+            },
+        });
+        const track = await searchTrack(get, "Fix You", { artist: "Coldplay" });
+        assert.equal(track?.artistName, "Coldplay");
+    });
+
+    it("全部错配时返回 null，不采纳首个模糊结果", async () => {
+        const { get } = makeGet({
+            "search?": {
+                results: [
+                    { trackName: "Fix You", artistName: "Some Other Singer" },
+                    { trackName: "Yellow", artistName: "Coldplay" },
+                ],
+            },
+        });
+        assert.equal(
+            await searchTrack(get, "Fix You", { artist: "Coldplay" }),
+            null,
+        );
+    });
 });

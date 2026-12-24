@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
     cleanWikiText,
     earliestDate,
+    hasSongProfileData,
     mergeArtistProfile,
     mergeSongProfile,
     parseCount,
@@ -172,5 +173,22 @@ describe("mergeSongProfile：三源合并与裁决", () => {
         const profile = mergeSongProfile({ mb: { id: "x", title: "T" } });
         assert.equal(profile.awards.available, false);
         assert.ok(profile.awards.note.length > 0);
+    });
+
+    it("hasSongProfileData：空档案判 false，任一源命中判 true", () => {
+        assert.equal(hasSongProfileData(null), false);
+        assert.equal(hasSongProfileData(mergeSongProfile({})), false);
+        assert.equal(
+            hasSongProfileData(
+                mergeSongProfile({ itunes: { trackName: "Fix You", artistName: "Coldplay" } }),
+            ),
+            true,
+        );
+        assert.equal(
+            hasSongProfileData(
+                mergeSongProfile({ lastfm: { name: "Fix You", wiki: { summary: "背景" } } }),
+            ),
+            true,
+        );
     });
 });

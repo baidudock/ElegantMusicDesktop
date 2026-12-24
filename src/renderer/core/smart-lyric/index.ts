@@ -88,6 +88,18 @@ const compoundQueryPattern = /^[^\s]{1,20}(\s+[^\s]{1,20})+$/;
 /** 同时检查多少个候选的歌词 */
 const lyricCheckConcurrency = 4;
 
+/**
+ * 本轮流程内候选歌词的探测结果缓存：候选对象 -> 实际提供歌词的来源与歌词本体。
+ *
+ * 早停确认（hasGoodCandidate）、候选复查（checkCandidateLyrics）与正式采用
+ * 共用这一份，避免对同一候选反复调插件 getLyric。用 WeakMap 绑定候选对象
+ * 生命周期，只在内存中传递，不跨轮次、不写盘。
+ */
+const lyricProbeCache = new WeakMap<
+    ISmartLyricCandidate,
+    { source: ISmartLyricCandidate | null; lyric: ILyric.ILyricSource | null }
+>();
+
 function delay(ms: number) {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -266,15 +278,6 @@ export async function searchLyricCandidates(
     const collected = new Map<string, ISmartLyricCandidate>();
     const stopWhenScore = options?.stopWhenScore;
     const goodScore = stopWhenScore ?? defaultGoodScore;
-    // 提前结束时需要确认候选真的有歌词，同一个候选只查一次
-    const lyricChecked = new Map<string, boolean>();
-    const hasLyricCached = async (candidate: ISmartLyricCandidate) => {
-        const key = getCandidateKey(candidate);
-        if (!lyricChecked.has(key)) {
-            lyricChecked.set(key, !!(await pickLyricSource(candidate)));
-        }
-        return lyricChecked.get(key) ?? false;
-    };
 
     /** 被风控的插件先跳过，等恢复了再用 */
     const limitedUntil = new Map<string, number>();
@@ -325,7 +328,8 @@ export async function searchLyricCandidates(
             .slice(0, goodCandidateCheckCount);
         const flags = await Promise.all(
             best.map(async (it) => {
-                if (!(await hasLyricCached(it))) {
+                // pickLyricSource 走共用探测缓存，复查阶段不会重复请求
+                if (!(await pickLyricSource(it))) {
                     return false;
                 }
                 // pickLyricSource 在取歌词时已替候选标好 bilingual，直接用
@@ -448,6 +452,10 @@ export async function hasLyric(candidate: ISmartLyricCandidate): Promise<boolean
 
 /** 某个来源能否取到歌词 */
 async function fetchLyric(candidate: ISmartLyricCandidate) {
+    // 探测阶段已经取到过这份歌词，直接复用，不再发插件 getLyric
+    if (candidate.lyricSource) {
+        return candidate.lyricSource;
+    }
     try {
         const plugin = PluginManager.getPluginByHash(candidate.pluginHash);
         if (!plugin) {
@@ -477,6 +485,10 @@ async function fetchLyric(candidate: ISmartLyricCandidate) {
 async function pickLyricSource(
     candidate: ISmartLyricCandidate,
 ): Promise<ISmartLyricCandidate | null> {
+    const cached = lyricProbeCache.get(candidate);
+    if (cached) {
+        return cached.source;
+    }
     for (const source of [candidate, ...(candidate.alternates ?? [])]) {
         const lyric = await fetchLyric(source);
         if (!lyric) {
@@ -489,8 +501,12 @@ async function pickLyricSource(
         // 歌词已经取到了，留在本轮匹配里复用：
         // 避免「探测是否带歌词」和「真正采用」对同一候选重复调插件 getLyric
         candidate.lyricSource = lyric;
+        source.lyricSource = lyric;
+        lyricProbeCache.set(candidate, { source, lyric });
         return source;
     }
+    // 同样缓存「无歌词」，避免复查阶段对空候选重发请求
+    lyricProbeCache.set(candidate, { source: null, lyric: null });
     return null;
 }
 

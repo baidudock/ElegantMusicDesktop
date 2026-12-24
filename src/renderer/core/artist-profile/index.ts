@@ -52,6 +52,7 @@ import {
 } from "./profile-cache.ts";
 import { artistCacheKey, songCacheKey } from "./profile-cache.pure.ts";
 import { buildQueryNameCandidates } from "./query-name.pure.ts";
+import { buildSearchKey } from "@renderer/core/search-key/pure.ts";
 import { searchArtist, searchTrack, type ItunesGet } from "./itunes.ts";
 import { lookupArtistByBaike, type BaikeGet } from "./baike.ts";
 import { lookupWikiSummary, type WikiGet } from "./wikipedia.ts";
@@ -275,7 +276,12 @@ export async function buildSongProfile(input: {
     const adbKey = readAdbKey();
     const lfmKey = readLastFmKey();
 
-    const songNameCandidates = buildQueryNameCandidates(input.title);
+    // 先走统一搜索键清洗：标题带「(Live版)」「--动态简谱」「歌名 - 歌手」时，
+    // 原样拿去 iTunes 搜基本 0 条；清洗后再拆括号生成候选名。
+    const cleanTitle =
+        buildSearchKey({ title: input.title, artist: input.artist }).title ||
+        input.title;
+    const songNameCandidates = buildQueryNameCandidates(cleanTitle);
 
     /** 按候选名依次尝试，命中即停 */
     const tryByCandidates = async <T>(
@@ -291,9 +297,10 @@ export async function buildSongProfile(input: {
     };
 
     // iTunes 曲目搜索：中文歌曲的兜底（实测 MB / ADB 对中文曲目覆盖差）
-    const itunesTask = input.title
+    // 同时带上歌手供相似度校验，避免模糊匹配采纳错歌。
+    const itunesTask = cleanTitle
         ? tryByCandidates<IItunesTrackRaw>((candidate) =>
-            searchTrack(itunesGet, candidate),
+            searchTrack(itunesGet, candidate, { artist: input.artist }),
         )
         : Promise.resolve(undefined);
 
@@ -311,7 +318,7 @@ export async function buildSongProfile(input: {
                 getTrackInfo(lfmGet, lfmKey, {
                     mbid: recordingMbid || undefined,
                     artist: input.artist,
-                    track: input.title,
+                    track: cleanTitle || input.title,
                 }),
             )
             : Promise.resolve(undefined),

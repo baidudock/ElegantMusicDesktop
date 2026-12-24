@@ -267,3 +267,52 @@ export function isUpOwnerNameLike(name: unknown): boolean {
 
     return false;
 }
+
+/* ------------------------------------------------------------------ *
+ * 判定三：iTunes 曲目结果是否与查询的「歌名 + 歌手」是同一首
+ * ------------------------------------------------------------------ */
+
+/** 有可信歌手时，曲目标题相似度下限 */
+export const TRACK_TITLE_MATCH_THRESHOLD = 0.6;
+/** 歌手缺失或为 UP 主噪声时，只按标题采纳所需的更严下限 */
+export const TRACK_TITLE_STRICT_THRESHOLD = 0.75;
+
+/** iTunes 曲目结果中参与校验的字段 */
+export interface ITrackMatchCandidate {
+    trackName?: unknown;
+    artistName?: unknown;
+}
+
+/**
+ * iTunes 曲目结果是否可信（可安全采纳）。
+ *
+ * `searchTrack` 原本只取 `results[0]` 且零校验，模糊匹配容易采纳错歌。
+ * - 有可信歌手：标题相似 + 歌手匹配（`isArtistNameMatch`）；
+ * - 歌手为空或为 UP 主噪声：仅按更严格的标题相似度放行，
+ *   宁可不展示，也不展示「蚂蚁同学们」这类错配。
+ */
+export function isItunesTrackMatch(
+    queryTitle: unknown,
+    queryArtist: unknown,
+    result?: ITrackMatchCandidate | null,
+): boolean {
+    const query = normalize(queryTitle);
+    const gotTitle = normalize(result?.trackName);
+    if (!query || !gotTitle) {
+        return false;
+    }
+    const similar = diceCoefficient(query, gotTitle);
+    const titleOk =
+        gotTitle === query ||
+        gotTitle.includes(query) ||
+        query.includes(gotTitle) ||
+        similar >= TRACK_TITLE_MATCH_THRESHOLD;
+    if (!titleOk) {
+        return false;
+    }
+    const artist = typeof queryArtist === "string" ? queryArtist.trim() : "";
+    if (artist && !isUpOwnerNameLike(artist)) {
+        return isArtistNameMatch(result?.artistName, artist);
+    }
+    return gotTitle === query || similar >= TRACK_TITLE_STRICT_THRESHOLD;
+}

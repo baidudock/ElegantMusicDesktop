@@ -21,6 +21,9 @@ import {
 } from "@renderer/core/artist-profile";
 import { identifyLocalTrack } from "@renderer/core/music-identify";
 import { searchRecordings } from "@renderer/core/music-identify/musicbrainz";
+import { withMbRetry } from "@renderer/core/music-identify/mb-retry";
+import { getSearchKeyForTarget } from "@renderer/core/search-key";
+import { hasSongProfileData } from "./profile-merge.pure.ts";
 import { buildQueryNameCandidates } from "./query-name.pure.ts";
 import { isUpOwnerNameLike } from "./match-quality.pure.ts";
 import isLocalMusic from "@renderer/utils/is-local-music";
@@ -181,28 +184,42 @@ export async function resolveSongMbid(
     // 其它来源：按标题/歌手文本搜索。
     // 标题与歌手名都可能是「中文名（外文名）」写法，原样搜匹配不到，
     // 因此用候选名依次尝试（见 query-name.pure.ts），命中即停。
+    // 与 index.ts 的 mbGet 一致：MB 偶发 503（实测 4 次里 2 次）必须重试，
+    // 否则 searchRecordings 会把异常吞成 []，整首歌被误判「未匹配到」。
     const mbGet = async (url: string, params?: Record<string, string>) => {
         const axios = (await import("axios")).default;
-        const response = await axios.get(url, {
-            params,
-            headers: {
-                "User-Agent":
-                    "MusicFreeDesktop/1.0 (+https://github.com/baidudock/ElegantMusicFreeDesktop; song-profile)",
-            },
-            timeout: 20_000,
+        return withMbRetry(async () => {
+            const response = await axios.get(url, {
+                params,
+                headers: {
+                    "User-Agent":
+                        "MusicFreeDesktop/1.0 (+https://github.com/baidudock/ElegantMusicFreeDesktop; song-profile)",
+                },
+                timeout: 20_000,
+            });
+            return response.data;
         });
-        return response.data;
     };
 
-    const titleCandidates = buildQueryNameCandidates(musicItem.title);
-    const artistCandidates = buildQueryNameCandidates(musicItem.artist);
+    // 走统一搜索键清洗：标题带「(Live版)」「--动态简谱」「歌名 - 歌手」时，
+    // 原样组 `artist:"..." AND recording:"..."` 几乎必为 0 条。
+    const searchKey = getSearchKeyForTarget({
+        title: musicItem.title,
+        artist: musicItem.artist,
+    });
+    const queryTitle = searchKey.title || musicItem.title;
+    const queryArtist = searchKey.artist || musicItem.artist;
+    const titleCandidates = buildQueryNameCandidates(queryTitle);
+    const artistCandidates = buildQueryNameCandidates(queryArtist);
+    // 噪声歌手被清洗成空时，只按标题搜，避免内层循环一次都不执行
+    const artistQueryList = artistCandidates.length ? artistCandidates : [""];
 
     let candidates: Awaited<
         ReturnType<typeof searchRecordings>
     > = [];
     for (const title of titleCandidates) {
         // 歌手名也取候选：优先用原名，配对时再试其它歌手候选
-        for (const artist of artistCandidates) {
+        for (const artist of artistQueryList) {
             const found = await searchRecordings(
                 mbGet,
                 title,
@@ -232,14 +249,14 @@ export async function resolveSongMbid(
         return {
             recordingMbid: first.id,
             artistMbid: artistMbid ?? fromItem.artistMbid,
-            title: musicItem.title,
-            artist: musicItem.artist,
+            title: queryTitle,
+            artist: queryArtist,
         };
     }
     return {
         artistMbid: fromItem.artistMbid,
-        title: musicItem.title,
-        artist: musicItem.artist,
+        title: queryTitle,
+        artist: queryArtist,
         note: "not_matched",
     };
 }
@@ -280,16 +297,19 @@ export function useSongProfile(
                 if (cancelled) {
                     return;
                 }
-                if (!ids.recordingMbid) {
+                // UP 主名歌手是保护性拦截：不拿噪声名去兜底检索，防止 iTunes 模糊错配
+                if (!ids.recordingMbid && ids.note === "artist_not_real") {
                     setState({
                         stage: "failed",
                         data: null,
-                        recordingMbid: ids.recordingMbid,
+                        recordingMbid: undefined,
                         artistMbid: ids.artistMbid,
-                        note: ids.note ?? "not_matched",
+                        note: "artist_not_real",
                     });
                     return;
                 }
+                // MB 没拿到身份时仍走 buildSongProfile 的 iTunes / Last.fm 兜底；
+                // 只有兜底也没资料才判「未匹配到这首歌」。
                 const profile = await buildSongProfile({
                     recordingMbid: ids.recordingMbid,
                     title: ids.title,
@@ -298,6 +318,16 @@ export function useSongProfile(
                     force: options?.force || tick > 0,
                 });
                 if (cancelled) {
+                    return;
+                }
+                if (!ids.recordingMbid && !hasSongProfileData(profile)) {
+                    setState({
+                        stage: "failed",
+                        data: null,
+                        recordingMbid: undefined,
+                        artistMbid: ids.artistMbid,
+                        note: ids.note ?? "not_matched",
+                    });
                     return;
                 }
                 setState({

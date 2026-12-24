@@ -335,7 +335,7 @@
     "auto_bilingual_matched": "已匹配雙語字幕（{{count}} 行）",
     "auto_bilingual_notfound": "找不到雙語字幕，點擊重試",
     "auto_bilingual_disabled": "自動匹配雙語字幕已關閉（可在設定-歌詞中開啟）",
-    "song_profile": "歌曲資料",
+    "song_profile": "背景資訊",
     "artist_profile": "歌手資料"
   },
   "bottom_loading_state": {
@@ -510,7 +510,7 @@
     "source_decision_original": "正在播放",
     "source_decision_empty": "沒有找到可以確認的候選，保持目前歌曲不變",
     "source_decision_cancel": "不替換",
-    "song_profile": "歌曲資料",
+    "song_profile": "背景資訊",
     "song_profile_title": "歌名",
     "song_profile_artist": "歌手",
     "song_profile_year": "發行年份",
@@ -540,7 +540,7 @@
     "song_profile_view_artist": "檢視歌手資料",
     "song_profile_lastfm_key_missing": "未設定 Last.fm API Key，Last.fm 資料不可用（設定 → 網路）",
     "artist_profile": "歌手資料",
-    "artist_profile_back_to_song": "返回歌曲資料",
+    "artist_profile_back_to_song": "返回背景資訊",
     "artist_profile_bio": "歌手簡介",
     "artist_profile_bio_empty": "暫無簡介",
     "artist_profile_bio_link": "查看完整簡介",

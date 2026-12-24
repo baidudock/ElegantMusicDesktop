@@ -3,9 +3,12 @@ import { describe, it } from "node:test";
 
 import {
     ARTIST_MATCH_THRESHOLD,
+    TRACK_TITLE_MATCH_THRESHOLD,
+    TRACK_TITLE_STRICT_THRESHOLD,
     diceCoefficient,
     editDistanceAtMostOne,
     isArtistNameMatch,
+    isItunesTrackMatch,
     isUpOwnerNameLike,
 } from "./match-quality.pure.ts";
 
@@ -131,5 +134,64 @@ describe("isUpOwnerNameLike", () => {
     it("「君」结尾但不含音乐语义的名字不判噪声", () => {
         // 「李君」这类真名不命中
         assert.equal(isUpOwnerNameLike("李君"), false);
+    });
+});
+
+describe("isItunesTrackMatch", () => {
+    it("常量契约", () => {
+        assert.equal(TRACK_TITLE_MATCH_THRESHOLD, 0.6);
+        assert.equal(TRACK_TITLE_STRICT_THRESHOLD, 0.75);
+    });
+
+    it("歌名与歌手都对得上 → 放行", () => {
+        assert.equal(
+            isItunesTrackMatch("Fix You", "Coldplay", {
+                trackName: "Fix You",
+                artistName: "Coldplay",
+            }),
+            true,
+        );
+        assert.equal(
+            isItunesTrackMatch("Yesterday Once More", "Carpenters", {
+                trackName: "Yesterday Once More (1991 Remix)",
+                artistName: "Carpenters",
+            }),
+            true,
+        );
+    });
+
+    it("歌手对不上 → 拒绝错配", () => {
+        assert.equal(
+            isItunesTrackMatch("Fix You", "Coldplay", {
+                trackName: "Fix You",
+                artistName: "Someone Else",
+            }),
+            false,
+        );
+        assert.equal(
+            isItunesTrackMatch("Fix You", "Coldplay", {
+                trackName: "Yellow",
+                artistName: "Coldplay",
+            }),
+            false,
+        );
+    });
+
+    it("歌手是 UP 主噪声 → 仅按严格标题相似度放行", () => {
+        assert.equal(
+            isItunesTrackMatch("Fix You", "同学们的音乐君", {
+                trackName: "Fix You",
+                artistName: "Coldplay",
+            }),
+            true,
+        );
+        assert.equal(
+            isItunesTrackMatch("Fix You", "", {
+                trackName: "Fix You (Live)",
+                artistName: "Coldplay",
+            }),
+            false,
+        );
+        assert.equal(isItunesTrackMatch("Fix You", "", null), false);
     });
 });

@@ -17,7 +17,7 @@ import type {
     IItunesArtistRaw,
     IItunesTrackRaw,
 } from "./profile-merge.pure.ts";
-import { isArtistNameMatch } from "./match-quality.pure.ts";
+import { isArtistNameMatch, isItunesTrackMatch } from "./match-quality.pure.ts";
 
 /** iTunes Search API 基础地址 */
 export const ITUNES_SEARCH_BASE = "https://itunes.apple.com/search";
@@ -99,12 +99,15 @@ export async function searchArtist(
 
 /**
  * 按名称搜索曲目。
- * 返回首个结果；无结果返回 null。
+ *
+ * 与 `searchArtist` 一样，iTunes 曲目搜索也是模糊匹配，不能只取 `results[0]`：
+ * 取回多个候选后逐个做「歌名 + 歌手」相似度校验（见 `isItunesTrackMatch`），
+ * 返回首个确实对得上的曲目；全部不匹配则返回 null（降级，不展示错歌）。
  */
 export async function searchTrack(
     get: ItunesGet,
     term: string,
-    options?: { limit?: number; country?: string },
+    options?: { limit?: number; country?: string; artist?: string },
 ): Promise<IItunesTrackRaw | null> {
     const title = String(term ?? "").trim();
     if (!title) {
@@ -114,11 +117,16 @@ export async function searchTrack(
         const url = buildItunesUrl(
             title,
             "song",
-            options?.limit ?? 1,
+            options?.limit ?? 5,
             options?.country,
         );
         const data = (await get(url)) as { results?: IItunesTrackRaw[] };
-        return data?.results?.[0] ?? null;
+        const results = Array.isArray(data?.results) ? data.results : [];
+        return (
+            results.find((item) =>
+                isItunesTrackMatch(title, options?.artist, item),
+            ) ?? null
+        );
     } catch {
         return null;
     }
