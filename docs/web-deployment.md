@@ -56,15 +56,19 @@
 | 平台 | 域名 |
 | --- | --- |
 | 网易云 | `music.126.net` |
-| QQ 音乐 | `music.qq.com`、`qqmusic.qq.com`、`y.gtimg.cn`、`gtimg.cn` |
+| QQ 音乐 | `music.qq.com`、`qqmusic.qq.com`、`y.gtimg.cn`、`gtimg.cn`、`c.y.qq.com` |
 | 酷狗 | `kugou.com` |
 | 酷我 | `kuwo.cn` |
 | B 站 | `bilibili.com`、`bilivideo.com`、`hdslb.com` |
 
+> `c.y.qq.com` 是 QQ 音乐插件的**搜索 / 歌词 / 排行榜**实际所在域名
+> （`soso/fcgi-bin/client_search_cp` 等），2026-12-24 补入。
+> `y.gtimg.cn` 由 `gtimg.cn` 后缀覆盖，无需单列。
+
 一份可直接用的值：
 
 ```
-music.126.net,music.qq.com,qqmusic.qq.com,gtimg.cn,kugou.com,kuwo.cn,bilibili.com,bilivideo.com,hdslb.com
+music.126.net,music.qq.com,qqmusic.qq.com,gtimg.cn,kugou.com,kuwo.cn,bilibili.com,bilivideo.com,hdslb.com,c.y.qq.com
 ```
 
 > 插件自己调 API（搜索、取歌词）走的是服务端的 `fetch`，**不经过代理**，
@@ -160,7 +164,7 @@ Render 后台 → **Blueprints** → New Blueprint Instance → 选本仓库：
 1. 填 `MUSICFREE_PROXY_ALLOWLIST`（**必填**），用这一份：
 
    ```
-   music.126.net,music.qq.com,qqmusic.qq.com,gtimg.cn,kugou.com,kuwo.cn,bilibili.com,bilivideo.com,hdslb.com
+   music.126.net,music.qq.com,qqmusic.qq.com,gtimg.cn,kugou.com,kuwo.cn,bilibili.com,bilivideo.com,hdslb.com,c.y.qq.com
    ```
 
 2. 其余的 `render.yaml` 里都声明好了（Dockerfile 构建、`/api/health` 健康检查、

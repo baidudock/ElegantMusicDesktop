@@ -72,5 +72,14 @@ services:
           # 这里直接写死而不是 sync: false —— 白名单里全是公开的音乐 CDN 域名，
           # 本来就不是密钥，写进仓库能让部署变成真正的一键（不用手填）。
           # 匹配方式见 src/server/proxy.ts。
+          #
+          # 匹配是**域名后缀**语义（host === 后缀 或 host.endsWith("." + 后缀)），
+          # 所以 `kugou.com` 已覆盖 www/m/songsearch 等全部子域，
+          # `qqmusic.qq.com` 已覆盖 dl/ws.stream 等音频 CDN。
+          #
+          # 2026-12-24 补充 `c.y.qq.com`：QQ 音乐插件的搜索、歌词、排行榜
+          # 全在这个域名上（soso/fcg-bin/client_search_cp 等），
+          # 此前被拦导致服务端「所有候选插件都没能取到音源」。
+          # `y.qq.com` 只是页面地址（不走代理），故未加入。
           - key: MUSICFREE_PROXY_ALLOWLIST
-            value: music.126.net,music.qq.com,qqmusic.qq.com,gtimg.cn,kugou.com,kuwo.cn,bilibili.com,bilivideo.com,hdslb.com
+            value: music.126.net,music.qq.com,qqmusic.qq.com,gtimg.cn,kugou.com,kuwo.cn,bilibili.com,bilivideo.com,hdslb.com,c.y.qq.com

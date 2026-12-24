@@ -140,3 +140,73 @@ test("Range 等普通头要转发（支持拖动进度）", () => {
 });
 
 /*#endregion*/
+
+/* ------------------------------------------------------------------ *
+ * 生产白名单（render.yaml 的 MUSICFREE_PROXY_ALLOWLIST）
+ *
+ * 2026-12-24：QQ 音乐插件的搜索 / 歌词 / 排行榜全在 c.y.qq.com 上，
+ * 此前被拦导致服务端「所有候选插件都没能取到音源」。
+ * 下面把「补这一条不会误伤别的」固化成断言，防止后续再被改坏。
+ * ------------------------------------------------------------------ */
+
+/** 与 render.yaml 保持一致的生产白名单 */
+const productionAllowList = [
+    "music.126.net",
+    "music.qq.com",
+    "qqmusic.qq.com",
+    "gtimg.cn",
+    "kugou.com",
+    "kuwo.cn",
+    "bilibili.com",
+    "bilivideo.com",
+    "hdslb.com",
+    "c.y.qq.com",
+];
+
+test("生产白名单：QQ 音乐插件的端点放行", () => {
+    // 搜索、歌词、排行榜、歌单、smartbox —— 插件真实使用的全部端点
+    for (const path of [
+        "/soso/fcgi-bin/client_search_cp",
+        "/lyric/fcgi-bin/fcg_query_lyric_new.fcg",
+        "/v8/fcg-bin/fcg_v8_toplist_cp.fcg",
+        "/splcloud/fcgi-bin/fcg_get_diss_by_tag.fcg",
+        "/splcloud/fcgi-bin/smartbox_new.fcg",
+    ]) {
+        assert.equal(
+            isProxyAllowed(`https://c.y.qq.com${path}`, productionAllowList),
+            true,
+            path,
+        );
+    }
+});
+
+test("生产白名单：既有音源域名仍全部放行", () => {
+    // 酷狗的子域由 kugou.com 后缀覆盖，网易/QQ 音频 CDN 同理
+    for (const url of [
+        "https://songsearch.kugou.com/song_search_v2",
+        "https://mobileservice.kugou.com/api/v3/search/song",
+        "https://krcs.kugou.com/search",
+        "https://m801.music.126.net/a.mp3",
+        "https://dl.stream.qqmusic.qq.com/a.m4a",
+        "https://img3.kuwo.cn/x.jpg",
+        "https://api.bilibili.com/x",
+    ]) {
+        assert.equal(isProxyAllowed(url, productionAllowList), true, url);
+    }
+});
+
+test("生产白名单：SSRF 防护未被削弱", () => {
+    for (const url of [
+        "https://evil.example.com/x",
+        "https://notkugou.com/x",
+        // 后缀伪装：c.y.qq.com 出现在中间而非结尾
+        "https://c.y.qq.com.attacker.net/x",
+        "https://169.254.169.254/latest/meta-data/",
+        "http://localhost:8080/admin",
+        // 未列入白名单的第三方 API
+        "https://api.vkeys.cn/x",
+        "https://lrclib.net/x",
+    ]) {
+        assert.equal(isProxyAllowed(url, productionAllowList), false, url);
+    }
+});
