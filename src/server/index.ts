@@ -560,6 +560,17 @@ const server = http.createServer(async (req, res) => {
             return;
         }
 
+        /* 临时诊断端点（排查插件兜底链路，排查完即删） */
+        if (pathname === "/api/diag") {
+            sendJson(res, {
+                diag: (globalThis as any).__diag ?? null,
+                webServerPort: process.env.MUSICFREE_WEB_SERVER_PORT ?? null,
+                port,
+                host,
+            });
+            return;
+        }
+
         /* 健康检查 */
         if (pathname === "/api/health") {
             // 没就绪时返回 503，而不是伪装成健康 ——
