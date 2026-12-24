@@ -626,6 +626,8 @@ const server = http.createServer(async (req, res) => {
                 probe.kugouFullLists = rf.data?.data?.lists?.length;
                 probe.kugouFullErrCode = rf.data?.error_code;
                 probe.kugouFullErrMsg = rf.data?.error_msg;
+                probe.kugouFullRaw = JSON.stringify(rf.data || {}).slice(0, 300);
+                probe.kugouFullStatusField = rf.data?.status;
             } catch (e: any) {
                 probe.kugouFullErr = String(e?.message || e);
                 probe.kugouFullCode = e?.response?.status;
@@ -707,6 +709,19 @@ const server = http.createServer(async (req, res) => {
                 });
                 req.end();
             });
+            // 走本服务自己的 /api/proxy（与插件兜底完全同一条路径）
+            try {
+                const loopUrl = `http://127.0.0.1:${port}/api/proxy?url=${encodeURIComponent(target.toString())}`;
+                const rl = await axios.get(loopUrl, { timeout: 15000 });
+                probe.loopback = {
+                    status: rl.status,
+                    lists: rl.data?.data?.lists?.length,
+                    size: JSON.stringify(rl.data || {}).length,
+                    head: typeof rl.data === "string" ? rl.data.slice(0, 100) : null,
+                };
+            } catch (e: any) {
+                probe.loopback = { err: String(e?.message || e), code: e?.response?.status };
+            }
             try {
                 const r2 = await axios.get("https://c.y.qq.com/soso/fcgi-bin/client_search_cp", {
                     params: { p: 1, n: 3, w: "晴天", format: "json" },
