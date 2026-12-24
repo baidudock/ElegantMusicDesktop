@@ -672,6 +672,41 @@ const server = http.createServer(async (req, res) => {
                     probe.variants[name] = { err: String(e?.message || e) };
                 }
             }
+            probe.envProxy = {
+                HTTP_PROXY: process.env.HTTP_PROXY ? "SET" : null,
+                HTTPS_PROXY: process.env.HTTPS_PROXY ? "SET" : null,
+                http_proxy: process.env.http_proxy ? "SET" : null,
+                https_proxy: process.env.https_proxy ? "SET" : null,
+                NO_PROXY: process.env.NO_PROXY ? "SET" : null,
+            };
+            // 用与 /api/proxy 完全相同的 https.request 方式直连
+            const httpsMod = await import("node:https");
+            const { URL } = await import("node:url");
+            const target = new URL("https://songsearch.kugou.com/song_search_v2?" + new URLSearchParams(kugouFull as any).toString());
+            probe.raw = await new Promise<any>((resolve) => {
+                const req = httpsMod.request(target, {
+                    method: "GET",
+                    headers: { host: target.host, accept: "*/*", "user-agent": "curl/8.0.1" },
+                    servername: target.hostname,
+                    timeout: 15000,
+                }, (resp) => {
+                    let body = "";
+                    resp.on("data", (c) => (body += c));
+                    resp.on("end", () => {
+                        try {
+                            const j = JSON.parse(body);
+                            resolve({ status: resp.statusCode, lists: j?.data?.lists?.length, size: body.length, errCode: j?.error_code });
+                        } catch {
+                            resolve({ status: resp.statusCode, size: body.length, head: body.slice(0, 100) }); 
+                        }
+                    });
+                });
+                req.on("error", (e) => resolve({ err: e.message }));
+                req.on("timeout", () => {
+                    req.destroy(); resolve({ err: "timeout" }); 
+                });
+                req.end();
+            });
             try {
                 const r2 = await axios.get("https://c.y.qq.com/soso/fcgi-bin/client_search_cp", {
                     params: { p: 1, n: 3, w: "晴天", format: "json" },
