@@ -58,6 +58,9 @@ const RELAY_TOKEN = (process.env.MUSICFREE_RELAY_TOKEN || "").trim();
 /** 桌面端多久没来登记就算离线（毫秒） */
 const CLIENT_TTL = 90 * 1000;
 
+/** 旧版桌面端（不传 clientId）的兼容标识，仍须先 register 才算在线 */
+const LEGACY_CLIENT_ID = "legacy-desktop";
+
 /** 单个中继任务最长等多久（毫秒） */
 const RELAY_TIMEOUT = 25 * 1000;
 
@@ -237,7 +240,13 @@ export async function handleRelayRequest(
         // 服务端下发客户端标识：客户端后续每次 poll 都带上它。
         // 这样服务端才能区分「自己的桌面端」和「外部探测」——
         // 外部探测没注册过，poll 不会被计入在线数。
-        const clientId = makeClientId();
+        // 旧版桌面端不传 clientId 也不解析响应里的 clientId，
+        // 给它一个固定的兼容标识：仍须先 register 才算在线，
+        // 因此不会让裸 poll 的探测请求重新污染在线判定。
+        const clientId =
+            payload?.clientId === undefined
+                ? LEGACY_CLIENT_ID
+                : makeClientId();
         const online = registerClient(clients, clientId, Date.now());
         sendJson(res, { ok: true, online: true, clientId, onlineClients: online });
         return true;
@@ -250,7 +259,12 @@ export async function handleRelayRequest(
             return true;
         }
         // 只有注册过的 clientId 才算在线心跳；未注册的（外部探测）不计入
-        touchClient(clients, searchParams.get("clientId") ?? "", Date.now());
+        // 旧版桌面端不带 clientId，使用与 register 一致的兼容标识
+        touchClient(
+            clients,
+            searchParams.get("clientId") ?? LEGACY_CLIENT_ID,
+            Date.now(),
+        );
         pruneExpiredClients(clients, Date.now(), CLIENT_TTL);
         sweepTasks();
         // 服务端歌单库空不空：Render 免费层重新部署会把 /data 清空，
