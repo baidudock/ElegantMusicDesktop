@@ -27,6 +27,7 @@ import {
     relayPluginCall,
 } from "./relay.ts";
 import { readBody, sendJson } from "./http-util";
+import { decidePluginFileAction } from "./seed-plugins.pure.ts";
 import { LibraryStore } from "./library/store";
 import { handleLibraryRequest } from "./library/routes";
 import {
@@ -151,10 +152,6 @@ async function seedPlugins() {
     const pluginDir = path.join(dataDir, "musicfree-plugins");
     try {
         await fsp.mkdir(pluginDir, { recursive: true });
-        const existing = await fsp.readdir(pluginDir);
-        if (existing.some((it) => it.endsWith(".js"))) {
-            return;
-        }
     } catch {
         return;
     }
@@ -167,20 +164,58 @@ async function seedPlugins() {
                 it.endsWith(".js"),
             );
             if (files.length) {
+                /**
+                 * 同名文件**内容不同就更新**。
+                 *
+                 * 原来这里是「目录里已有 .js 就不动了」，那会让
+                 * 上一版镜像留下的旧插件永远留在数据目录里 ——
+                 * 新版部署上去，服务端跑的还是旧插件代码，
+                 * 表现为「改了插件但线上行为没变」。
+                 *
+                 * 现在只覆盖**同名**文件：用户后来自己装的插件
+                 * （不同文件名）不受影响。
+                 */
+                let updated = 0;
                 for (const file of files) {
-                    await fsp.copyFile(
-                        path.join(builtinDir, file),
-                        path.join(pluginDir, file),
-                    );
+                    const src = path.join(builtinDir, file);
+                    const dst = path.join(pluginDir, file);
+                    try {
+                        const [srcBuf, dstBuf] = await Promise.all([
+                            fsp.readFile(src),
+                            fsp.readFile(dst).catch(() => null),
+                        ]);
+                        if (
+                            decidePluginFileAction(file, srcBuf, dstBuf) !==
+                            "update"
+                        ) {
+                            continue;
+                        }
+                        await fsp.copyFile(src, dst);
+                        updated += 1;
+                    } catch {
+                        // 单个文件失败不影响其它
+                    }
                 }
                 console.log(
-                    `[server] 已导入 ${files.length} 个内置插件：${builtinDir}`,
+                    `[server] 已导入 ${files.length} 个内置插件` +
+                        (updated ? `（更新 ${updated} 个）` : "") +
+                        `：${builtinDir}`,
                 );
                 return;
             }
         } catch {
             // 目录不存在就继续找下一个来源
         }
+    }
+
+    // 目录里已经有插件了（不是部署包自带的场景）：不覆盖用户的插件
+    try {
+        const existing = await fsp.readdir(pluginDir);
+        if (existing.some((it) => it.endsWith(".js"))) {
+            return;
+        }
+    } catch {
+        return;
     }
 
     // 2. 桌面版的插件目录
@@ -557,17 +592,6 @@ const server = http.createServer(async (req, res) => {
                 res.writeHead(404);
                 res.end("Not Found");
             }
-            return;
-        }
-
-        /* 临时诊断端点（排查插件兜底链路，排查完即删） */
-        if (pathname === "/api/diag") {
-            sendJson(res, {
-                diag: (globalThis as any).__diag ?? null,
-                webServerPort: process.env.MUSICFREE_WEB_SERVER_PORT ?? null,
-                port,
-                host,
-            });
             return;
         }
 

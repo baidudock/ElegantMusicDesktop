@@ -171,29 +171,8 @@ async function getJson(url, params, options) {
         const blocked =
             (data && data.status !== undefined && Number(data.status) !== 1) ||
             (Array.isArray(lists) && lists.length === 0);
-        try {
-            globalThis.__diag = {
-                phase: 'direct-ok',
-                status: data && data.status,
-                errCode: data && data.error_code,
-                listsLen: Array.isArray(lists) ? lists.length : 'not-array',
-                dataKeys: data && typeof data === 'object' ? Object.keys(data).join(',') : typeof data,
-                topLevel: typeof data,
-                sample: typeof data === 'string' ? data.slice(0, 200) : null,
-            };
-        } catch (e2) {}
         if (blocked) {
             const via = await fallback();
-            try {
-                globalThis.__diag = {
-                    ...globalThis.__diag,
-                    phase: 'fallback',
-                    viaOk: via ? true : false,
-                    viaType: typeof via,
-                    viaLists: via && typeof via === 'object' ? via?.data?.lists?.length : null,
-                    viaText: via && typeof via === 'string' ? via.slice(0, 300) : null,
-                };
-            } catch (e2) {}
             if (via !== null && via !== undefined) {
                 return via;
             }
@@ -201,17 +180,6 @@ async function getJson(url, params, options) {
         return data;
     } catch (e) {
         const via = await fallback();
-        try {
-            globalThis.__diag = {
-                err: String((e && e.message) || e),
-                viaOk: via ? true : false,
-                viaType: typeof via,
-            };
-            if (via && typeof via === 'object') {
-                globalThis.__diag.viaKeys = Object.keys(via).join(',');
-                globalThis.__diag.viaLists = via?.data?.lists?.length;
-            }
-        } catch (e2) {}
         if (via !== null && via !== undefined) {
             return via;
         }
