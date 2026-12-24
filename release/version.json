@@ -1,29 +1,9 @@
 {
-  "version": "1.0.0-beta.25",
+  "version": "1.0.0-beta.26",
   "changeLog": [
-    "## 本期更新",
-    "- 备份与恢复：文件备份与 WebDAV 在线备份统一升级为全量备份，包含歌单、全部应用设置（含网页版服务端地址与令牌）与播放统计；恢复时按程序已知键写回，保留当前窗口状态与 WebDAV 连接信息。",
-    "- 备份默认文件名改用日期命名（`ElegantMusic-备份-YYYY-MM-DD.json`），与「导出全部歌单」一致；设置页新增坚果云 WebDAV 地址一键填入与配置提示。",
-    "- 双语字幕自动匹配提速：搜索命中高分且确为双语的候选后提前结束，复用已探测的歌词源以避免重复请求，双语候选优先排序；匹配成功的结果写入本地歌词关联，下次打开无需重新匹配。",
-    "- 兼容旧版备份：仅含歌单、或含歌单与设置的历史备份文件仍可正常恢复；缺失字段不会覆盖当前数据与统计。",
-    "- 三语文案（简体中文 / English / 繁體中文）同步更新。",
-    "---",
-    "## 安装方式",
-    "| 资产 | 适用场景 |",
-    "| --- | --- |",
-    "| `MusicFreeSetup-Online-1.0.0-beta.25.exe` | 常规安装，需联网下载完整程序包 |",
-    "| `MusicFreeSetup-1.0.0-beta.25.exe` | 离线安装，无需联网 |",
-    "| `MusicFree-1.0.0-beta.25-win32-x64-portable.zip` | 便携版，解压即用 |",
-    "---",
-    "## 资产 SHA256",
-    "```",
-    "4bb59fba23caa860dd4f012ba1795841ac2d8dbad972446d0d394a3a40179447  MusicFree-1.0.0-beta.25-win32-x64-portable.zip",
-    "6f5745fe67ff95fba5a29f9aa2614e857cd90f10e4100d040cb675170a45aa66  MusicFree-payload.7z",
-    "1699a59de4fbe9e0ef4a7b7725d9504bba44c321233602d0823b67e9dbf818b0  MusicFreeSetup-1.0.0-beta.25.exe",
-    "a10350c499e215aed8aa76a3802c001ceccd8eeb5572643b91fc8edbae5de605  MusicFreeSetup-Online-1.0.0-beta.25.exe",
-    "```"
+    "**Full Changelog**: https://github.com/baidudock/ElegantMusicDesktop/compare/mf-v1.0.0-beta.25...mf-v1.0.0-beta.26"
   ],
   "download": [
-    "https://github.com/baidudock/ElegantMusicDesktop/releases/tag/mf-v1.0.0-beta.25"
+    "https://github.com/baidudock/ElegantMusicDesktop/releases/tag/mf-v1.0.0-beta.26"
   ]
 }
