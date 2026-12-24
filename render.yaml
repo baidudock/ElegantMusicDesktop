@@ -80,6 +80,11 @@ services:
           # 2026-12-24 补充 `c.y.qq.com`：QQ 音乐插件的搜索、歌词、排行榜
           # 全在这个域名上（soso/fcg-bin/client_search_cp 等），
           # 此前被拦导致服务端「所有候选插件都没能取到音源」。
-          # `y.qq.com` 只是页面地址（不走代理），故未加入。
+          # `y.qq.com` 只是页面地址（不发请求），故未加入。
+          #
+          # 同日补充插件走服务端代理兜底时需要的三个公开无密钥接口：
+          # - api.vkeys.cn：QQ / 酷狗取流直链（音源 URL 从这里来）
+          # - lrclib.net：歌词兜底源
+          # - api.injahow.cn：QQ 歌单详情（Meting 路径）
           - key: MUSICFREE_PROXY_ALLOWLIST
-            value: music.126.net,music.qq.com,qqmusic.qq.com,gtimg.cn,kugou.com,kuwo.cn,bilibili.com,bilivideo.com,hdslb.com,c.y.qq.com
+            value: music.126.net,music.qq.com,qqmusic.qq.com,gtimg.cn,kugou.com,kuwo.cn,bilibili.com,bilivideo.com,hdslb.com,c.y.qq.com,api.vkeys.cn,lrclib.net,api.injahow.cn

@@ -91,14 +91,100 @@ function getUserVariables() {
     }
 }
 
+/* ---- 服务端代理兜底（网页版） ---- */
+/**
+ * 宿主注入的 env 里带 webServerPort（网页版服务端自己的端口）。
+ * 桌面版是空串，直接跳过，行为不变。
+ */
+function getWebServerPort() {
+    try {
+        return String((env && env.webServerPort) || '').trim();
+    } catch (e) {
+        return '';
+    }
+}
+
+/** 拼完整 URL（query 用 URLSearchParams 编码，避免手写转义出错） */
+function withParams(url, params) {
+    const keys = Object.keys(params || {});
+    if (!keys.length) {
+        return url;
+    }
+    const sp = new URLSearchParams();
+    for (const k of keys) {
+        sp.append(k, String(params[k]));
+    }
+    return url + (url.indexOf('?') >= 0 ? '&' : '?') + sp.toString();
+}
+
+/**
+ * 走网页服务端自己的转发口（/api/proxy）。
+ * 网页版服务端在海外，直连国内平台会被风控挡成空结果，
+ * 但它自己的转发口出口不同，能拿到数据。
+ */
+async function fetchViaServerProxy(url, params, headers) {
+    const port = getWebServerPort();
+    if (!port) {
+        return { ok: false, reason: 'no-port' };
+    }
+    try {
+        const full = withParams(url, params);
+        const res = await fetch(
+            'http://127.0.0.1:' + port + '/api/proxy?url=' + encodeURIComponent(full) +
+                '&method=GET&headers=' + encodeURIComponent(JSON.stringify(headers || {})),
+        );
+        if (!res.ok) {
+            return { ok: false, reason: 'status-' + res.status };
+        }
+        const text = await res.text();
+        return { ok: true, text };
+    } catch (e) {
+        return { ok: false, reason: 'error' };
+    }
+}
+/* ---- 服务端代理兜底结束 ---- */
+
 async function getJson(url, params, options) {
     const config = options || {};
-    const response = await axios.get(url, {
-        params: params || {},
-        headers: buildHeaders(config.headers),
-        timeout: config.timeout || 15000,
-    });
-    return response.data;
+    const headers = buildHeaders(config.headers);
+    /** 直连失败或被风控挡成空结果时，改走服务端转发口再试一次 */
+    const fallback = async () => {
+        const via = await fetchViaServerProxy(url, params, headers);
+        if (!via.ok) {
+            return null;
+        }
+        try {
+            return JSON.parse(via.text);
+        } catch (e) {
+            return via.text;
+        }
+    };
+    try {
+        const response = await axios.get(url, {
+            params: params || {},
+            headers,
+            timeout: config.timeout || 15000,
+        });
+        const data = response.data;
+
+        const lists = data && data.data && data.data.lists;
+        const blocked =
+            (data && data.status !== undefined && Number(data.status) !== 1) ||
+            (Array.isArray(lists) && lists.length === 0);
+        if (blocked) {
+            const via = await fallback();
+            if (via !== null && via !== undefined) {
+                return via;
+            }
+        }
+        return data;
+    } catch (e) {
+        const via = await fallback();
+        if (via !== null && via !== undefined) {
+            return via;
+        }
+        throw e;
+    }
 }
 
 /** 酷狗的图片地址里带 {size} 占位 */

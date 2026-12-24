@@ -80,10 +80,23 @@ async function run(): Promise<void> {
     }
     const token = getRelayToken();
 
+    /**
+     * 服务端下发的客户端标识。
+     *
+     * 每次 poll 都要带上它，服务端据此判断「这是我的桌面端」而不是
+     * 外部探测。没有它的话，外部对 poll 端点的访问会刷新服务端的
+     * 在线判定，导致服务端把插件调用交给一个并不存在的桌面端。
+     */
+    let clientId = "";
+
     /* 登记自己 */
     try {
-        await postJson(`${url}/api/relay/register`, { token });
-        console.log("[web-relay] 已向服务端登记");
+        const registered = await postJson<{ clientId?: string }>(
+            `${url}/api/relay/register`,
+            { token },
+        );
+        clientId = (registered?.clientId ?? "").trim();
+        console.log("[web-relay] 已向服务端登记", clientId ? `clientId=${clientId}` : "");
     } catch (e) {
         // 服务端还没起 / 令牌不对：不影响应用本身，继续重试
         console.log("[web-relay] 登记失败，稍后重试", e);
@@ -91,9 +104,26 @@ async function run(): Promise<void> {
 
     for (;;) {
         try {
-            const payload = await getJson<IRelayPollResponse>(
-                `${url}/api/relay/poll?token=${encodeURIComponent(token)}`,
-            );
+            /**
+             * 还没拿到 clientId（首次登记失败，或服务端重启换了标识）时
+             * 重新登记一次 —— 拿不到它，服务端不会把我们算作在线客户端，
+             * 中继任务就永远派不到我们手上。
+             */
+            if (!clientId) {
+                try {
+                    const registered = await postJson<{ clientId?: string }>(
+                        `${url}/api/relay/register`,
+                        { token },
+                    );
+                    clientId = (registered?.clientId ?? "").trim();
+                } catch (e) {
+                    console.log("[web-relay] 重新登记失败，稍后重试", e);
+                }
+            }
+            const pollUrl =
+                `${url}/api/relay/poll?token=${encodeURIComponent(token)}` +
+                (clientId ? `&clientId=${encodeURIComponent(clientId)}` : "");
+            const payload = await getJson<IRelayPollResponse>(pollUrl);
             if (payload?.libraryMissing) {
                 await restoreLibrary(url);
             }

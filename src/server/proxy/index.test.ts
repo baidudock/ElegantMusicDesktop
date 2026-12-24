@@ -161,6 +161,9 @@ const productionAllowList = [
     "bilivideo.com",
     "hdslb.com",
     "c.y.qq.com",
+    "api.vkeys.cn",
+    "lrclib.net",
+    "api.injahow.cn",
 ];
 
 test("生产白名单：QQ 音乐插件的端点放行", () => {
@@ -190,6 +193,10 @@ test("生产白名单：既有音源域名仍全部放行", () => {
         "https://dl.stream.qqmusic.qq.com/a.m4a",
         "https://img3.kuwo.cn/x.jpg",
         "https://api.bilibili.com/x",
+        // 插件走服务端代理兜底时用到的三个公开无密钥接口
+        "https://api.vkeys.cn/music/tencent/song/link",
+        "https://lrclib.net/api/get",
+        "https://api.injahow.cn/meting/",
     ]) {
         assert.equal(isProxyAllowed(url, productionAllowList), true, url);
     }
@@ -201,11 +208,15 @@ test("生产白名单：SSRF 防护未被削弱", () => {
         "https://notkugou.com/x",
         // 后缀伪装：c.y.qq.com 出现在中间而非结尾
         "https://c.y.qq.com.attacker.net/x",
+        // 同理，公开第三方接口的后缀伪装也要挡住
+        "https://api.vkeys.cn.attacker.net/x",
+        "https://lrclib.net.attacker.net/x",
         "https://169.254.169.254/latest/meta-data/",
         "http://localhost:8080/admin",
         // 未列入白名单的第三方 API
-        "https://api.vkeys.cn/x",
-        "https://lrclib.net/x",
+        "https://api.injahow.cn.attacker.net/x",
+        "https://y.qq.com/x",
+        "https://api.vkeys.com/x",
     ]) {
         assert.equal(isProxyAllowed(url, productionAllowList), false, url);
     }

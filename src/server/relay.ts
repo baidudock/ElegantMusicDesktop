@@ -42,6 +42,15 @@
 
 import http from "http";
 import { readBody, sendJson } from "./http-util";
+import {
+    countOnlineClients,
+    makeClientId,
+    normalizeClientId,
+    pruneExpiredClients,
+    registerClient,
+    touchClient,
+    type IRelayClientMap,
+} from "./relay-clients.pure.ts";
 
 /** 中继令牌。没配就是不鉴权（与歌单库接口一致）。 */
 const RELAY_TOKEN = (process.env.MUSICFREE_RELAY_TOKEN || "").trim();
@@ -80,11 +89,13 @@ export interface IRelayRouteContext {
 /** 待办 / 已完成的任务 */
 const tasks = new Map<string, IRelayTask>();
 
-/** 最近一次桌面端登记的时间 */
-let lastRegisterAt = 0;
-
-/** 当前在线的桌面端数量 */
-let clientCount = 0;
+/**
+ * 在线客户端心跳表。
+ *
+ * 判定逻辑见 relay-clients.pure.ts：只有**注册过**的客户端的 poll
+ * 才算在线心跳，外部探测（没带服务端下发的 clientId）不会污染判定。
+ */
+const clients: IRelayClientMap = new Map();
 
 let taskSeq = 0;
 
@@ -107,7 +118,12 @@ function authorized(token: string | null | undefined): boolean {
 
 /** 现在有没有桌面端在线 */
 export function hasOnlineClient(): boolean {
-    return clientCount > 0 && Date.now() - lastRegisterAt < CLIENT_TTL;
+    return countOnlineClients(clients, Date.now(), CLIENT_TTL) > 0;
+}
+
+/** 当前在线的桌面端数量（按 TTL 实时结算） */
+export function onlineClientCount(): number {
+    return countOnlineClients(clients, Date.now(), CLIENT_TTL);
 }
 
 /**
@@ -218,9 +234,12 @@ export async function handleRelayRequest(
             sendJson(res, { error: "unauthorized" }, 401);
             return true;
         }
-        clientCount += 1;
-        lastRegisterAt = Date.now();
-        sendJson(res, { ok: true, online: true });
+        // 服务端下发客户端标识：客户端后续每次 poll 都带上它。
+        // 这样服务端才能区分「自己的桌面端」和「外部探测」——
+        // 外部探测没注册过，poll 不会被计入在线数。
+        const clientId = makeClientId();
+        const online = registerClient(clients, clientId, Date.now());
+        sendJson(res, { ok: true, online: true, clientId, onlineClients: online });
         return true;
     }
 
@@ -230,7 +249,9 @@ export async function handleRelayRequest(
             sendJson(res, { error: "unauthorized" }, 401);
             return true;
         }
-        lastRegisterAt = Date.now();
+        // 只有注册过的 clientId 才算在线心跳；未注册的（外部探测）不计入
+        touchClient(clients, searchParams.get("clientId") ?? "", Date.now());
+        pruneExpiredClients(clients, Date.now(), CLIENT_TTL);
         sweepTasks();
         // 服务端歌单库空不空：Render 免费层重新部署会把 /data 清空，
         // 桌面端看到这个标志就把本地歌单补推一份上来。
