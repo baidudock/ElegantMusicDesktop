@@ -624,10 +624,28 @@ const server = http.createServer(async (req, res) => {
                 });
                 probe.kugouFullStatus = rf.status;
                 probe.kugouFullLists = rf.data?.data?.lists?.length;
+                probe.kugouFullErrCode = rf.data?.error_code;
+                probe.kugouFullErrMsg = rf.data?.error_msg;
             } catch (e: any) {
                 probe.kugouFullErr = String(e?.message || e);
                 probe.kugouFullCode = e?.response?.status;
                 probe.kugouFullResp = String(e?.response?.data || "").slice(0, 150);
+            }
+            try {
+                const ru = await axios.get("https://songsearch.kugou.com/song_search_v2", {
+                    params: kugouFull,
+                    headers: {
+                        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+                        "referer": "https://www.kugou.com/",
+                    },
+                    timeout: 15000,
+                });
+                probe.kugouUaStatus = ru.status;
+                probe.kugouUaLists = ru.data?.data?.lists?.length;
+                probe.kugouUaErrCode = ru.data?.error_code;
+                probe.kugouUaErrMsg = ru.data?.error_msg;
+            } catch (e: any) {
+                probe.kugouUaErr = String(e?.message || e);
             }
             try {
                 const r2 = await axios.get("https://c.y.qq.com/soso/fcgi-bin/client_search_cp", {
