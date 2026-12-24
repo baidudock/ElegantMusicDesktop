@@ -422,7 +422,9 @@ if (!assemblyText.includes("getCachedSongProfile(cacheKey)")) {
 if (!assemblyText.includes("putCachedSongProfile(cacheKey, merged)")) {
     addProblem("buildSongProfile 未写回缓存");
 }
-if (!assemblyText.includes("getCachedArtistProfile(cacheKey)")) {
+// 12-20 起读歌手档案缓存时会传入查询名做防错配校验，
+// 故按「调用 getCachedArtistProfile(cacheKey, ...)」匹配，不绑死参数个数。
+if (!/getCachedArtistProfile\(\s*cacheKey\b/.test(assemblyText)) {
     addProblem("buildArtistProfile 未读缓存");
 }
 if (!assemblyText.includes("putCachedArtistProfile(cacheKey, merged)")) {
