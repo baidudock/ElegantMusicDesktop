@@ -612,6 +612,23 @@ const server = http.createServer(async (req, res) => {
                 probe.kugouResp = String(e?.response?.data || "").slice(0, 120);
                 probe.kugouCode = e?.response?.status;
             }
+            // 逐组加参数，找出触发失败的那一组
+            const kugouFull = {
+                keyword: "晴天", page: 1, pagesize: 30, platform: "WebFilter",
+                userid: 0, clientver: 2000, iscorrection: 1, privilege_filter: 0,
+                area_code: 1, filter: 10,
+            };
+            try {
+                const rf = await axios.get("https://songsearch.kugou.com/song_search_v2", {
+                    params: kugouFull, timeout: 15000,
+                });
+                probe.kugouFullStatus = rf.status;
+                probe.kugouFullLists = rf.data?.data?.lists?.length;
+            } catch (e: any) {
+                probe.kugouFullErr = String(e?.message || e);
+                probe.kugouFullCode = e?.response?.status;
+                probe.kugouFullResp = String(e?.response?.data || "").slice(0, 150);
+            }
             try {
                 const r2 = await axios.get("https://c.y.qq.com/soso/fcgi-bin/client_search_cp", {
                     params: { p: 1, n: 3, w: "晴天", format: "json" },
