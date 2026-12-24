@@ -685,6 +685,27 @@ const server = http.createServer(async (req, res) => {
             const httpsMod = await import("node:https");
             const { URL } = await import("node:url");
             const target = new URL("https://songsearch.kugou.com/song_search_v2?" + new URLSearchParams(kugouFull as any).toString());
+            probe.inboundHeaderKeys = Object.keys(req.headers);
+            probe.inboundClientIpHeaders = {
+                "cf-connecting-ip": req.headers["cf-connecting-ip"] || null,
+                "x-forwarded-for": req.headers["x-forwarded-for"] || null,
+                "x-real-ip": req.headers["x-real-ip"] || null,
+            };
+            try {
+                const fwd: Record<string, string> = {};
+                for (const k of ["cf-connecting-ip", "x-forwarded-for", "x-real-ip", "cf-ipcountry", "user-agent", "accept"]) {
+                    const v = req.headers[k];
+                    if (typeof v === "string") fwd[k] = v;
+                }
+                const loopUrl2 = `http://127.0.0.1:${port}/api/proxy?url=${encodeURIComponent(target.toString())}`;
+                const rl2 = await axios.get(loopUrl2, { headers: fwd, timeout: 15000 });
+                probe.loopbackWithClientHeaders = {
+                    lists: rl2.data?.data?.lists?.length,
+                    size: JSON.stringify(rl2.data || {}).length,
+                };
+            } catch (e: any) {
+                probe.loopbackWithClientHeaders = { err: String(e?.message || e) };
+            }
             probe.raw = await new Promise<any>((resolve) => {
                 const req = httpsMod.request(target, {
                     method: "GET",
