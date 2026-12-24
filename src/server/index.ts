@@ -595,6 +595,39 @@ const server = http.createServer(async (req, res) => {
             return;
         }
 
+        /* 临时诊断端点（排查完即删） */
+        if (pathname === "/api/diag") {
+            const axios = (await import("axios")).default;
+            const probe: any = {};
+            try {
+                const r = await axios.get("https://songsearch.kugou.com/song_search_v2", {
+                    params: { keyword: "晴天", page: 1, pagesize: 5 },
+                    timeout: 15000,
+                });
+                probe.kugouStatus = r.status;
+                probe.kugouLists = r.data?.data?.lists?.length;
+                probe.kugouKeys = Object.keys(r.data || {}).join(",");
+            } catch (e: any) {
+                probe.kugouErr = String(e?.message || e);
+                probe.kugouResp = String(e?.response?.data || "").slice(0, 120);
+                probe.kugouCode = e?.response?.status;
+            }
+            try {
+                const r2 = await axios.get("https://c.y.qq.com/soso/fcgi-bin/client_search_cp", {
+                    params: { p: 1, n: 3, w: "晴天", format: "json" },
+                    timeout: 15000,
+                });
+                probe.qqStatus = r2.status;
+                probe.qqList = r2.data?.data?.song?.list?.length;
+            } catch (e: any) {
+                probe.qqErr = String(e?.message || e);
+                probe.qqResp = String(e?.response?.data || "").slice(0, 120);
+                probe.qqCode = e?.response?.status;
+            }
+            sendJson(res, probe);
+            return;
+        }
+
         /* 健康检查 */
         if (pathname === "/api/health") {
             // 没就绪时返回 503，而不是伪装成健康 ——
