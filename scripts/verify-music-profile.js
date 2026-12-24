@@ -436,6 +436,13 @@ if ((assemblyText.match(/force\?: boolean/g) ?? []).length < 2) {
 if ((assemblyText.match(/if \(!input\.force\)/g) ?? []).length < 2) {
     addProblem("两个 build 函数都必须在 !force 时才读缓存");
 }
+if (
+    !assemblyText.includes(
+        'buildSearchKey({ title: "", artist: artistName })',
+    )
+) {
+    addProblem("buildArtistProfile 未按统一搜索键清洗查询名");
+}
 
 const hookText = read("src/renderer/core/artist-profile/use-profile.ts");
 if (!hookText.includes("force: options?.force || tick > 0")) {

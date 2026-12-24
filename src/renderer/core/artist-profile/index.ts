@@ -375,7 +375,17 @@ export async function buildArtistProfile(input: {
      * 候选名来自 query-name.pure.ts：把「伊莲（Hélène Rollès）」拆成
      * 全名 / 括号内正名 / 括号外中文名 / 去重音拉丁名，依次尝试、命中即停。
      */
-    const nameCandidates = buildQueryNameCandidates(artistName);
+    // 与 buildSongProfile 同口径：按名检索前先过统一搜索键清洗，
+    // 清掉 UP 主名 / 占位值 / 翻唱说明等噪声，避免 iTunes、百科拿噪声名模糊错配。
+    // 缓存键与缓存防错配校验仍用原始 artistName，不因清洗升级误放行旧错配记录。
+    const queryArtist = buildSearchKey({ title: "", artist: artistName }).artist;
+    const nameCandidates = queryArtist
+        ? buildQueryNameCandidates(queryArtist)
+        : [];
+    // 百科条目名不带括号，用拆分后的干净名优先，避免浪费请求
+    const cleanNameCandidates = queryArtist
+        ? buildQueryNameCandidates(queryArtist, "clean")
+        : [];
 
     /** 按候选名依次尝试某个取数函数，命中即停 */
     const tryByCandidates = async <T>(
@@ -401,7 +411,7 @@ export async function buildArtistProfile(input: {
                 lookupArtistByName(adbGet, adbKey, candidate),
             );
 
-    const itunesTask = artistName
+    const itunesTask = queryArtist
         ? tryByCandidates<IItunesArtistRaw>((candidate) =>
             searchArtist(itunesGet, candidate),
         )
@@ -410,23 +420,20 @@ export async function buildArtistProfile(input: {
     // 百度百科：中文传记主源（默认开启，可在设置页关闭）。
     // 直连不通时也能靠自动代理回退走通（用户开了代理软件即可）。
     const baikeTask =
-        artistName && readBaikeEnabled()
+        queryArtist && readBaikeEnabled()
             ? fetchWithProxyFallback<IEncyclopediaRaw>(
                 (candidate) => lookupArtistByBaike(baikeGet, candidate),
-                // 百科条目名不带括号，用拆分后的干净名优先，避免浪费请求
-                buildQueryNameCandidates(artistName, "clean"),
+                cleanNameCandidates,
             )
             : Promise.resolve(undefined);
 
     // 维基百科：内容最佳，但需网络可达（默认关闭，用户可在设置页开启）。
     // 维基条目名通常也是干净名（实测「周杰伦」重定向到「周杰倫」）
-    const wikiCandidates = buildQueryNameCandidates(artistName, "clean");
-
     const wikiTask =
-        artistName && readWikipediaEnabled()
+        queryArtist && readWikipediaEnabled()
             ? fetchWithProxyFallback<IEncyclopediaRaw>(
                 async (candidate) => lookupWikiSummary(wikiGet, candidate, "zh"),
-                wikiCandidates,
+                cleanNameCandidates,
             )
             : Promise.resolve(undefined);
 
@@ -439,7 +446,7 @@ export async function buildArtistProfile(input: {
             ? safe<ILastFmArtistRaw>(
                 getArtistInfo(lfmGet, lfmKey, {
                     mbid: artistMbid || undefined,
-                    artist: artistName || undefined,
+                    artist: queryArtist || undefined,
                 }),
             )
             : Promise.resolve(undefined),
@@ -461,12 +468,12 @@ export async function buildArtistProfile(input: {
         input.includeSimilar &&
         lfmKey &&
         merged.similar.length === 0 &&
-        (artistMbid || artistName)
+        (artistMbid || queryArtist)
     ) {
         const similar = await safe(
             getSimilarArtists(lfmGet, lfmKey, {
                 mbid: artistMbid || undefined,
-                artist: artistName || undefined,
+                artist: queryArtist || undefined,
             }),
         );
         if (similar?.length) {
