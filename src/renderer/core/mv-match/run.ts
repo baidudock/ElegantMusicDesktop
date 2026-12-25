@@ -18,12 +18,14 @@ import { autoMatchMv, setMvMatchRunner, type IMvAutoMatchResult } from "./index"
 function openMvCandidates(
     musicItem: IMusic.IMusicItem,
     result?: IMvAutoMatchResult,
+    /** 是否带「请手动选择」提示条；只有低置信度那种情况才带 */
+    hint = true,
 ) {
     showModal("MusicVideoSearch", {
         musicItem,
         // 低置信度时把刚才算好的候选按顺序带过去，避免再检索一次
         initialItems: result?.ranked.map((ranked) => ranked.item),
-        autoMatchHint: true,
+        autoMatchHint: hint,
     });
 }
 
@@ -44,11 +46,15 @@ export async function runAutoMatchMv(
         toast.dismiss(loading);
         if (result.status === "unsupported") {
             toast.info(i18n.t("modal.music_video_search_unsupported"));
+            // 没有插件支持时也要把候选列表打开：
+            // 用户点第一次「搜索 MV」就该拿到能操作的东西，
+            // 不能只留一句提示、逼他再点一次才有画面。
+            openMvCandidates(musicItem, result, false);
             return result;
         }
         if (result.status === "empty") {
             toast.info(i18n.t("modal.music_video_search_empty"));
-            openMvCandidates(musicItem, result);
+            openMvCandidates(musicItem, result, false);
             return result;
         }
         if (result.status === "low-confidence") {
@@ -86,6 +92,13 @@ export async function runAutoMatchMv(
                 reason: e?.message ?? "",
             }),
         );
+        // 自动匹配中途失败（插件抛错、检索超时等）同样不留空白：
+        // 打开候选列表，用户至少能改关键词重搜或从列表里挑。
+        try {
+            openMvCandidates(musicItem, undefined, false);
+        } catch {
+            // 弹窗都开不出来就只能靠上面那句错误提示了
+        }
         return null;
     }
 }

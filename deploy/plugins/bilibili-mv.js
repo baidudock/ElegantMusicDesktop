@@ -1374,7 +1374,18 @@ module.exports = {
                 if (official) {
                     item.video.officialHint = true;
                 }
-                return toMusicItem(item.video);
+                const musicItem = toMusicItem(item.video);
+                if (!musicItem) {
+                    return null;
+                }
+                // artist 默认是 UP 主名，和歌曲歌手不同源：拿它去比对歌手，
+                // 这一项永远在扣分，货真价实的官方 MV 也够不到自动匹配的置信线。
+                // 插件筛候选用的就是「标题里有歌手名」，命中时改填歌手本人，
+                // 评分与候选列表里的「歌手」列才对得上。
+                if (artist && titleHasArtist(item.video, artistKey)) {
+                    musicItem.artist = artist;
+                }
+                return musicItem;
             })
             .filter(Boolean);
         return {

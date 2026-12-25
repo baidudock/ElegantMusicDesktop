@@ -54,6 +54,14 @@ export default function MusicVideoSearch(props: IProps) {
     const [submittedKeyword, setSubmittedKeyword] = useState<string | null>(
         null,
     );
+    /**
+     * 提交次数：每次点搜索都 +1。
+     *
+     * 只靠 submittedKeyword 触发检索是不够的 —— 关键词与默认关键词相同时
+     * submittedKeyword 仍是 null，状态没变化，effect 不会重跑，
+     * 结果就是「点搜索按钮没反应」。用计数器强制重跑。
+     */
+    const [searchSeq, setSearchSeq] = useState(0);
     const inputRef = useRef<HTMLInputElement>(null);
     /** initialItems 只吃一次，之后换关键词就走真实检索 */
     const initialAppliedRef = useRef(false);
@@ -111,9 +119,11 @@ export default function MusicVideoSearch(props: IProps) {
         setLoading(true);
         setItems([]);
         setEmptyText(null);
-        // 自动匹配低置信度时直接用算好的候选，别再让插件搜一遍
+        // 自动匹配低置信度时直接用算好的候选，别再让插件搜一遍；
+        // 用户自己点过搜索之后就不再走这条捷径，一律真实检索。
         if (
             !initialAppliedRef.current &&
+            searchSeq === 0 &&
             submittedKeyword === null &&
             initialItems?.length
         ) {
@@ -143,7 +153,7 @@ export default function MusicVideoSearch(props: IProps) {
         return () => {
             canceled = true;
         };
-    }, [musicItem?.platform, musicItem?.id, pluginKey, submittedKeyword]);
+    }, [musicItem?.platform, musicItem?.id, pluginKey, submittedKeyword, searchSeq]);
 
     const submitKeyword = () => {
         const value = keyword.trim();
@@ -152,6 +162,9 @@ export default function MusicVideoSearch(props: IProps) {
         }
         // 跟默认检索词一样就按默认方式来，让插件自己组关键词
         setSubmittedKeyword(value === defaultKeyword ? null : value);
+        // 无条件 +1：关键词与默认相同时 submittedKeyword 不会变，
+        // 没有这个计数器就点不动搜索按钮。
+        setSearchSeq((seq) => seq + 1);
     };
 
     return (

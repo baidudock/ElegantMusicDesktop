@@ -21,6 +21,7 @@ import { showModal } from "@renderer/components/Modal";
 import { getCurrentPanel, hidePanel, showPanel } from "@renderer/components/Panel";
 import MusicSheet from "@renderer/core/music-sheet";
 import { addToRecentlyPlaylist } from "@renderer/core/recently-playlist";
+import { handleSearchMv } from "@renderer/core/mv-match/entry";
 import trackPlayer from "@renderer/core/track-player";
 import type { InternalPlayerEvents } from "@renderer/core/track-player";
 import { CurrentTime, PlayerEvents } from "@renderer/core/track-player/enum";
@@ -186,7 +187,9 @@ export function setupCommandAndEvents() {
     onCommand(
         "SearchMusicVideo",
         withCurrentMusic((musicItem) => {
-            showModal("MusicVideoSearch", { musicItem });
+            // 与详情页按钮、右键菜单走同一个入口：
+            // 首次自动匹配，匹配不上时当场给候选列表，而不是三个入口三套行为
+            void handleSearchMv(musicItem);
         }),
     );
     onCommand(
