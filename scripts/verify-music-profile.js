@@ -149,8 +149,21 @@ if (exists(musicDetail)) {
     if (!text.includes("showModal(\"SongProfile\"")) {
         addProblem("MusicDetail 缺少 SongProfile 入口");
     }
-    if (!text.includes("showModal(\"ArtistProfile\"")) {
-        addProblem("MusicDetail 缺少 ArtistProfile 入口");
+    /**
+     * 歌手资料入口已并入「背景信息」弹窗 —— 详情页不再单列「歌手资料」按钮，
+     * 避免两个入口指向同一份资料。断言因此改为：
+     * 详情页不得再有独立入口，且背景信息弹窗内必须提供「查看歌手资料」。
+     */
+    if (text.includes("showModal(\"ArtistProfile\"")) {
+        addProblem(
+            "MusicDetail 不应再有独立的 ArtistProfile 入口（已并入背景信息弹窗）",
+        );
+    }
+    const songProfile = "src/renderer/components/Modal/templates/SongProfile/index.tsx";
+    if (!exists(songProfile)) {
+        addProblem("缺少 SongProfile 弹窗源码");
+    } else if (!read(songProfile).includes("showModal(\"ArtistProfile\"")) {
+        addProblem("SongProfile 缺少 ArtistProfile 入口（查看歌手资料）");
     }
 }
 

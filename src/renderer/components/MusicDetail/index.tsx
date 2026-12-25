@@ -202,7 +202,7 @@ function MusicDetail() {
                                     onClick={() => {
                                         /**
                                          * 传 `displayItem`（已套用用户手动改过的歌名/歌手/专辑），
-                                         * 与下面「歌手资料」入口保持一致 ——
+                                         * 与「背景信息」里的「查看歌手资料」入口保持一致 ——
                                          * 否则歌曲档案仍会用原始条目里的旧歌手名去检索，
                                          * 用户明明改对了名字却查不到资料。
                                          */
@@ -213,21 +213,6 @@ function MusicDetail() {
                                 >
                                     <SvgAsset iconName="identification"></SvgAsset>
                                     <span>{t("music_detail.song_profile")}</span>
-                                </div>
-                            ) : null}
-                            {canShowProfile ? (
-                                <div
-                                    className="music-option-button"
-                                    role="button"
-                                    title={t("music_detail.artist_profile")}
-                                    onClick={() => {
-                                        showModal("ArtistProfile", {
-                                            artistName: displayItem?.artist,
-                                        });
-                                    }}
-                                >
-                                    <SvgAsset iconName="user"></SvgAsset>
-                                    <span>{t("music_detail.artist_profile")}</span>
                                 </div>
                             ) : null}
                         </div>
