@@ -157,8 +157,12 @@ if (!process.env.MUSICFREE_ENABLE_OUT_OF_PROCESS_AUDIO) {
 
 ## 五、遗留
 
+> 以下三项已在 2026-12-26 全部处理完毕，详见
+> [`runtime-stability-deep-dive.md`](./runtime-stability-deep-dive.md)。
+> 这里保留当时的原始记录。
+
 1. **GPU 进程本身的崩溃没被修，只是被绕开了**。根因在这台机器的图形栈
-   （虚拟显示器 / 驱动），与应用代码无关。需要查的话得看
+   （虚拟显卡 / 驱动），与应用代码无关。需要查的话得看
    `GPU process exited unexpectedly` 时的 Chromium GPU 进程栈，
    本机没有配套的调试符号，暂无法定位到具体断言。
 2. **音频服务崩溃的根因也没被定位**。`AudioServiceOutOfProcess` 是绕开，

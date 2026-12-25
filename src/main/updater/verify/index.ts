@@ -1,13 +1,12 @@
 import crypto from "crypto";
 import fs from "fs";
 
-import axios from "axios";
-
 import logger from "@shared/logger/main";
 import {
     githubReleaseApiBase,
     githubRequestHeaders,
 } from "@/common/constant";
+import { requestWithFallback } from "../network";
 
 import { extractTagFromAssetUrl, parseDigest } from "./pure";
 
@@ -56,12 +55,16 @@ export async function fetchAssetDigest(
         return null;
     }
     try {
-        const response = await axios.get(
-            `${githubReleaseApiBase}/tags/${encodeURIComponent(tag)}`,
-            {
-                headers: githubRequestHeaders,
-                timeout: 15000,
-            },
+        const response = await requestWithFallback(
+            (client) =>
+                client.get(
+                    `${githubReleaseApiBase}/tags/${encodeURIComponent(tag)}`,
+                    {
+                        headers: githubRequestHeaders,
+                        timeout: 15000,
+                    },
+                ),
+            "查询资产摘要",
         );
         const assets = Array.isArray(response.data?.assets)
             ? response.data.assets

@@ -72,6 +72,11 @@ const _defaultAppConfig: IAppConfig =  {
     "normal.language": "zh-CN",
     "visualization.enabled": false,
     "visualization.effect": "random",
+    // 智能分流默认开启：国内音乐直连、海外域名走本机代理。
+    // 这与 IAppConfig 的注释一致 —— 之前这里漏了默认值，
+    // 导致「未配置」与「显式关闭」无法区分，getConfig 返回 undefined 时
+    // 只能靠 !== false 兜底，迁移过来的 false 又会让海外域名全部直连。
+    "network.proxy.smartEnabled": true,
 };
 
 

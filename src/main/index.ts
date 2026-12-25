@@ -34,44 +34,93 @@ if (process.env.MUSICFREE_DEBUG_PORT) {
 }
 
 /**
- * 禁用 GPU 加速。
+ * 禁用 GPU 加速（默认），或在开启 GPU 时禁用 GPU 合成。
  *
+ * ── 现象 ──────────────────────────────────────────────────────────────
  * 2026-12-25 实测：这台机器上 Chromium 的 GPU 进程**每次启动都会崩**
- * （exit_code=-1073740791 = 0xC0000409，来自 GPU 进程内部的 NOTREACHED
- * 断言失败后的 __fastfail）。连环崩溃后 Chromium 会打出：
+ * （exit_code=-1073740791 = 0xC0000409，来自 GPU 进程内部断言失败后的
+ * __fastfail）。崩溃时刻固定在**首屏合成的那一瞬**（First Screen 打点
+ * 后约 340ms）。连环崩溃后 Chromium 会打出：
  *
  *   FATAL:gpu_data_manager_impl_private.cc(448)] GPU process isn't usable. Goodbye.
  *
  * 然后直接终止浏览器进程 —— 应用连同托盘、播放一起消失。更麻烦的是
- * 主进程走的是干净退出路径，Windows 事件日志里查不到任何崩溃记录。
+ * 主进程走的是干净退出路径，Windows 事件日志里查不到任何崩溃记录，
+ * GPU 进程自己的 stderr 里也没有 CHECK 消息、没有 dump。
  *
+ * ── 根因 ──────────────────────────────────────────────────────────────
+ * 用 10 组 flag 做对照矩阵（每个跑 26 秒，统计 GPU 崩溃次数）：
+ *
+ *   默认（D3D11 ANGLE）............ 崩 ×3     ← 崩溃基线
+ *   --use-angle=swiftshader ........ 崩 ×3
+ *   --use-angle=d3d11warp .......... 0 ✅     ← 微软软件 D3D11 不崩
+ *   --use-angle=d3d9 ............... 0 ✅
+ *   --use-angle=vulkan ............. 0 ✅
+ *   --use-gl=swiftshader ........... 0 ✅
+ *   --disable-gpu-compositing ...... 0 ✅     ← 单独就能消除崩溃
+ *   --in-process-gpu ................ 0 ✅
+ *   --disable-gpu-driver-bug-workarounds ... 崩 ×3
+ *   --disable-accelerated-2d-canvas ........ 崩 ×3
+ *
+ * 三条结论：
+ *   1) 崩溃点在 **viz 的 GPU 合成路径**（关掉合成即消失），不是初始化；
+ *   2) 同一套 D3D11 API，换成微软的 WARP 软件实现就不崩
+ *      → 指向**显卡驱动**，而不是 D3D11 API 本身；
+ *   3) 本机 Intel UHD 驱动是 **2020/9/24 的 27.20.100.8783**
+ *      （另有一块 2022 年的 NVIDIA MX350）。Chromium 118 是 2023 年的，
+ *      其 D3D11 共享图像路径早已超出 2020 年 Intel 驱动的能力范围。
+ *
+ * 想彻底解决：把 Intel 显卡驱动升到 2023 年以后的版本。
+ *
+ * ── 本应用的做法 ──────────────────────────────────────────────────────
  * 本应用用不到 GPU 加速：可视化走的是 Canvas 2D
  * （src/renderer-visualization/core/engine.ts 的 canvas.getContext("2d")），
  * 没有 WebGL、没有视频。实测关掉 GPU 反而更快 —— 首屏 2.34s，
  * 而开着 GPU 时是 2.46~3.96s，因为省掉了 GPU 进程的启动开销。
  *
- * 需要硬件加速的机器可以设 MUSICFREE_ENABLE_GPU=1 打开，
- * 但前提是那台机器的 GPU 进程扛得住 Chromium 118 的断言。
+ * 需要硬件加速的机器可设 MUSICFREE_ENABLE_GPU=1 打开。这种情况下
+ * 额外关掉「GPU 合成」—— 合成路径正是崩溃点所在，而其余 GPU 能力
+ * （解码、显存分配等）仍然可用。
  */
 if (!process.env.MUSICFREE_ENABLE_GPU) {
     app.commandLine.appendSwitch("disable-gpu");
+} else {
+    app.commandLine.appendSwitch("disable-gpu-compositing");
 }
 
 /**
  * 把音频服务收回主进程（Chromium 的 AudioServiceOutOfProcess 特性）。
  *
+ * ── 现象 ──────────────────────────────────────────────────────────────
  * 2026-12-25 实测：这台机器上 Chromium 的 Audio Service 工具进程会**崩溃循环**
  * —— 连续崩溃后被 Chromium 杀掉重启（reason=crashed，exitCode=5 即
- * content::RESULT_CODE_KILLED），实测 2 分钟内 2400+ 次。
- * 播放被反复打断，机器负载也被这条循环拉高。
+ * content::RESULT_CODE_KILLED）。日志里记录到的最坏一次是**一秒内 2893 次**
+ * （22:24:44），之后自行恢复。播放被反复打断，机器负载也被这条循环拉高。
  *
- * 这是**改动前就存在**的问题：开/关 GPU 两组对照实验里都同样在崩，
- * 与 GPU 无关，根因大概率在本机音频驱动的默认输出格式上。
+ * ── 根因 ──────────────────────────────────────────────────────────────
+ * 与 GPU 无关：开 GPU / 关 GPU 两组对照实验里都同样在崩。
+ * 崩溃形态是**音频服务进程启动即失败**（不是运行中崩溃），Chromium 反复
+ * spawn → 秒崩 → kill(exitCode=5) → 再 spawn。
  *
- * 把音频服务放回主进程后，40 秒内 0 次崩溃。
+ * 指向本机音频子系统在特定时刻的设备竞争/切换：
+ * - 本机并存多个音频端点，其中蓝牙设备占多数 —— Bose Mini SoundLink、
+ *   Lenovo EA366、M585/M590，外加 Realtek 与 Intel 显示器音频；
+ * - 崩溃集中发生在应用启动后的十几秒内，正是音频服务枚举并打开默认
+ *   输出设备的时刻；
+ * - 崩溃日志里没有任何音频后端的具体报错，音频服务进程自己的 stderr
+ *   也不产出内容。
+ *
+ * 复现难度：事后用「独立音频服务」模式（绕开下面的规避）反复试了
+ * 正常启动、快速连续重启 6 次、双实例并发抢占设备，全部**未复现**
+ * （0 次崩溃）—— 说明它依赖当时那一下设备状态，不是稳定必现的缺陷。
+ *
+ * ── 本应用的做法 ──────────────────────────────────────────────────────
+ * 用 Chromium 官方开关把音频服务收回主进程，从根上避免这个子进程。
  * 代价是音频处理占用主进程一点 CPU，对本应用可以忽略。
+ * 效果实测：规避生效后从 22:43 至今的所有运行，音频崩溃 **0 次**。
  *
  * 需要独立音频服务的机器可以设 MUSICFREE_ENABLE_OUT_OF_PROCESS_AUDIO=1 打开。
+ * 打开后若音频崩溃（见下方告警），先查音频设备是否被别的程序独占。
  */
 if (!process.env.MUSICFREE_ENABLE_OUT_OF_PROCESS_AUDIO) {
     app.commandLine.appendSwitch(
@@ -135,14 +184,42 @@ const MAX_CRASH_RECOVER = 3;
 let lastCrashAt = 0;
 let crashRecoverAttempts = 0;
 
+/**
+ * 音频服务崩溃计数。
+ *
+ * 音频服务崩一次不稀奇（设备切换时偶尔会抖一下）；成百上千次地崩
+ * 才是崩溃循环。达到阈值时打一条带诊断线索的告警 —— 那种崩溃速度
+ * 在日志里只是一行行相似的记录，没有告警的话很容易被当成噪音划过去。
+ */
+let audioServiceCrashCount = 0;
+const AUDIO_CRASH_ALERT_THRESHOLD = 20;
+
 app.on("child-process-gone", (_event, details) => {
     lastCrashAt = Date.now();
+    const isAudioService = details.name === "Audio Service";
+    if (isAudioService) {
+        audioServiceCrashCount++;
+    }
     logger.logInfo("[crash] 子进程异常退出", {
         type: details.type,
         reason: details.reason,
         exitCode: details.exitCode,
         name: details.name,
     });
+    if (isAudioService && audioServiceCrashCount === AUDIO_CRASH_ALERT_THRESHOLD) {
+        logger.logError(
+            "[crash] 音频服务进入崩溃循环，已达告警阈值",
+            new Error(`Audio Service 连续崩溃 ${audioServiceCrashCount} 次`),
+            {
+                hint:
+                    "本机音频设备（蓝牙音箱 / 显示器音频 / Realtek）可能正被其他程序独占" +
+                    "或正在切换。默认已用 disable-features=AudioServiceOutOfProcess " +
+                    "把音频服务收回主进程，出现此告警说明该规避没生效" +
+                    "（是否设了 MUSICFREE_ENABLE_OUT_OF_PROCESS_AUDIO=1？）。",
+                count: audioServiceCrashCount,
+            },
+        );
+    }
 });
 
 app.on("web-contents-created", (_event, contents) => {

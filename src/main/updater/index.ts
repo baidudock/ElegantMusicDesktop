@@ -1,5 +1,4 @@
 import { app, ipcMain } from "electron";
-import axios from "axios";
 import crypto from "crypto";
 import fs from "fs/promises";
 import originalFs from "fs";
@@ -15,6 +14,7 @@ import {
     githubRequestHeaders,
 } from "@/common/constant";
 import { installScript } from "./install-script";
+import { requestWithFallback } from "./network";
 import {
     extractZip,
     isFile,
@@ -136,10 +136,17 @@ class Updater {
     }
 
     private async fetchGithubReleases(): Promise<IGithubRelease[]> {
-        const response = await axios.get(githubReleaseApiBase, {
-            headers: githubRequestHeaders,
-            timeout: 15000,
-        });
+        const response = await requestWithFallback(
+            (client) =>
+                client.get(githubReleaseApiBase, {
+                    headers: githubRequestHeaders,
+                    // 直连 GitHub API 实测延迟在 0.6s ~ 14.8s 之间波动，
+                    // 15s 的阈值几乎随时会被踩穿 —— 放宽到 30s，
+                    // 免得慢网下把「慢」误判成「不通」
+                    timeout: 30000,
+                }),
+            "获取 GitHub Release 列表",
+        );
         return Array.isArray(response.data) ? response.data : [];
     }
 
@@ -160,7 +167,12 @@ class Updater {
 
         for (const source of appUpdateSources) {
             try {
-                const rawInfo = (await axios.get(source)).data;
+                const rawInfo = (
+                    await requestWithFallback(
+                        (client) => client.get(source),
+                        `检查更新源 ${source}`,
+                    )
+                ).data;
                 if (rawInfo?.version) {
                     candidates.push({
                         version: normalizeVersion(rawInfo.version),
@@ -173,7 +185,13 @@ class Updater {
                     });
                 }
             } catch (e) {
-                logger.logError(`检查更新源 ${source} 失败`, e);
+                // version.json 是冗余源，权威源是下面的 GitHub Releases API。
+                // 这两个源在墙内网络里本来就不可达（ECONNRESET），
+                // 记成 error 会让人误以为「更新检查整体失败」，
+                // 而实际上更新检查此时完全正常。降级为 info。
+                logger.logInfo(`检查更新源 ${source} 失败（已忽略，GitHub API 为主源）`, {
+                    error: (e as Error)?.message,
+                });
             }
         }
 
@@ -259,14 +277,20 @@ class Updater {
                 );
             }
 
-            const response = await axios.get(assetUrl, {
-                responseType: "stream",
-                signal: controller.signal,
-                timeout: 0,
-                headers: {
-                    "user-agent": githubRequestHeaders["user-agent"],
-                },
-            });
+            const response = await requestWithFallback(
+                (client) =>
+                    client.get(assetUrl, {
+                        responseType: "stream",
+                        signal: controller.signal,
+                        timeout: 0,
+                        headers: {
+                            "user-agent": githubRequestHeaders["user-agent"],
+                        },
+                    }),
+                "下载更新包",
+                // 流式下载用串行回退：两条路同时开等于把带宽翻倍
+                { mode: "serial" },
+            );
             const total = Number(response.headers["content-length"]) || 0;
             const writer = originalFs.createWriteStream(filePath);
             // 下载过程中同步计算 SHA256，不额外读一遍磁盘
