@@ -7,7 +7,7 @@
  *   （歌单库 / 备份 / 本地音乐三条链路）。
  *
  *   本次改动：`onlyModules: ["better-sqlite3"]` + better-sqlite3 锁 11.10.0
- *   （唯一提供 `electron-v116` 预编译包的版本）→ 打包时由 @electron/rebuild
+ *   （提供 `electron-v116` / `electron-v118` 预编译包的版本）→ 打包时由 @electron/rebuild
  *   自动走 prebuild-install 下载匹配 ABI 的二进制，**无需本机 MSVC**。
  *
  * 判据设计：
@@ -17,7 +17,7 @@
  *   因此用「隔离实例启动后主进程是否建出库与表、日志有无模块 ABI 错误」作为真实判据。
  *
  * 断言：
- *   A. 打包产物 better_sqlite3.node 的 **ABI = 116**（Electron 25.3.0 的模块 ABI）
+ *   A. 打包产物 better_sqlite3.node 的 **ABI = 118**（Electron 27.x 的模块 ABI）
  *   B. 隔离实例启动后**主进程建出 SQLite 库文件**（加载成功的必要条件）
  *   C. 库中**建出业务表**（meta / Databases）—— 证明不是空壳
  *   D. **无模块 ABI 错误**（日志中不得出现 NODE_MODULE_VERSION / was compiled against）
@@ -37,8 +37,8 @@ const reporter = H.makeReporter("tmp/verify-native-rebuild-results.json");
 const { assert, finalize } = reporter;
 const report = {};
 
-// ABI 116 = Electron 25.3.0 / 26.x 的模块 ABI（node-abi 实测值）
-const EXPECTED_ABI = "116";
+// ABI 118 = Electron 27.x 的模块 ABI（node-abi 实测值）；Electron 25.3.0 / 26.x 为 116
+const EXPECTED_ABI = "118";
 
 /** 从二进制里读 register_module_vN 符号 */
 function readAbi(nodePath) {
@@ -98,7 +98,7 @@ async function main() {
     const abi = readAbi(productBin);
     report.productAbi = abi;
     assert(
-        `打包产物 ABI = ${EXPECTED_ABI}（Electron 25.3.0）`,
+        `打包产物 ABI = ${EXPECTED_ABI}（Electron 27.x）`,
         !!abi && abi.includes(EXPECTED_ABI),
         abi ? `实际 ${abi.join(",")}` : "读不到 ABI 符号",
     );

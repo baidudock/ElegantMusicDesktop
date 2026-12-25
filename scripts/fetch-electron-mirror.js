@@ -6,7 +6,7 @@
  * 本脚本用 12 并发 range 分片下载，失败分片增量续传，最后用官方 SHA256 校验。
  *
  * 用法：
- *   node scripts/fetch-electron-mirror.js 26.6.10
+ *   node scripts/fetch-electron-mirror.js 27.3.11
  *
  * 产物落到 Electron 官方缓存目录（<userData>/electron/Cache/<sha256-of-zip>），
  * 使 `npm install electron@<ver>` 的 postinstall 直接命中缓存、跳过下载。
@@ -18,7 +18,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 
-const VERSION = process.argv[2] || "26.6.10";
+const VERSION = process.argv[2] || "27.3.11";
 const PLATFORM = "win32";
 const ARCH = "x64";
 const CONCURRENCY = 12;
