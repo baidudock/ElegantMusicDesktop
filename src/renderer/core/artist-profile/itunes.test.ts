@@ -109,6 +109,47 @@ describe("searchArtist", () => {
         assert.equal(urls.length, 0);
     });
 
+    it("★ 完全相等的候选优先于被排在前面的同名实体", async () => {
+        // 实测（2026-12-25）：查「Natania」时 iTunes 第一个候选是
+        // 「Natania Lalwani」（Hip-Hop/Rap，另一个艺人实体），
+        // 第二个才是「Natania」（Pop，即演唱《Team》的那位）。
+        const { get } = makeGet({
+            "search?": {
+                results: [
+                    {
+                        artistId: 1049122748,
+                        artistName: "Natania Lalwani",
+                        primaryGenreName: "Hip-Hop/Rap",
+                    },
+                    {
+                        artistId: 472231994,
+                        artistName: "Natania",
+                        primaryGenreName: "Pop",
+                    },
+                ],
+            },
+        });
+        const artist = await searchArtist(get, "Natania");
+        assert.equal(artist?.artistName, "Natania");
+        assert.equal(artist?.artistId, 472231994);
+    });
+
+    it("没有完全相等的候选时仍退回宽松匹配（合法全称形态不被误伤）", async () => {
+        const { get } = makeGet({
+            "search?": {
+                results: [
+                    {
+                        artistId: 3297504,
+                        artistName: "Idina Menzel (Idina Menzel)",
+                        primaryGenreName: "Pop",
+                    },
+                ],
+            },
+        });
+        const artist = await searchArtist(get, "Idina Menzel");
+        assert.equal(artist?.artistName, "Idina Menzel (Idina Menzel)");
+    });
+
     it("无结果或失败返回 null（降级）", async () => {
         const { get } = makeGet({ "search?": { results: null } });
         assert.equal(await searchArtist(get, "Nobody"), null);
@@ -175,5 +216,76 @@ describe("searchTrack", () => {
             await searchTrack(get, "Fix You", { artist: "Coldplay" }),
             null,
         );
+    });
+
+    it("★ artistInTerm：把歌手拼进搜索词，歌名常见时才命中目标", async () => {
+        // 实测（2026-12-25）：iTunes 对 `term=Team` 的前 20 条全是别人的同名歌，
+        // 唱《Team》的 Natania 不在其中；`term=Team Natania` 第一条即命中。
+        const { get, urls } = makeGet({
+            "search?": {
+                results: [
+                    { trackName: "Team", artistName: "Natania" },
+                ],
+            },
+        });
+        const track = await searchTrack(get, "Team", {
+            artist: "Natania",
+            artistInTerm: true,
+        });
+        assert.equal(track?.artistName, "Natania");
+        assert.ok(urls[0].includes("term=Team%20Natania"));
+        // 校验仍用原始歌名，不受拼接影响
+        assert.ok(!urls[0].includes("entity=musicArtist"));
+    });
+
+    it("artistInTerm 不改变匹配校验口径：歌手不符照样拒", async () => {
+        const { get } = makeGet({
+            "search?": {
+                results: [{ trackName: "Team", artistName: "Lorde" }],
+            },
+        });
+        assert.equal(
+            await searchTrack(get, "Team", {
+                artist: "Natania",
+                artistInTerm: true,
+            }),
+            null,
+        );
+    });
+
+    it("artistInTerm 无歌手时退化为纯歌名搜索", async () => {
+        const { get, urls } = makeGet({
+            "search?": { results: [{ trackName: "Team", artistName: "Lorde" }] },
+        });
+        await searchTrack(get, "Team", { artistInTerm: true });
+        assert.ok(urls[0].includes("term=Team"));
+        assert.ok(!urls[0].includes("term=Team%20"));
+    });
+
+    it("★ 歌手完全相等的候选优先（不被同名实体的作品顶替）", async () => {
+        // 「Natania」与「Natania Lalwani」在宽松规则下都算匹配，
+        // 必须优先采纳歌手完全相等的那个。
+        const { get } = makeGet({
+            "search?": {
+                results: [
+                    { trackName: "Team", artistName: "Natania Lalwani" },
+                    { trackName: "Team", artistName: "Natania" },
+                ],
+            },
+        });
+        const track = await searchTrack(get, "Team", { artist: "Natania" });
+        assert.equal(track?.artistName, "Natania");
+    });
+
+    it("只有同名实体时仍可采纳（不因没有完全相等就整条落空）", async () => {
+        const { get } = makeGet({
+            "search?": {
+                results: [
+                    { trackName: "Team", artistName: "Natania Lalwani" },
+                ],
+            },
+        });
+        const track = await searchTrack(get, "Team", { artist: "Natania" });
+        assert.equal(track?.artistName, "Natania Lalwani");
     });
 });

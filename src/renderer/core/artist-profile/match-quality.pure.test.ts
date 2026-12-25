@@ -8,6 +8,7 @@ import {
     diceCoefficient,
     editDistanceAtMostOne,
     isArtistNameMatch,
+    isExactArtistNameMatch,
     isItunesTrackMatch,
     isUpOwnerNameLike,
 } from "./match-quality.pure.ts";
@@ -94,6 +95,33 @@ describe("isArtistNameMatch", () => {
     it("阈值常量被单测直接断言", () => {
         assert.equal(ARTIST_MATCH_THRESHOLD, 0.55);
         assert.ok(ARTIST_MATCH_THRESHOLD > 0 && ARTIST_MATCH_THRESHOLD < 1);
+    });
+});
+
+describe("isExactArtistNameMatch", () => {
+    it("完全相等（归一化后）才为 true", () => {
+        assert.equal(isExactArtistNameMatch("Natania", "Natania"), true);
+        assert.equal(isExactArtistNameMatch("Natania", "natania"), true);
+        assert.equal(isExactArtistNameMatch("  Natania  ", "Natania"), true);
+        assert.equal(
+            isExactArtistNameMatch("Idina Menzel", "Idina Menzel"),
+            true,
+        );
+    });
+
+    it("★ 同名实体不算精确匹配（「Natania Lalwani」≠「Natania」）", () => {
+        // 宽松规则会判 true（包含关系），但这正是取到错人的原因
+        assert.equal(isArtistNameMatch("Natania Lalwani", "Natania"), true);
+        assert.equal(isExactArtistNameMatch("Natania Lalwani", "Natania"), false);
+    });
+
+    it("繁简差异不算精确匹配（交给宽松规则处理）", () => {
+        assert.equal(isExactArtistNameMatch("周杰倫", "周杰伦"), false);
+    });
+
+    it("空串一律为 false", () => {
+        assert.equal(isExactArtistNameMatch("", "abc"), false);
+        assert.equal(isExactArtistNameMatch("abc", ""), false);
     });
 });
 

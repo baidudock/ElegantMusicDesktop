@@ -24,7 +24,6 @@ import {
     type ITheAudioDbArtistRaw,
     type ITheAudioDbTrackRaw,
     type IItunesArtistRaw,
-    type IItunesTrackRaw,
     type IEncyclopediaRaw,
 } from "./profile-merge.pure.ts";
 import {
@@ -54,6 +53,7 @@ import { artistCacheKey, songCacheKey } from "./profile-cache.pure.ts";
 import { buildQueryNameCandidates } from "./query-name.pure.ts";
 import { buildSearchKey } from "@renderer/core/search-key/pure.ts";
 import { searchArtist, searchTrack, type ItunesGet } from "./itunes.ts";
+import { searchItunesTrackByCandidates } from "./itunes-fallback.pure.ts";
 import { lookupArtistByBaike, type BaikeGet } from "./baike.ts";
 import { lookupWikiSummary, type WikiGet } from "./wikipedia.ts";
 import { withMbRetry } from "@renderer/core/music-identify/mb-retry.ts";
@@ -283,24 +283,19 @@ export async function buildSongProfile(input: {
         input.title;
     const songNameCandidates = buildQueryNameCandidates(cleanTitle);
 
-    /** 按候选名依次尝试，命中即停 */
-    const tryByCandidates = async <T>(
-        fetchOne: (name: string) => Promise<T | null>,
-    ): Promise<T | undefined> => {
-        for (const candidate of songNameCandidates) {
-            const hit = await safe(fetchOne(candidate));
-            if (hit) {
-                return hit;
-            }
-        }
-        return undefined;
-    };
-
     // iTunes 曲目搜索：中文歌曲的兜底（实测 MB / ADB 对中文曲目覆盖差）
     // 同时带上歌手供相似度校验，避免模糊匹配采纳错歌。
+    // 编排见 itunes-fallback.pure.ts：先纯歌名搜一轮，仍落空再带歌手搜一轮
+    // （《Team》这类常见歌名只搜歌名会被同名歌刷屏，实测带歌手才命中）。
     const itunesTask = cleanTitle
-        ? tryByCandidates<IItunesTrackRaw>((candidate) =>
-            searchTrack(itunesGet, candidate, { artist: input.artist }),
+        ? searchItunesTrackByCandidates(
+            (candidate, artistInTerm) =>
+                searchTrack(itunesGet, candidate, {
+                    artist: input.artist,
+                    artistInTerm,
+                }),
+            songNameCandidates,
+            input.artist,
         )
         : Promise.resolve(undefined);
 

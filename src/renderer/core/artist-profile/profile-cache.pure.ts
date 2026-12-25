@@ -38,6 +38,16 @@ export function songCacheKey(input: {
 /**
  * 歌手档案缓存键：有 MBID 用 MBID，否则用归一化的歌手名。
  * includeSimilar 会多拉一次 Last.fm，结果不同，故用后缀区分，避免混用。
+ *
+ * ⚠️ `:v2` 是 2026-12-25 的取数口径修正带来的版本位：
+ * iTunes / TheAudioDB 的模糊搜索会把**同名实体**排在前面
+ * （实测查「Natania」命中的是另一个人「Natania Lalwani」）。
+ * 修正后的取数只优先采纳完全相等的候选，但**旧版本写入的错配记录**
+ * 读路径校验（`isCachedArtistProfileValid` 用宽松的 `isArtistNameMatch`）
+ * 仍会判为有效 —— 字符串关系上「Natania Lalwani」与「Natania」
+ * 无法与「Idina Menzel (Idina Menzel)」这类合法写法区分。
+ * 因此直接给缓存键升版，让旧错配记录一次性失效、重新按新口径取数。
+ * 代价是升级后所有歌手档案缓存重建一次（每个条目一次请求）。
  */
 export function artistCacheKey(input: {
     artistMbid?: string;
@@ -47,9 +57,9 @@ export function artistCacheKey(input: {
     const mbid = String(input.artistMbid ?? "").trim();
     const suffix = input.includeSimilar ? ":similar" : "";
     if (mbid) {
-        return `artist:mb:${mbid.toLowerCase()}${suffix}`;
+        return `artist:mb:${mbid.toLowerCase()}${suffix}:v2`;
     }
-    return `artist:text:${normalizeCacheText(input.artistName)}${suffix}`;
+    return `artist:text:${normalizeCacheText(input.artistName)}${suffix}:v2`;
 }
 
 /**

@@ -57,23 +57,33 @@ describe("artistCacheKey", () => {
     it("有 MBID 时优先用 MBID", () => {
         assert.equal(
             artistCacheKey({ artistMbid: " MBID-X ", artistName: "x" }),
-            "artist:mb:mbid-x",
+            "artist:mb:mbid-x:v2",
         );
     });
     it("无 MBID 时用归一化歌手名", () => {
         assert.equal(
             artistCacheKey({ artistName: "  The   Beatles " }),
-            "artist:text:the beatles",
+            "artist:text:the beatles:v2",
         );
     });
     it("includeSimilar 用后缀区分，避免与不含相似艺人的结果混用", () => {
         assert.equal(
             artistCacheKey({ artistName: "Queen", includeSimilar: true }),
-            "artist:text:queen:similar",
+            "artist:text:queen:similar:v2",
         );
         assert.notEqual(
             artistCacheKey({ artistName: "Queen" }),
             artistCacheKey({ artistName: "Queen", includeSimilar: true }),
+        );
+    });
+    it("带 v2 版本位：旧口径写入的同名错配缓存必须失效", () => {
+        // 旧键（v1）会被 iTunes/ADB 的模糊匹配写入「Natania Lalwani」这类错人记录，
+        // 读路径校验分不清它与「Idina Menzel (Idina Menzel)」这类合法写法，
+        // 因此靠版本位让旧记录一次性失效。
+        assert.ok(artistCacheKey({ artistName: "Natania" }).endsWith(":v2"));
+        assert.notEqual(
+            artistCacheKey({ artistName: "Natania" }),
+            "artist:text:natania",
         );
     });
 });

@@ -13,6 +13,7 @@ import type {
     ITheAudioDbArtistRaw,
     ITheAudioDbTrackRaw,
 } from "./profile-merge.pure.ts";
+import { isExactArtistNameMatch } from "./match-quality.pure.ts";
 
 /** TheAudioDB v1 基础地址 */
 export const THEAUDIODB_V1_BASE = "https://www.theaudiodb.com/api/v1/json";
@@ -67,7 +68,22 @@ export async function lookupArtistByName(
             `search.php?s=${encodeURIComponent(name)}`,
         );
         const data = (await get(url)) as { artists?: ITheAudioDbArtistRaw[] };
-        const artist = data?.artists?.[0];
+        const list = Array.isArray(data?.artists) ? data.artists : [];
+        /**
+         * 完全相等的候选优先。
+         *
+         * TheAudioDB 的 `search.php?s=` 同样是模糊匹配，可能把**同名实体**排在前面
+         * （实测 2026-12-25：查「Natania」时存在「Natania Lalwani」这个另一个人的条目）。
+         * 而歌手档案的显示名优先级是 ADB → MB → Last.fm → iTunes，
+         * ADB 取错人会让其它源修正过的名字也被覆盖。
+         */
+        const exact = list.find((item) =>
+            isExactArtistNameMatch(item?.strArtist, name),
+        );
+        if (exact) {
+            return exact;
+        }
+        const artist = list[0];
         return artist ?? null;
     } catch {
         return null;

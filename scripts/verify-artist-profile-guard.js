@@ -341,6 +341,88 @@ async function main() {
             );
         }
 
+        /* --- C2. 同名实体不得顶替精确匹配（2026-12-25 缺陷回归） --- */
+        console.log(
+            "\nC2. 同名实体不顶替：查「Natania」不得命中「Natania Lalwani」",
+        );
+        /**
+         * 实测（2026-12-25）：iTunes 对 `term=Natania&entity=musicArtist`
+         * 的第一个候选是「Natania Lalwani」（Hip-Hop/Rap，《Four More Shots Please!》
+         * 原声带艺人，artistId 1049122748），第二个才是「Natania」
+         * （Pop，artistId 472231994，即演唱《Team》的那位）—— 两个不同实体。
+         * 修复前按「包含关系」取第一个匹配 → 展示成另一个人。
+         */
+        const nataniaCase = await evaluate(
+            conn.send,
+            `(() => {
+                const bridge = window.__mfdArtistProfileBridge;
+                if (!bridge?.searchArtistByName) return "__no_bridge__";
+                return bridge.searchArtistByName("Natania");
+            })()`,
+        );
+        if (nataniaCase === "__no_bridge__") {
+            check("查「Natania」命中同名歌手", false, "诊断桥未注入");
+        } else {
+            const gotName = nataniaCase?.artistName ?? "";
+            check(
+                "查「Natania」命中的是「Natania」本身，不是「Natania Lalwani」",
+                gotName === "Natania",
+                gotName
+                    ? `实际「${gotName}」`
+                    : "未命中（降级为 null，不展示错人）",
+            );
+        }
+
+        /* --- C3. 背景信息的两轮曲目检索（2026-12-25 缺陷回归） --- */
+        console.log(
+            "\nC3. 背景信息：纯歌名落空时，带歌手能命中目标作品",
+        );
+        /**
+         * 实测（2026-12-25）：iTunes 对 `term=Team` 的前 20 条全是别人的同名歌，
+         * 唱《Team》的 Natania 不在其中 → 只搜歌名时每条都因歌手不符被拒。
+         * `term=Team Natania` 第一条即命中。
+         */
+        const trackCases = await evaluate(
+            conn.send,
+            `(async () => {
+                const bridge = window.__mfdArtistProfileBridge;
+                if (!bridge?.searchTrackByTitle) return "__no_bridge__";
+                const byTitle = await bridge.searchTrackByTitle(
+                    "Team", "Natania", false,
+                );
+                const withArtist = await bridge.searchTrackByTitle(
+                    "Team", "Natania", true,
+                );
+                return {
+                    byTitle: byTitle
+                        ? { artistName: byTitle.artistName, trackName: byTitle.trackName }
+                        : null,
+                    withArtist: withArtist
+                        ? { artistName: withArtist.artistName, trackName: withArtist.trackName }
+                        : null,
+                };
+            })()`,
+        );
+        if (trackCases === "__no_bridge__") {
+            check("曲目检索（两轮）可调用", false, "诊断桥未注入");
+        } else {
+            check(
+                "只搜歌名「Team」时命中不到目标作品（歌名太常见）",
+                trackCases.byTitle === null,
+                trackCases.byTitle
+                    ? `实际命中「${trackCases.byTitle.artistName}」`
+                    : "null（预期：第一轮被同名歌刷屏）",
+            );
+            check(
+                "带上歌手后命中「Team - Natania」",
+                trackCases.withArtist?.artistName === "Natania" &&
+                    trackCases.withArtist?.trackName === "Team",
+                trackCases.withArtist
+                    ? `实际「${trackCases.withArtist.artistName} - ${trackCases.withArtist.trackName}」`
+                    : "未命中",
+            );
+        }
+
         /* --- D. 名字匹配判定 --- */
         console.log("\nD. 检索结果名字匹配判定（isArtistNameMatch）");
         const matchCases = [

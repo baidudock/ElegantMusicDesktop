@@ -108,6 +108,30 @@ export function diceCoefficient(a: unknown, b: unknown): number {
 export const ARTIST_MATCH_THRESHOLD = 0.55;
 
 /**
+ * 结果名与查询名是否**完全相等**（归一化后）。
+ *
+ * 与 `isArtistNameMatch` 的关键区别：后者把「一方包含另一方」也判为匹配，
+ * 而 iTunes 的模糊搜索常把**另一个同名实体**排在前面。
+ *
+ * 实测（2026-12-25）：查「Natania」时 iTunes 返回的第一个候选是
+ * 「Natania Lalwani」（Hip-Hop/Rap，《Four More Shots Please!》原声带艺人，
+ * artistId 1049122748），第二个才是「Natania」（Pop，artistId 472231994，
+ * 即演唱《Team》的那位）。两者是**两个不同的艺人实体**，
+ * 而「Natania Lalwani」因为包含「Natania」被宽松规则判为匹配 →
+ * 取第一个匹配就会展示错的人。
+ *
+ * 因此取候选时必须先找完全相等的，再退回宽松匹配。
+ */
+export function isExactArtistNameMatch(
+    resultName: unknown,
+    queryName: unknown,
+): boolean {
+    const result = normalize(resultName);
+    const query = normalize(queryName);
+    return !!result && !!query && result === query;
+}
+
+/**
  * 结果名与查询名是否匹配（可安全采纳）。
  *
  * 放行的四类情况：

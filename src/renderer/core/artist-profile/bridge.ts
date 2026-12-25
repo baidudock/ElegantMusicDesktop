@@ -12,7 +12,7 @@
  * 纯判定函数、真实 iTunes 检索、以及配置读取。
  */
 
-import { searchArtist } from "./itunes.ts";
+import { searchArtist, searchTrack } from "./itunes.ts";
 import {
     isArtistNameMatch,
     isUpOwnerNameLike,
@@ -36,6 +36,15 @@ export interface IArtistProfileBridge {
     queryNameCandidates(name: unknown): string[];
     /** 真实调 iTunes 检索歌手（走生产代码路径，含名称校验） */
     searchArtistByName(name: string): Promise<unknown>;
+    /**
+     * 真实调 iTunes 检索曲目（走生产代码路径，含歌名+歌手校验）。
+     * @param artistInTerm 为 true 时把歌手拼进搜索词（背景信息第二轮兜底）
+     */
+    searchTrackByTitle(
+        title: string,
+        artist: string,
+        artistInTerm: boolean,
+    ): Promise<unknown>;
     /** 当前配置的 Last.fm key 是否缺失 */
     lastFmKeyMissing(): boolean;
     /** 缓存里的歌手档案是否与查询名对得上（读路径校验） */
@@ -81,6 +90,41 @@ export function installArtistProfileBridge(): boolean {
                     async () => data,
                     key,
                 );
+                return hit ?? null;
+            } catch {
+                return null;
+            }
+        },
+        searchTrackByTitle: async (
+            title: string,
+            artist: string,
+            artistInTerm: boolean,
+        ) => {
+            const key = String(title ?? "").trim();
+            const artistKey = String(artist ?? "").trim();
+            if (!key) {
+                return null;
+            }
+            // 「带歌手」是拼在搜索词里的，必须自己拼 URL ——
+            // searchTrack 内部只负责「搜什么词」与「算不算匹配」，
+            // 真正发请求的是这里注入的 fetch。
+            const term =
+                artistInTerm && artistKey ? `${key} ${artistKey}` : key;
+            try {
+                const response = await fetch(
+                    `https://itunes.apple.com/search?term=${encodeURIComponent(term)}` +
+                        "&entity=song&limit=5&country=tw",
+                );
+                if (!response.ok) {
+                    return null;
+                }
+                const data = (await response.json()) as {
+                    results?: Array<{ trackName?: string; artistName?: string }>;
+                };
+                // 复用生产代码的匹配校验（歌名 + 歌手）
+                const hit = await searchTrack(async () => data, key, {
+                    artist: artistKey || undefined,
+                });
                 return hit ?? null;
             } catch {
                 return null;
