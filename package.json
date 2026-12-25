@@ -17,6 +17,7 @@
         "release": "node scripts/release.js",
         "clean": "node scripts/clean-artifacts.js",
         "build:portable": "node scripts/build-portable.js",
+        "start:portable": "node scripts/launch-portable.js",
         "build:web": "node scripts/build-web.js",
         "build:web-server": "node scripts/build-web-server.js",
         "start:web": "node scripts/build-web.js && node scripts/build-web-server.js && node out/web-server/index.js",
