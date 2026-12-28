@@ -27,6 +27,7 @@ import {
 } from "./pure";
 import type { IEscapeAuditResult } from "./escape-audit.pure.ts";
 import capabilityBroker from "./capability-broker.ts";
+import pluginProcessManager from "./plugin-process-manager.ts";
 
 const axios = _axios.create({
     httpsAgent: new https.Agent({
@@ -91,8 +92,16 @@ class PluginManager {
                     sPlugin[k] = p.instance[k];
                 }
             }
+            // 子进程模式（D 阶段 M1）：插件实例不在主进程，方法列表由子进程回传。
+            // 渲染层靠 supportedMethod 决定功能按钮显隐，这里必须补上。
+            if (p.executionMode === "utility" && p.remoteMethods.length) {
+                sPlugin.supportedMethod = [...p.remoteMethods];
+            }
             sPlugin.hash = p.hash;
             sPlugin.path = p.path;
+            // 执行模式暴露给 UI / 验收脚本
+            (sPlugin as any).executionMode = p.executionMode;
+            (sPlugin as any).migrationReady = p.migrationReadiness.ready;
             return JSON.parse(JSON.stringify(sPlugin));
         });
     }
@@ -146,6 +155,23 @@ class PluginManager {
 
         ipcMain.handle("@shared/plugin-manager/last-install-audit", () => {
             return this.lastInstallAudit;
+        });
+
+        // 插件子进程状态快照（D 阶段 M1）—— 只读通道。
+        // 验收脚本据此断言「插件确实跑在子进程里」「崩溃被记录并重启」。
+        ipcMain.handle("@shared/plugin-manager/get-plugin-processes", () => {
+            return {
+                processes: pluginProcessManager.getSnapshot(),
+                crashes: pluginProcessManager.crashLog,
+                modes: this.plugins.map((p) => ({
+                    name: p.name,
+                    hash: p.hash,
+                    mode: p.executionMode,
+                    ready: p.migrationReadiness.ready,
+                    blockers: p.migrationReadiness.blockers,
+                    remoteMethods: p.remoteMethods.length,
+                })),
+            };
         });
 
         // 插件能力授权快照（2026-12-28，D 阶段 M0）—— 只读通道。
@@ -391,6 +417,14 @@ class PluginManager {
                     const funcCode = await fs.readFile(pluginPath, "utf-8");
                     const plugin = new Plugin(funcCode, pluginPath);
                     const oldPlugin = oldPluginMap.get(pluginPath);
+
+                    // 子进程模式（D 阶段 M1）：先把插件在子进程里跑起来，
+                    // 拿到 platform / 方法列表再往下走 ——
+                    // 去重与 hash 复用都依赖 platform，主进程侧拿不到。
+                    if (plugin.executionMode === "utility") {
+                        await this.startRemotePlugin(plugin, funcCode);
+                    }
+
                     if (plugin.hash === "") {
                         // 解析失败时保留上一个可用实例，改到一半也不会让插件整个消失
                         if (oldPlugin) {
@@ -418,6 +452,35 @@ class PluginManager {
         }
         this.plugins = plugins;
         this.syncPlugins();
+    }
+
+    /**
+     * 拉起插件子进程并回填元信息（D 阶段 M1）。
+     *
+     * 失败不抛 —— 子进程起不来时插件降级为「不可用」而不是让整个插件列表崩掉，
+     * 与 legacy 分支「解析失败保留旧实例」的容错思路一致。
+     */
+    private async startRemotePlugin(plugin: Plugin, funcCode: string) {
+        try {
+            const meta = await pluginProcessManager.startAndGetMeta({
+                hash: plugin.hash,
+                platform: plugin.name,
+                code: funcCode,
+            });
+            plugin.applyRemoteMeta(meta);
+            // 能力登记要在元信息回填之后 —— 声明是从子进程带回来的。
+            plugin.registerCapability();
+            logger.logInfo("[plugin][process] 插件已在子进程就绪", {
+                name: plugin.name,
+                hash: plugin.hash.slice(0, 12),
+                methods: plugin.remoteMethods.length,
+            });
+        } catch (e: any) {
+            logger.logError("[plugin][process] 子进程启动失败，插件降级为不可用", e, {
+                name: plugin.name,
+                hash: plugin.hash.slice(0, 12),
+            });
+        }
     }
 
     // 从本地文件安装插件

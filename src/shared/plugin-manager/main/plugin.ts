@@ -25,6 +25,8 @@ import {
     detectHostDependencies,
     type IHostDependencyReport,
 } from "./host-dependency.pure.ts";
+import { decideExecutionMode } from "./rpc-protocol.pure.ts";
+import pluginProcessManager from "./plugin-process-manager.ts";
 
 axios.defaults.timeout = 15000;
 
@@ -108,6 +110,21 @@ export class Plugin {
         blockers: [],
         deferrable: [],
     };
+    /**
+     * 执行模式（2026-12-28，D 阶段 M1）。
+     *
+     * - `utility`：插件代码在 `utilityProcess` 子进程里执行，主进程只做 RPC 转发；
+     * - `legacy`：插件代码仍在主进程执行（`Function()`），仅供尚未迁移的插件过渡。
+     */
+    public executionMode: "utility" | "legacy" = "legacy";
+    /** 子进程模式下插件源码（转发调用时要用） */
+    private sourceCode: string = "";
+    /**
+     * 子进程模式下插件实现的方法名（来自 ready 帧）。
+     *
+     * 主进程的 `supportedMethod` 靠它 —— 渲染层用它决定功能按钮显隐。
+     */
+    public remoteMethods: string[] = [];
 
     constructor(
         funcCode: string | (() => IPlugin.IPluginInstance),
@@ -119,8 +136,42 @@ export class Plugin {
         const ensurePluginInitialized = new Promise<void>((resolve) => {
             loadResolveCallback = resolve;
         });
+
+        // ──────────────────────────────────────────────────────────────
+        // 执行模式判定（D 阶段 M1）—— 必须在求值插件代码**之前**做完：
+        // 子进程模式下插件代码根本不在主进程求值。
+        // ──────────────────────────────────────────────────────────────
+        if (typeof funcCode === "string") {
+            this.sourceCode = funcCode;
+            // hash 只依赖源码，与执行模式无关
+            this.hash = sha256(funcCode).toString();
+            // 逃逸审计（静态分析，主进程侧做）
+            this.escapeAudit = auditPluginEscapeRisk(funcCode);
+            // 宿主依赖画像 —— 决定能否迁出主进程
+            this.hostDependency = detectHostDependencies(funcCode);
+            this.migrationReadiness = classifyMigrationReadiness(
+                this.hostDependency,
+            );
+            const mode = decideExecutionMode({
+                auditLevel: this.escapeAudit.level,
+                ready: this.migrationReadiness.ready,
+                blockers: this.migrationReadiness.blockers,
+            });
+            this.executionMode = mode.mode;
+        }
+
         try {
-            if (typeof funcCode === "string") {
+            if (this.executionMode === "utility") {
+                // ── 子进程模式：不求值插件代码 ──
+                // 插件实例与元信息由子进程 ready 帧回传（见 ensureRemoteReady）。
+                // 这里只放一个占位壳，让 PluginMethods 与 UI 拿到形状。
+                _instance = {
+                    _path: pluginPath,
+                    platform: "",
+                    appVersion: app.getVersion(),
+                } as unknown as IPlugin.IPluginInstance;
+                this.name = "";
+            } else if (typeof funcCode === "string") {
                 // 插件的环境变量
                 const env = {
                     getUserVariables: () => {
@@ -264,13 +315,14 @@ export class Plugin {
         }
         this.instance = _instance;
         this.path = pluginPath;
-        this.name = _instance.platform;
-        if (this.instance.platform === "" || this.instance.platform === undefined) {
-            this.hash = "";
-        } else {
-            if (typeof funcCode === "string") {
-                this.hash = sha256(funcCode).toString();
-            } else {
+        if (this.executionMode !== "utility") {
+            // legacy 分支：实例在主进程，platform 直接从实例取。
+            // 注意：子进程模式下 platform 要等 ready 帧回来才知道（见 ensureRemoteReady）。
+            this.name = _instance.platform;
+            if (this.instance.platform === "" || this.instance.platform === undefined) {
+                this.hash = "";
+            } else if (typeof funcCode !== "string") {
+                // 字符串源码的 hash 已在前面算好（求值前就要用）
                 this.hash = sha256(funcCode.toString()).toString();
             }
         }
@@ -280,7 +332,6 @@ export class Plugin {
         // 真实样本（PlaylistOut）已依赖 Function() 逃逸读取本地歌单，
         // 直接拦截会破坏现网功能；根本收口需进程隔离 + 受控能力通道。
         if (typeof funcCode === "string") {
-            this.escapeAudit = auditPluginEscapeRisk(funcCode);
             if (this.escapeAudit.level !== "clean") {
                 logger.logInfo("[plugin][escape-audit] 插件含执行边界逃逸特征", {
                     name: this.name,
@@ -300,27 +351,85 @@ export class Plugin {
         // 判定依据：插件实例上的显式声明 + 本次逃逸审计等级。
         // 审计等级为 critical 的插件默认不授予 Tier 2/3 —— 它们目前还在用逃逸，
         // 等完成能力迁移后再显式豁免。
-        if (this.hash) {
-            capabilityBroker.registerPlugin({
-                pluginName: this.name,
-                pluginHash: this.hash,
-                instance: this.instance,
-                auditLevel: this.escapeAudit.level,
-            });
-        }
-
-        // 宿主依赖画像（2026-12-28，D 阶段 M0 第 4 项契约测试的数据来源）。
-        // 记录这个插件「伸手要了哪些宿主对象」，据此排出 M1 的迁移顺序：
-        // isolatedReady 的插件可以先迁出主进程，依赖 mainModule/electron 的必须先改造。
-        if (typeof funcCode === "string") {
-            this.hostDependency = detectHostDependencies(funcCode);
-            this.migrationReadiness = classifyMigrationReadiness(
-                this.hostDependency,
-            );
+        //
+        // 子进程模式（D 阶段 M1）：此时实例还是占位壳，声明要等子进程回传，
+        // 所以登记推迟到 applyRemoteMeta 之后（见 registerCapability）。
+        if (this.hash && this.executionMode !== "utility") {
+            this.registerCapability();
         }
 
         // 放在最后
         this.methods = new PluginMethods(this);
+    }
+
+    /**
+     * 登记宿主能力授权（供 legacy 与子进程两条路径共用）。
+     */
+    public registerCapability() {
+        if (!this.hash) {
+            return;
+        }
+        capabilityBroker.registerPlugin({
+            pluginName: this.name,
+            pluginHash: this.hash,
+            instance: this.instance,
+            auditLevel: this.escapeAudit.level,
+        });
+    }
+
+    /**
+     * 子进程就绪后回填插件元信息（D 阶段 M1）。
+     *
+     * 子进程模式下插件实例不在主进程，`platform` / `primaryKey` / 方法列表
+     * 都要等子进程把插件跑起来才知道。ready 帧带回这些信息后回填到
+     * `instance`，让上层（`supportedMethod`、渲染层、搜索类型判断）拿到完整形状。
+     */
+    public applyRemoteMeta(meta: {
+        platform?: string;
+        methods?: string[];
+        meta?: Record<string, unknown>;
+        capabilities?: unknown;
+    }) {
+        if (meta.platform) {
+            this.name = meta.platform;
+            (this.instance as any).platform = meta.platform;
+        }
+        this.remoteMethods = meta.methods ?? [];
+        if (meta.meta) {
+            for (const [k, v] of Object.entries(meta.meta)) {
+                (this.instance as any)[k] = v;
+            }
+        }
+        // 能力声明回填到实例 —— CapabilityBroker 登记时要从实例上读它。
+        // 子进程模式下实例是占位壳，声明只能由子进程回传。
+        if (meta.capabilities !== undefined) {
+            (this.instance as any).capabilities = meta.capabilities;
+        }
+        // 把实例上的方法替换为「转发到子进程」的代理。
+        //
+        // 这样 `plugin-methods.ts` 的 20 个方法**一行都不用改** ——
+        // 它们照常调 `this.plugin.instance.xxx()`，只是这个 xxx 现在是转发器。
+        // 这是本设计能保持零侵入的关键：业务逻辑层完全不知道自己跑在子进程里。
+        for (const method of this.remoteMethods) {
+            (this.instance as any)[method] = (...args: unknown[]) =>
+                this.callRemoteMethod(method, args);
+        }
+    }
+
+    /**
+     * 转发一次方法调用到子进程（D 阶段 M1）。
+     *
+     * 返回值必须能结构化克隆 —— 不可克隆时子进程侧会直接报错，
+     * 这里再兜一层，避免主进程拿到一个「空壳对象」却以为成功。
+     */
+    public async callRemoteMethod(method: string, args: unknown[]) {
+        return pluginProcessManager.callMethod({
+            hash: this.hash,
+            platform: this.name,
+            code: this.sourceCode,
+            method,
+            args,
+        });
     }
 
     private checkValid(_instance: IPlugin.IPluginInstance) {

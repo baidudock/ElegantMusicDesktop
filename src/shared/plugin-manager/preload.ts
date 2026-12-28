@@ -71,6 +71,16 @@ async function getCapabilityGrants() {
     return await ipcRenderer.invoke("@shared/plugin-manager/get-capability-grants");
 }
 
+/**
+ * 查询插件子进程状态（D 阶段 M1）。
+ *
+ * 只读通道 —— 返回每个插件的执行模式（子进程 / legacy）、子进程运行状态、
+ * 崩溃记录。用于真机验收与调试面板。
+ */
+async function getPluginProcesses() {
+    return await ipcRenderer.invoke("@shared/plugin-manager/get-plugin-processes");
+}
+
 const mod = {
     onPluginUpdated,
     callPluginMethod,
@@ -81,6 +91,7 @@ const mod = {
     installPluginFromRemote,
     getLastInstallAudit,
     getCapabilityGrants,
+    getPluginProcesses,
 };
 
 contextBridge.exposeInMainWorld("@shared/plugin-manager", mod);
