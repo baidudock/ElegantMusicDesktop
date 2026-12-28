@@ -2,7 +2,7 @@
  * PlaylistOut Official MusicFree Plugin
  * Version: 2.3.0
  * Author: LengxiQwQ
- * Built: 2026-11-25T16:59:34.083Z
+ * Built: 2026-12-24T09:23:10.545Z
  * Homepage: https://playlistout.lengxiqwq.com
  * Source: https://github.com/LengxiQwQ/playlistout
  */
@@ -1480,6 +1480,34 @@ async function importMusicSheet(urlLike) {
     return parseJsonTracks(fileContent, `本地文件 (${targetPath})`);
   }
 
+  // 4.5. 本地前置拦截明显无效的纯文本、插件自身地址或用户主页（避免误打云端 API 或污染反馈列表）
+  var isSelfUrl = /^https?:\/\/(?:[a-zA-Z0-9-]+\.)*(?:playlistout\.com|playlistout\.lengxiqwq\.com|playlistout\.pages\.dev|lengxiqwq\.github\.io)(?:\/|$)/i.test(trimmed);
+  if (isSelfUrl) {
+    throw new Error('这是 PlaylistOut 插件或官网链接，不是歌单地址；请复制音乐平台分享的公开歌单链接后再导入');
+  }
+
+  var hasHttpOrMusicDomain =
+    /https?:\/\/[^\s]+/i.test(trimmed) ||
+    /(?:y\.qq\.com|music\.qq\.com|music\.163\.com|y\.music\.163\.com|163cn\.tv|kugou\.com|qishui\.douyin\.com|music\.douyin\.com|qishui\.com|kuwo\.cn|migu\.cn|open\.spotify\.com|spotify\.link|spoti\.fi|music\.apple\.com|youtube\.com|youtu\.be)/i.test(trimmed);
+  var isNumericOrKnownId =
+    /^\d{4,20}$/.test(trimmed) ||
+    /(?:gcid_[a-zA-Z0-9]+|src_cid=[a-zA-Z0-9]+|collection_\d+_\d+_\d+_\d+|kugou_cloudlist_\d+|special\/single\/\d+|global_specialid=|^(?:PL|RD|OLAK5uy_|VL)[A-Za-z0-9_-]{10,}$)/i.test(trimmed);
+
+  if (!hasHttpOrMusicDomain && !isNumericOrKnownId) {
+    throw new Error('请输入有效的公开歌单链接或数字 ID（不支持直接输入歌名或普通文字）');
+  }
+
+  var isExplicitUserProfile =
+    (/(?:music\.163\.com|y\.music\.163\.com)/i.test(trimmed) &&
+      !/(?:playlist|songlist)/i.test(trimmed) &&
+      /(?:\/user\/|\/m\/user|\/user\?|\/user\/home\?)/i.test(trimmed)) ||
+    (/(?:y\.qq\.com|music\.qq\.com)/i.test(trimmed) &&
+      !/(?:playlist|taoge|playsquare)/i.test(trimmed) &&
+      /(?:portal\/profile|\/profile)/i.test(trimmed));
+  if (isExplicitUserProfile) {
+    throw new Error('插件仅支持导入单个公开歌单链接，暂不支持直接导入用户主页；请先在官网解析主页后导出单个歌单');
+  }
+
   // 5. 在线云端 API 解析模式 (调用 PlaylistOut 生产 API: QQ/网易云/酷狗/汽水)
   const apiUrl = `https://playlistout-api.lengxiqwq.com/api/v1/resolve?q=${encodeURIComponent(
     trimmed
@@ -2009,9 +2037,9 @@ async function findStrictMatch(item) {
 /**
  * 按平台顺序逐一搜索并执行 100% 严格匹配（同名同歌手同版本 + 时长吻合）
  */
-async function searchStrictMatchesAcrossPlatforms(item) {
+async function searchStrictMatchAcrossPlatforms(item) {
   var title = String(item.title || '').trim();
-  if (!title) return [];
+  if (!title) return null;
   var rawArtist = String(item.artist || '')
     .replace(/未知歌手/g, '')
     .trim();
@@ -2019,29 +2047,22 @@ async function searchStrictMatchesAcrossPlatforms(item) {
   var keyword = primaryArtist ? title + ' ' + primaryArtist : title;
 
   var order = await buildRescuePlatformOrder(item);
-  var matches = [];
   for (var i = 0; i < order.length; i++) {
     var plat = order[i];
     var res = await hostCallPluginMethod({
       platform: plat,
       method: 'search',
       args: [keyword, 1, 'music'],
-      // 多取一些候选：搜索首位可能是 VIP/无版权版本，不能因此放弃其它同曲条目。
     });
     var candidates = Array.isArray(res) ? res : res && Array.isArray(res.data) ? res.data : [];
     for (var j = 0; j < candidates.length; j++) {
       var cand = candidates[j];
       if (isCandidateStrictlyMatched(cand, title, rawArtist, item.duration)) {
-        matches.push({ platform: plat, item: cand, at: Date.now() });
+        return { platform: plat, item: cand, at: Date.now() };
       }
     }
   }
-  return matches;
-}
-
-async function searchStrictMatchAcrossPlatforms(item) {
-  var matches = await searchStrictMatchesAcrossPlatforms(item);
-  return matches[0] || null;
+  return null;
 }
 
 /**
@@ -2076,26 +2097,24 @@ async function rescueMediaSource(item, quality) {
   var noSourceAt = _noSourceCache.get(key + '|' + q);
   if (noSourceAt && Date.now() - noSourceAt < NO_SOURCE_TTL_MS) return null;
 
-  // 不要只试搜索首位：同曲不同版本的可播性差异很大。
-  var matches = (await searchStrictMatchesAcrossPlatforms(item)).slice(0, 12);
-  var qualities = q === 'standard' ? ['standard', 'low', 'high', 'super'] : [q, 'standard', 'low'];
-  for (var m = 0; m < matches.length; m++) {
-    var match = matches[m];
-    for (var qi = 0; qi < qualities.length; qi++) {
-      var source = await hostCallPluginMethod({
-        platform: match.platform,
-        method: 'getMediaSource',
-        args: [match.item, qualities[qi]],
-      }).catch(function () { return null; });
-      if (source && isUsableRescuedUrl(source.url)) {
-        var platLabel = PLATFORM_DISPLAY_NAMES[match.platform] || match.platform;
-        notifyRescueOnce(key, '音源：' + platLabel, 'info');
-        return source;
-      }
-    }
+  var match = await findStrictMatch(item);
+  if (!match) {
+    return null;
   }
-  _noSourceCache.set(key + '|' + q, Date.now());
-  return null;
+
+  var source = await hostCallPluginMethod({
+    platform: match.platform,
+    method: 'getMediaSource',
+    args: [match.item, q],
+  });
+  if (!source || !isUsableRescuedUrl(source.url)) {
+    _noSourceCache.set(key + '|' + q, Date.now());
+    return null;
+  }
+
+  var platLabel = PLATFORM_DISPLAY_NAMES[match.platform] || match.platform;
+  notifyRescueOnce(key, '音源：' + platLabel, 'info');
+  return source;
 }
 
 /**

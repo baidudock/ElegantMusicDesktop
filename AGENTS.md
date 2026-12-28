@@ -112,7 +112,18 @@ npm run deploy:portable            # 部署到 release/portable，可传目标�
   `.github/workflows/release.yml` 自动构建发布
   - **tag 必须带 `mf-` 前缀**：上游也在发 `v1.0.0-beta.N`，同名 tag 会让
     `git fetch --all --tags` 撞车报错
-  - 拉远端用 `git fetch --all`，**不要加 `--tags`**（历史遗留的 `v1.0.0-beta.4` 仍与上游同名）
+  - 拉远端用 `git fetch --all`，**不要加 `--tags`**。
+    根因不是「有某一个 tag 撞名」，而是：隐私净化重写过上游历史 → 上游 commit
+    的 SHA 全变了 → **12 个 tag 名（`test0.0.4`、`v0.0.2`~`v0.0.8`、
+    `v1.0.0-beta.1`~`.4`）在本地与上游指向不同 commit**，`--tags` 必然报
+    `would clobber existing tag`。这 12 个里只有 `v1.0.0-beta.4` 同时挂着我们的
+    Release，不能删；其余 11 个（`test0.0.4`、`v0.0.2`~`v0.0.8`、
+    `v1.0.0-beta.1`~`.3`）是纯上游镜像，本仓无对应 Release。
+  - 已知现象：本地 `v0.0.8` 会在「我们的 99debe98」与「上游的 12b9acc6」之间
+    翻动 —— `git fetch --all` 会把上游那个 tag 自动跟随过来（该 commit 在上游
+    master 上可达，`remote.maotoumao.tagOpt=--no-tags` 拦不住），而我们两个
+    远端上的 `v0.0.8` 指向 99debe98。这是命名空间冲突，不是仓库损坏；
+    要用我们自己的值，执行 `git tag -f v0.0.8 99debe98`。
 - 远端名：`origin` = 我们的 fork（发版目标）、`gitee` = 国内镜像、
   `maotoumao` = 上游。**不叫 `upstream`** —— 叫这个名字会让 `gh` 默认打到上游仓库去
 - 用 `gh` 时显式写 `-R baidudock/ElegantMusicDesktop`
