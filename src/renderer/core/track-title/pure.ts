@@ -961,6 +961,36 @@ function pickArtist(artists: Map<string, number>, title: string): string {
 }
 
 /**
+ * 判断一个语料库键能否作为「前缀/后缀匹配」的歌名候选。
+ *
+ * 背景（2026-12-28 用户反馈「虫儿飞 郑伊健」不触发自动搜索）：
+ * 原实现统一要求 `groupKey.length >= 4`，本意是避免 `Hey`、`Bad` 这类
+ * 过短的英文键抢走匹配。但**三字中文歌名极其常见**（虫儿飞、吻别、海阔天空
+ * 之外的「那些年」「小幸运」「后来」……），一律被排除 → 语料库明明有
+ * 「虫儿飞 + 郑伊健」，却匹配不上「虫儿飞 郑伊健」这种写法。
+ *
+ * 收紧后的判据（宁漏勿错）：
+ * - 长度 ≥ 4：**直接放行**（原行为不变）；
+ * - 长度 3：**仅当全为 CJK 汉字时放行** —— 中文三字歌名是主流，
+ *   而 `Hey` / `Bad` / `Let` 这类三字母英文词仍被排除；
+ * - 长度 ≤ 2：一律排除。
+ *
+ * 之所以敢放宽到 3：匹配成立还需另外两道闸门 ——
+ * 多出来的部分必须是**语料库里已知的歌手名**（`knownArtists.has(rest)`），
+ * 且该歌手名长度 ≥ 3。短键 + 已知歌手名的组合在中日韩曲库里指向明确。
+ */
+function isAffixCandidateKey(groupKey: string): boolean {
+    if (groupKey.length >= 4) {
+        return true;
+    }
+    if (groupKey.length === 3) {
+        // 三字且全为 CJK 汉字（不含数字与拉丁字母）
+        return /^[\p{Script=Han}]{3}$/u.test(groupKey);
+    }
+    return false;
+}
+
+/**
  * 找出「库键是查询键前缀」或「库键是查询键后缀」的最佳匹配。
  *
  * 用于处理两种连字符写法：
@@ -979,7 +1009,7 @@ function findAffixedMatch(
     }
     let best = "";
     for (const groupKey of corpus.groups.keys()) {
-        if (groupKey.length < 4) {
+        if (!isAffixCandidateKey(groupKey)) {
             continue;
         }
         let rest = "";

@@ -976,3 +976,68 @@ describe("2026-12-23 回归：双连字符 + 演唱后缀 + 曲谱尾注", () =>
         );
     });
 });
+
+describe("2026-12-28 回归：三字中文歌名 + 空格分隔歌手", () => {
+    /**
+     * 用户反馈：中文经典歌单里的「虫儿飞 郑伊健」不触发自动搜索。
+     *
+     * 根因：`findAffixedMatch` 统一要求语料库键长度 >= 4，
+     * 把**三字中文歌名**（虫儿飞）整个排除 →
+     * 库里明明有「虫儿飞 + 郑伊健」，却匹配不上「虫儿飞 郑伊健」。
+     */
+    const corpus = buildTitleCorpus([
+        { title: "虫儿飞", artist: "郑伊健" },
+        { title: "虫儿飞 (DJ小白版)", artist: "郑伊健" },
+        { title: "虫儿飞", artist: "儿童歌曲" },
+        { title: "忘记你我做不到", artist: "张学友" },
+    ]);
+
+    it("三字中文歌名 + 空格分隔歌手：能拆出歌名与歌手", () => {
+        const hit = resolveTitleCorpus(corpus, "虫儿飞 郑伊健");
+        assert.ok(hit, "三字中文歌名应能被语料库前缀匹配命中");
+        assert.equal(hit.title, "虫儿飞");
+        assert.equal(hit.artist, "郑伊健");
+    });
+
+    it("extractTrackTitle 对三字中文歌名给出 corpus 策略", () => {
+        const r = extractTrackTitle("虫儿飞 郑伊健", corpus);
+        assert.equal(r.strategy, "corpus");
+        assert.equal(r.title, "虫儿飞");
+        assert.equal(r.artist, "郑伊健");
+    });
+
+    it("resolveEffectiveMusic 能把歌手带出来（自动矫正的前提）", () => {
+        const r = resolveEffectiveMusic("虫儿飞 郑伊健", "", {
+            enabled: true,
+            corpus,
+        });
+        assert.equal(r.source, "corpus");
+        assert.equal(r.title, "虫儿飞");
+        assert.equal(r.artist, "郑伊健");
+    });
+
+    it("长歌名行为不受影响", () => {
+        const hit = resolveTitleCorpus(corpus, "忘记你我做不到 张学友");
+        assert.ok(hit);
+        assert.equal(hit.title, "忘记你我做不到");
+        assert.equal(hit.artist, "张学友");
+    });
+
+    it("短英文歌名仍被排除（三字母词不抢匹配）", () => {
+        const c = buildTitleCorpus([{ title: "Hey", artist: "Adele" }]);
+        assert.equal(resolveTitleCorpus(c, "Hey Adele"), null);
+    });
+
+    it("两字歌名仍被排除", () => {
+        const c = buildTitleCorpus([{ title: "大海", artist: "陈奕迅" }]);
+        assert.equal(resolveTitleCorpus(c, "大海 陈奕迅"), null);
+    });
+
+    it("多出来的部分不是已知歌手时不匹配", () => {
+        assert.equal(resolveTitleCorpus(corpus, "虫儿飞 不知道谁"), null);
+    });
+
+    it("语料库里没有该歌手时不匹配", () => {
+        assert.equal(resolveTitleCorpus(corpus, "虫儿飞 周杰伦"), null);
+    });
+});
