@@ -26,6 +26,7 @@ import {
     shouldIncludePlugin,
 } from "./pure";
 import type { IEscapeAuditResult } from "./escape-audit.pure.ts";
+import capabilityBroker from "./capability-broker.ts";
 
 const axios = _axios.create({
     httpsAgent: new https.Agent({
@@ -114,6 +115,8 @@ class PluginManager {
 
     public async setup(windowManager: IWindowManager) {
         this.windowManager = windowManager;
+        // 宿主能力 Broker 需要主窗口引用（文件选择对话框绑定窗口）
+        capabilityBroker.setWindowManager(windowManager);
         // 1. setup events
         ipcMain.handle("@shared/plugin-manager/call-plugin-method", (_evt, data) => {
             return this.callPluginMethod(data);
@@ -143,6 +146,23 @@ class PluginManager {
 
         ipcMain.handle("@shared/plugin-manager/last-install-audit", () => {
             return this.lastInstallAudit;
+        });
+
+        // 插件能力授权快照（2026-12-28，D 阶段 M0）—— 只读通道。
+        ipcMain.handle("@shared/plugin-manager/get-capability-grants", () => {
+            return this.plugins.map((plugin) => {
+                const grant = capabilityBroker.getGrant(plugin.hash);
+                return {
+                    name: plugin.name,
+                    hash: plugin.hash,
+                    auditLevel: plugin.escapeAudit.level,
+                    declaration: grant?.declaration ?? null,
+                    grants: grant?.grants ?? null,
+                    // 宿主依赖画像：M1 迁移顺序的依据
+                    hostDependency: plugin.hostDependency,
+                    migrationReadiness: plugin.migrationReadiness,
+                };
+            });
         });
 
         ipcMain.handle("@shared/plugin-manager/install-plugin-local", async (_, urlLike) => {
@@ -208,7 +228,7 @@ class PluginManager {
     }
 
     // 调用某个插件的方法
-    public callPluginMethod({
+    public async callPluginMethod({
         hash,
         platform,
         method,
@@ -229,7 +249,16 @@ class PluginManager {
         if (!plugin) {
             return null;
         }
-        return plugin.methods[method]?.apply?.({ plugin }, args);
+        const result = await plugin.methods[method]?.apply?.({ plugin }, args);
+        // 结果补救链（2026-12-28，D 阶段 M0 / Tier 3）。
+        // 走正式注册通道，替代插件自己改写 ipcMain handler 的做法。
+        // 没有任何插件注册过时，这条链是空转 —— 不改变既有行为。
+        return capabilityBroker.applyResultRescue({
+            platform: plugin.name,
+            method: method as string,
+            args: (args ?? []) as unknown[],
+            result,
+        });
     }
 
     private syncPlugins() {

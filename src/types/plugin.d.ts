@@ -244,6 +244,41 @@ declare namespace IPlugin {
     /** 内部属性 */
     /** 插件路径 */
     _path: string;
+
+    /**
+     * 宿主能力声明（2026-12-28，D 阶段 M0）。
+     *
+     * 插件要拿宿主能力（文件读写 / 文件选择 / 结果补救），
+     * 必须在这里显式声明；宿主按「声明 + 逃逸审计等级」判定后授权。
+     * 未声明 = 未授权，走正路拿不到任何宿主能力。
+     *
+     * 两种写法都认：
+     *   - 数组：`capabilities: ["fs.read"]`
+     *   - 对象：`capabilities: { capabilities: [...], allowedRoots: [...], write: true }`
+     */
+    capabilities?:
+      | Array<
+          | "fs.read"
+          | "fs.write"
+          | "dialog.showOpenDialog"
+          | "resultRescue"
+        >
+      | {
+          capabilities?: Array<
+            | "fs.read"
+            | "fs.write"
+            | "dialog.showOpenDialog"
+            | "resultRescue"
+          >;
+          /** 允许访问的根目录（绝对路径） */
+          allowedRoots?: string[];
+          /** 单次读写上限（字节），默认 2MB */
+          maxBytes?: number;
+          /** 允许的扩展名，默认 .json/.m3u/.m3u8/.txt */
+          extensions?: string[];
+          /** 是否允许写 */
+          write?: boolean;
+        };
   }
 
   type R = Required<IPluginInstance>;

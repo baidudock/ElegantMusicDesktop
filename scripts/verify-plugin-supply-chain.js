@@ -45,8 +45,34 @@ function snapshotPluginFiles() {
         .sort();
 }
 
+/**
+ * 真实便携版的 config.json 路径。
+ *
+ * 便携版 exe 检测到 `portable/` 会把 userData 强制切到 `portable/userData`，
+ * 忽略 `--user-data-dir` —— 所以这里不能用隔离实例的 config。
+ */
+const portableConfigPath = path.resolve(
+    repoRoot,
+    "release/portable/portable/userData/config.json",
+);
+
 async function main() {
     const before = snapshotPluginFiles();
+
+    // 智能分流会通过 WinINET 自动发现系统代理（不受环境变量控制），
+    // 把 Chromium 的 HTTPS 请求交给本机代理 —— 主进程 axios 的绝对 URI
+    // 转发在这种代理下会超时，表现为「https 源下载超时」。
+    // 这是验收环境的网络设置，不是产品缺陷：关掉后直连（与 verify:release-chain 同理，
+    // PITFALLS B11/B18），结束时复位。
+    const hadProxyConfig = fs.existsSync(portableConfigPath);
+    if (hadProxyConfig) {
+        try {
+            H.writeConfig(portableConfigPath, (c) => {
+                c["network.proxy.enabled"] = false;
+                c["network.proxy.smartEnabled"] = false;
+            });
+        } catch {}
+    }
 
     const child = await H.ensureApp(appPath, debugPort);
     const conn = await H.connect(debugPort);
@@ -157,6 +183,15 @@ async function main() {
         } catch {}
         // 我们启动的实例收掉（用户手动启动的不动）
         if (child) H.killTree(child);
+        // 复位代理开关，别把验收环境留在「关掉代理」的状态
+        if (hadProxyConfig) {
+            try {
+                H.writeConfig(portableConfigPath, (c) => {
+                    delete c["network.proxy.enabled"];
+                    delete c["network.proxy.smartEnabled"];
+                });
+            } catch {}
+        }
     }
 
     finalize();

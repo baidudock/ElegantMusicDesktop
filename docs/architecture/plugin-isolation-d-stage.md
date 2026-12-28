@@ -189,12 +189,31 @@ PlaylistOut 当前对宿主的依赖必须逐项转为正式 API：
 
 ### M0 — 契约归一化与正式能力 API（无进程变更，零破坏）
 
+> **状态：✅ 已实施（2026-12-28）** —— 实施记录见
+> [`docs/architecture/plugin-capability-m0.md`](./plugin-capability-m0.md)。
+> 实际落点与原方案的差异：
+> - 第 1 项「把 20 个方法收敛为可结构化克隆 DTO」**未做** —— 现有方法返回值
+>   已是 plain object（`IMusicItem` 等），当前没有结构化克隆的实际障碍；
+>   M1 迁出主进程时再按实测需要收敛，避免无依据的提前改造。
+> - 第 4 项「在纯 Node 环境加载插件」的判据**改为静态依赖探测** ——
+>   提供假宿主对象会让「不依赖」这个命题无法证伪（详见 M0 文档 §4）。
+> - 第 3 项「为 PlaylistOut 提供兼容适配层」**未做** —— 它需要上游配合，
+>   是 M2 的唯一外部依赖（见 §7.1），M0 阶段不强行推进。
+
 1. 抽象 `IPluginHost` 接口，把 `plugin-methods.ts` 的 20 个方法参数/返回值收敛为可结构化克隆 DTO；
 2. 实现 `CapabilityBroker` 与 Tier 2/3 正式 API（`fs.read` / `fs.write` / `dialog.showOpenDialog` / `registerResultRescue`）；
 3. 为 PlaylistOut 提供兼容适配层，使其可先用正式 API 运行（保留逃逸回退）；
 4. 增加「无宿主对象」契约测试：在纯 Node 环境加载插件，断言不依赖 `process.mainModule` / `electron`。
 
 **验收**：12 插件功能回归 + `npm test` + `verify:plugin-escape-audit` + `verify:desktop`。
+
+**M0 实际验收结果**：
+| 项 | 结果 |
+| --- | --- |
+| 单测（能力契约 + 依赖探测） | 48/48 + 18/18 |
+| 全量 `npm test` | 2091 / fail 0 / cancelled 0 |
+| `tsc` / `verify:conventions` / `eslint` | 0 错 / 通过 / 0 error |
+| 真机 `verify:plugin-capability`（新增） | 10/10 |
 
 ### M1 — 无特权插件迁出主进程
 

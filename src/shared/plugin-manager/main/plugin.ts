@@ -17,6 +17,14 @@ import {
     auditPluginEscapeRisk,
     type IEscapeAuditResult,
 } from "./escape-audit.pure.ts";
+import capabilityBroker, {
+    type IShowOpenDialogOptions,
+} from "./capability-broker.ts";
+import {
+    classifyMigrationReadiness,
+    detectHostDependencies,
+    type IHostDependencyReport,
+} from "./host-dependency.pure.ts";
 
 axios.defaults.timeout = 15000;
 
@@ -85,6 +93,21 @@ export class Plugin {
     public methods: PluginMethods;
     /** 执行边界风险审计结果（只告知、不阻断；见 escape-audit.pure.ts） */
     public escapeAudit: IEscapeAuditResult = { level: "clean", findings: [] };
+    /**
+     * 宿主依赖画像（2026-12-28，D 阶段 M0）。
+     * 记录这个插件伸手要了哪些宿主对象，用于排出 M1 的迁移顺序。
+     */
+    public hostDependency: IHostDependencyReport = {
+        isolatedReady: true,
+        dependencies: [],
+        kinds: [],
+    };
+    /** 迁移就绪度（阻塞项 / 可延后项） */
+    public migrationReadiness: ReturnType<typeof classifyMigrationReadiness> = {
+        ready: true,
+        blockers: [],
+        deferrable: [],
+    };
 
     constructor(
         funcCode: string | (() => IPlugin.IPluginInstance),
@@ -144,10 +167,49 @@ export class Plugin {
                     ensurePluginInitialized,
                 };
 
-                 
+                /**
+                 * 插件的正式宿主能力通道（2026-12-28，D 阶段 M0）。
+                 *
+                 * 之前插件要拿文件系统只能靠反射逃逸（`process.mainModule.require('fs')`），
+                 * 既没有授权模型，也随时会被收口打断。现在多一条**正路**：
+                 * 插件在实例上声明 `capabilities`，宿主按「审计等级 + 显式声明」
+                 * 判定后，通过 `host.*` 拿到受控能力。
+                 *
+                 * 参数名用 `__musicfree_host`（下划线前缀）而不是 `host`：
+                 * 插件源码里常有 `var host = ...` 这类局部变量（实测 PlaylistOut 有），
+                 * 短名容易在插件自己重写参数时踩坑。
+                 *
+                 * 注意：这一阶段**不阻断逃逸** —— 老插件靠逃逸跑着的功能不能被打断。
+                 * 歪路要等 M1（迁出主进程）才真正关掉。
+                 */
+                const __musicfree_host = {
+                    fs: {
+                        read: (filePath: string) =>
+                            capabilityBroker.readFile(this.hash, filePath),
+                        write: (filePath: string, content: string) =>
+                            capabilityBroker.writeFile(this.hash, filePath, content),
+                    },
+                    dialog: {
+                        showOpenDialog: (options?: IShowOpenDialogOptions) =>
+                            capabilityBroker.showOpenDialog(this.hash, options),
+                    },
+                    registerResultRescue: (registration: {
+                        platforms?: string[];
+                        handler: (
+                            method: string,
+                            args: unknown[],
+                            result: unknown,
+                        ) => unknown | Promise<unknown>;
+                    }) =>
+                        capabilityBroker.registerResultRescue(this.hash, {
+                            platforms: registration?.platforms ?? [],
+                            handler: registration?.handler,
+                        }),
+                };
+
                 _instance = Function(`
                     'use strict';
-                    return function(require, __musicfree_require, module, exports, console, env, process) {
+                    return function(require, __musicfree_require, module, exports, console, env, process, __musicfree_host) {
                         ${funcCode}
                     }
                 `)()(
@@ -158,6 +220,7 @@ export class Plugin {
                     console,
                     env,
                     _process,
+                    __musicfree_host,
                 );
                 if (_module.exports.default) {
                     _instance = _module.exports.default as IPlugin.IPluginInstance;
@@ -231,6 +294,29 @@ export class Plugin {
                     })),
                 });
             }
+        }
+
+        // 登记宿主能力授权（2026-12-28，D 阶段 M0）。
+        // 判定依据：插件实例上的显式声明 + 本次逃逸审计等级。
+        // 审计等级为 critical 的插件默认不授予 Tier 2/3 —— 它们目前还在用逃逸，
+        // 等完成能力迁移后再显式豁免。
+        if (this.hash) {
+            capabilityBroker.registerPlugin({
+                pluginName: this.name,
+                pluginHash: this.hash,
+                instance: this.instance,
+                auditLevel: this.escapeAudit.level,
+            });
+        }
+
+        // 宿主依赖画像（2026-12-28，D 阶段 M0 第 4 项契约测试的数据来源）。
+        // 记录这个插件「伸手要了哪些宿主对象」，据此排出 M1 的迁移顺序：
+        // isolatedReady 的插件可以先迁出主进程，依赖 mainModule/electron 的必须先改造。
+        if (typeof funcCode === "string") {
+            this.hostDependency = detectHostDependencies(funcCode);
+            this.migrationReadiness = classifyMigrationReadiness(
+                this.hostDependency,
+            );
         }
 
         // 放在最后

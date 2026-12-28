@@ -60,6 +60,17 @@ async function getLastInstallAudit() {
     return await ipcRenderer.invoke("@shared/plugin-manager/last-install-audit");
 }
 
+/**
+ * 查询插件的宿主能力授权快照（2026-12-28，D 阶段 M0）。
+ *
+ * 只读通道 —— 返回每个已加载插件的「声明了什么 / 授予了什么 / 为什么拒」，
+ * 供真机验收脚本与设置页的「插件能力」说明使用。
+ * 不提供任何「提权」入口。
+ */
+async function getCapabilityGrants() {
+    return await ipcRenderer.invoke("@shared/plugin-manager/get-capability-grants");
+}
+
 const mod = {
     onPluginUpdated,
     callPluginMethod,
@@ -69,6 +80,7 @@ const mod = {
     installPluginFromLocal,
     installPluginFromRemote,
     getLastInstallAudit,
+    getCapabilityGrants,
 };
 
 contextBridge.exposeInMainWorld("@shared/plugin-manager", mod);
