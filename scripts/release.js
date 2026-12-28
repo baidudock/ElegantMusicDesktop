@@ -466,26 +466,53 @@ async function stageCommit() {
 
     const staged = run("git diff --cached", "git", gitArgs(["diff", "--cached", "--name-only"]), { quiet: true }).trim();
     if (!staged) {
-        fail("暂存区为空：请先手动 git add 你本次的源码改动。\n"
-            + "  脚本只提交已暂存内容，从不 git add -A（避免误提交你的导出歌单 / 图片）。");
+        // 暂存区为空有两种可能：① 用户忘了 add；② 上一次跑本阶段时 commit 已成功，
+        // 只是后续步骤失败，重跑时暂存区自然空了。后者是正常的恢复路径，
+        // 不该把人卡住 —— 判据是「工作区是否还有待提交的改动」。
+        const dirty = run("git status", "git", gitArgs(["status", "--porcelain"]), { quiet: true }).trim();
+        if (dirty) {
+            fail("暂存区为空，但工作区仍有未提交改动：请先手动 git add 你本次的源码改动。\n"
+                + "  脚本只提交已暂存内容，从不 git add -A（避免误提交你的导出歌单 / 图片）。\n"
+                + "  未提交内容：\n" + dirty);
+        }
+        info("  暂存区为空且工作区干净：沿用已有提交，继续执行打 tag 与推送。");
+    } else {
+        info("  已暂存待提交：\n" + staged);
     }
-    info("  已暂存待提交：\n" + staged);
     const unstaged = run("git diff", "git", gitArgs(["diff", "--name-only"]), { quiet: true }).trim();
     if (unstaged) {
         info("  注意：以下已跟踪改动未暂存，本次不会提交：\n" + unstaged);
     }
 
-    const msg = getOpt("message") || `fix(release): 发布 ${v}`;
-    await confirm(`提交信息：${msg}\n  注意 pre-commit 的 lint-staged 约 2 分钟，请耐心等待。`);
-    run("git commit", "git", gitArgs(["commit", "-m", msg]));
+    if (staged) {
+        const msg = getOpt("message") || `fix(release): 发布 ${v}`;
+        await confirm(`提交信息：${msg}\n  注意 pre-commit 的 lint-staged 约 2 分钟，请耐心等待。`);
+        run("git commit", "git", gitArgs(["commit", "-m", msg]));
+    }
 
     info("\n[4.1] 同步远端（推 tag 前若有新提交需先 rebase）");
     run("git fetch", "git", gitArgs(["fetch", "origin", "master"]));
     const head = run("HEAD", "git", ["rev-parse", "HEAD"], { quiet: true }).trim();
     const remote = run("origin/master", "git", ["rev-parse", "origin/master"], { quiet: true }).trim();
+    // 判据是「远端是否为本地 HEAD 的祖先」，而不是「两者是否相等」。
+    // 本地领先（正是刚做完的版本 bump 提交）是发版的正常状态，
+    // 此时直接推送即可；只有远端有本地没有的提交才需要 rebase。
     if (head !== remote) {
-        fail(`本地 HEAD (${head.slice(0, 8)}) 与 origin/master (${remote.slice(0, 8)}) 不一致。\n`
-            + "  请先人工执行 git rebase origin/master 并复核冲突，再重跑本阶段。");
+        // 判据用「双向领先计数」而不是退出码：run() 只回传 stdout+stderr 文本，
+        // 拿不到 merge-base --is-ancestor 的退出码。
+        //   remote..head = 本地领先几个提交；head..remote = 远端领先几个提交。
+        // 远端领先数为 0 ⇒ 远端是本地 HEAD 的祖先 ⇒ 可以直接推。
+        const ahead = Number(
+            run("rev-list ahead", "git",
+                ["rev-list", "--count", `${remote}..${head}`], { quiet: true }).trim() || 0);
+        const behind = Number(
+            run("rev-list behind", "git",
+                ["rev-list", "--count", `${head}..${remote}`], { quiet: true }).trim() || 0);
+        if (behind > 0) {
+            fail(`本地 HEAD (${head.slice(0, 8)}) 落后于 origin/master (${remote.slice(0, 8)}) ${behind} 个提交。\n`
+                + "  请先人工执行 git rebase origin/master 并复核冲突，再重跑本阶段。");
+        }
+        info(`  本地领先 origin/master ${ahead} 个提交（远端为本地祖先），直接推送即可。`);
     }
 
     if (!state.dryRun && /^\s*$/.test(run("git tag check", "git", ["tag", "-l", tag], { quiet: true }))) {
@@ -609,8 +636,16 @@ async function stageFinalize() {
         const head = run("HEAD", "git", ["rev-parse", "HEAD"], { quiet: true }).trim();
         const remote = run("origin/master", "git", ["rev-parse", "origin/master"], { quiet: true }).trim();
         if (head !== remote) {
-            fail(`本地 HEAD (${head.slice(0, 8)}) 落后于 origin/master (${remote.slice(0, 8)})。\n`
-                + "  CI 已回写 version.json，请先人工 git rebase origin/master 后重跑本阶段。");
+            // 阶段 5 的场景与阶段 4 不同：CI 会往 master 回写 version.json，
+            // 远端**必然**多出提交。本地要做的不是 rebase，而是拉取并合并
+            // （本地只有 version.json 一处待写，冲突面极小）。
+            const behind = Number(
+                run("rev-list behind", "git",
+                    ["rev-list", "--count", `${head}..${remote}`], { quiet: true }).trim() || 0);
+            if (behind > 0) {
+                info(`  远端领先 ${behind} 个提交（CI 回写 version.json），拉取并合并。`);
+                run("git pull", "git", gitArgs(["pull", "--no-rebase", "origin", "master"]));
+            }
         }
     }
     const changeLog = notes.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 50);
