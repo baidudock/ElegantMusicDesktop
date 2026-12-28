@@ -1,7 +1,35 @@
 {
   "version": "1.0.0-beta.28",
   "changeLog": [
-    "**Full Changelog**: https://github.com/baidudock/ElegantMusicDesktop/compare/mf-v1.0.0-beta.27...mf-v1.0.0-beta.28"
+    "## 本期更新",
+    "### 搜索：三字中文歌名不再搜不到",
+    "- **修复《虫儿飞 - 郑伊健》等三字中文歌名不触发自动搜索**：歌名拆分的防误伤门槛原本一刀切要求「至少 4 个字」，本意是防 `Hey`、`Bad` 这类短英文词抢匹配，却把三字中文歌名全排除了。",
+    "- 现在改为：4 字及以上照常；**恰好 3 字时，仅当全部是汉字才放行**，`Hey`、`Bad`、`Let` 这类三字母英文词仍会被正确排除。",
+    "- 真机实测：`虫儿飞 郑伊健` 现在能正确拆出歌名「虫儿飞」与歌手「郑伊健」，自动搜索照常触发。",
+    "### 搜索：免费音乐聚合的结果终于与关键词有关",
+    "- **Free Music Archive 的搜索参数此前被服务端静默忽略**：实测中文查询与英文查询返回的是**完全相同的 20 条**（首条都是同一批曲目），即它直接吐了首页默认列表；换用正确的参数名后立即生效。",
+    "- **中文关键词在这些国际免版权曲库里本就没有对应曲目**：Jamendo / FMA / CCMixter / Freesound / Mixkit 全是国际曲库，物理上不存在中文歌（实测 FMA 搜「虫儿飞」返回 0 条）。原实现照常请求，把「英文歌名恰好含这些字符的无关曲目」当成结果返回 —— 这正是「搜中文出一堆英文」的由来。",
+    "- 现在中文关键词**直接不搜并给出明确说明**，不再拿不相干的曲目糊弄。",
+    "### 插件",
+    "- **「把你的歌单带走」（PlaylistOut）更新到 12-24 版**。",
+    "### 内部",
+    "- 修正发版脚本的三处判据缺陷（空暂存区无法恢复、本地领先远端时被误判为「分叉」、CI 回写版本信息后的同步方式），不影响使用。",
+    "---",
+    "## 安装方式",
+    "| 资产 | 适用场景 |",
+    "| --- | --- |",
+    "| `MusicFreeSetup-Online-1.0.0-beta.28.exe` | 常规安装，需联网下载完整程序包 |",
+    "| `MusicFreeSetup-1.0.0-beta.28.exe` | 离线安装，无需联网 |",
+    "| `MusicFree-1.0.0-beta.28-win32-x64-portable.zip` | 便携版，解压即用 |",
+    "> 两种安装包共用同一个 AppId，可互相覆盖升级，升级链不断。",
+    "---",
+    "## 资产 SHA256",
+    "```",
+    "fb8244546e6e0323cdd23779c9fb7d63483e1b76d90d6d5428ccd6f54db17a34  MusicFree-1.0.0-beta.28-win32-x64-portable.zip",
+    "cd8f73d3da15f740be07acefac859c6bf5e19fb0f6552c1af3b2ea16cc10244e  MusicFree-payload.7z",
+    "13e629c4d71267f069e163caadd7969cac3901c9e1b5f612b4e5c28c95055445  MusicFreeSetup-1.0.0-beta.28.exe",
+    "66e1b451493269ec14283782b0cb5e7d2320d09d11fc63a898ce8a72009d65f1  MusicFreeSetup-Online-1.0.0-beta.28.exe",
+    "```"
   ],
   "download": [
     "https://github.com/baidudock/ElegantMusicDesktop/releases/tag/mf-v1.0.0-beta.28"
