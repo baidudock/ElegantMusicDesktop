@@ -37,6 +37,7 @@
     "verify:desktop": "node scripts/verify-desktop-smoke.js",
     "verify:plugin-supply-chain": "node scripts/verify-plugin-supply-chain.js",
     "verify:plugin-escape-audit": "node scripts/verify-plugin-escape-audit.js",
+    "verify:aggregate-plugin": "node scripts/verify-aggregate-plugin.js",
     "verify:sheet-double-click": "node scripts/verify-sheet-double-click.js",
     "verify:random-subset": "node scripts/verify-random-subset.js",
     "verify:play-stats-ui": "node scripts/verify-play-stats-ui.js",
