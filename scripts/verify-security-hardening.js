@@ -107,17 +107,37 @@ async function main() {
         })()`);
         await H.sleep(2500);
 
-        // 主进程日志在隔离实例的 userData 下
-        const logPath = require("node:path").join(
-            env.userDataDir,
-            "logs",
-            "main.log",
-        );
+        // 主进程日志位置（2026-12-28 修正）：
+        //
+        // electron-log v5 在 Windows 上默认写 `%APPDATA%\<appName>\logs\main.log`，
+        // **不跟随** electron 的 userData 重定向。
+        // 之前脚本只读隔离实例的 `portable/userData/logs/main.log` ——
+        // 那个目录从来不会被创建，于是拦截条数恒为 0，判据形同虚设
+        // （2026-12-28 实测：功能正常，日志里确有 4 条拦截记录，脚本却报 0）。
+        //
+        // 两个路径都读：真实的 APPDATA 路径优先，隔离实例路径兜底。
+        const pathMod = require("node:path");
+        const fsMod = require("node:fs");
+        const logCandidates = [
+            pathMod.join(
+                process.env.APPDATA || "",
+                "MusicFree",
+                "logs",
+                "main.log",
+            ),
+            pathMod.join(env.userDataDir, "logs", "main.log"),
+        ];
         let logText = "";
-        try {
-            logText = require("node:fs").readFileSync(logPath, "utf8");
-        } catch {
-            logText = "";
+        for (const p of logCandidates) {
+            try {
+                const t = fsMod.readFileSync(p, "utf8");
+                if (t) {
+                    logText = t;
+                    break;
+                }
+            } catch {
+                // 试下一个
+            }
         }
         const blockedCount = (
             logText.match(/外部链接被拦截/g) || []

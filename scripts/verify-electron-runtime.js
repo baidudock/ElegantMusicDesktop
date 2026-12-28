@@ -1,33 +1,29 @@
 /**
- * Electron 25 → 26 升级真机验收（2026-12-24，阶段 2）
+ * Electron 运行时能力面真机验收（2026-12-24 起；2026-12-28 改造为版本自适应）
  *
- * 背景：
- *   Electron 25.9.8 已 EOL（落后 21 代）。阶段 1（恢复原生模块重编译）已于 12-24 落地，
- *   本脚本验证阶段 2 —— 升级到 Electron 26 后，**webContents / session 相关行为是否保持**。
+ * 定位：**跨 Electron 版本复用的运行时能力面验收**。
  *
- * 调研结论（阶段 2 前的官方 breaking changes 核查）：
- *   Electron 26 的 Breaking API Changes 只有 3 项，全部是 **Deprecated**（未删除）：
- *     1. webContents.getPrinters()          → getPrintersAsync()
- *     2. systemPreferences.getAppLevelAppearance()  → nativeTheme.shouldUseDarkColors
- *     3. systemPreferences.setAppLevelAppearance() / .appLevelAppearance → nativeTheme.themeSource
- *   本项目三项**全部零引用**（grep 全仓 0 处）→ 官方 breaking changes 零影响。
- *   ABI 方面：Electron 26 全系仍为 ABI 116（27 才变 118）→ better-sqlite3 11.10.0
- *   的 electron-v116 资产继续可用，无需改依赖版本。
+ * 由来：Electron 25 → 26 升级时写了一份专项验收，把版本号（26 / Chromium 116 /
+ * ABI 116）写死。升到 27 后整份脚本的 4 项断言必挂，而它覆盖的维度
+ * （webContents / session / 多窗口 / 持久化 / 原生模块 / CSP）恰恰是
+ * `verify:electron27` 没覆盖的 —— 不能直接删，只能改造。
  *
- * 但官方列表之外仍有 Chromium 114→116 的行为差异风险，故本脚本按**项目实际用到的
- * API 面**逐项实测，而不是只查版本号。
+ * 2026-12-28 改造：版本号全部改为「跟随 package.json 声明」——
+ *   Electron 主版本从 `devDependencies.electron` 取，
+ *   Chromium 与 ABI 走 `ELECTRON_ABI_TABLE` 对照表。
+ *   以后再升级 Electron，不用改这个脚本。
  *
  * 断言分组：
- *   A. 版本事实：运行时 Electron 版本确为 26.x
+ *   A. 版本事实：运行时 Electron / Chromium 版本与声明一致
  *   B. webContents 面：send / postMessage / executeJavaScript / openDevTools 可用
  *   C. session 面：defaultSession 可达、setProxy 生效（PAC 模式）、
  *      webRequest 监听可挂载、缓存可清理
  *   D. 多窗口面：歌词窗口 / 迷你模式 / 可视化窗口能创建，且 webContents 独立
  *   E. 存储面：session 持久化正常（重启后 userData 仍在）
- *   F. 原生模块：better_sqlite3.node 仍为 ABI 116 且主进程真加载
+ *   F. 原生模块：better_sqlite3.node 的 ABI 与目标 Electron 匹配且主进程真加载
  *   G. 安全面：CSP meta 生效（file:// 下 webRequest 不生效，策略仍靠 meta）
  *
- * 用法：npm run verify:electron26
+ * 用法：npm run verify:electron-runtime
  */
 
 const fs = require("node:fs");
@@ -36,7 +32,7 @@ const { execFileSync } = require("node:child_process");
 const H = require("./lib/acceptance-harness");
 
 const args = H.parseArgs();
-const reporter = H.makeReporter("tmp/verify-electron26-results.json");
+const reporter = H.makeReporter("tmp/verify-electron-runtime-results.json");
 const { assert, finalize } = reporter;
 const report = {};
 
@@ -68,9 +64,43 @@ function findNativeBinary(root) {
     }
 }
 
+/**
+ * 从 package.json 的 electron 声明推导期望的版本与 ABI（2026-12-28 改造）。
+ *
+ * 之前脚本把 26 / 116 / 116 写死，Electron 升到 27 后整份脚本失效
+ * （4 项断言必挂），而它覆盖的维度（webContents / session / 多窗口 /
+ * 持久化 / 原生模块）恰恰是 verify:electron27 没覆盖的 —— 不能直接删。
+ *
+ * 现在改成「跟随声明」：Electron 主版本从 package.json 取，
+ * Chromium 与 ABI 走 Electron 官方对照表。
+ */
+const ELECTRON_ABI_TABLE = {
+    25: { chrome: 114, abi: 121 },
+    26: { chrome: 116, abi: 118 },
+    27: { chrome: 118, abi: 118 },
+    28: { chrome: 120, abi: 119 },
+    29: { chrome: 122, abi: 121 },
+    30: { chrome: 124, abi: 125 },
+};
+
+function readDeclaredElectron(repoRoot) {
+    try {
+        const pkg = JSON.parse(
+            fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"),
+        );
+        const raw = String(pkg.devDependencies?.electron ?? "");
+        const major = Number((raw.match(/(\d+)/) || [])[1] || 0);
+        return { raw, major };
+    } catch {
+        return { raw: "", major: 0 };
+    }
+}
+
 async function main() {
     const repoRoot = path.resolve(__dirname, "..");
-    const env = H.prepareEnvironment(args, "electron26", { skipAudio: true });
+    const declared = readDeclaredElectron(repoRoot);
+    const expected = ELECTRON_ABI_TABLE[declared.major] || null;
+    const env = H.prepareEnvironment(args, "electron-runtime", { skipAudio: true });
 
     let child = null;
     try {
@@ -92,13 +122,16 @@ async function main() {
         })()`);
         report.versions = versions;
         assert(
-            `运行时 Electron 为 26.x（实际 ${versions.electron}）`,
-            !!versions.electron && versions.electron.startsWith("26."),
+            `运行时 Electron 为 ${declared.major}.x（实际 ${versions.electron}）`,
+            !!versions.electron &&
+                versions.electron.startsWith(`${declared.major}.`),
             versions.ua,
         );
         assert(
-            `运行时 Chromium 为 116.x（实际 ${versions.chrome}）`,
-            !!versions.chrome && versions.chrome.startsWith("116."),
+            `运行时 Chromium 为 ${expected ? expected.chrome : "?"}.x（实际 ${versions.chrome}）`,
+            !!expected &&
+                !!versions.chrome &&
+                versions.chrome.startsWith(`${expected.chrome}.`),
             versions.chrome,
         );
 
@@ -124,7 +157,7 @@ async function main() {
                     if (!settled) { settled = true; resolve({ ok: false, error: "timeout" }); }
                 }, 3000);
                 try {
-                    const r = bus.sendCommand("__electron26_probe__", { ping: 1 });
+                    const r = bus.sendCommand("__electron_runtime_probe__", { ping: 1 });
                     if (r && typeof r.then === "function") {
                         r.then(
                             (v) => { if (!settled) { settled = true; clearTimeout(timer); resolve({ ok: true, value: v }); } },
@@ -283,8 +316,8 @@ async function main() {
         const abi = readAbi(productBin);
         report.productAbi = abi;
         assert(
-            `原生模块 ABI = 116（Electron 25/26 通用，实际 ${abi ? abi.join(",") : "无"}）`,
-            !!abi && abi.includes("116"),
+            `原生模块 ABI = ${expected ? expected.abi : "?"}（实际 ${abi ? abi.join(",") : "无"}）`,
+            !!expected && !!abi && abi.includes(String(expected.abi)),
         );
     }
 
@@ -328,10 +361,12 @@ async function main() {
         fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"),
     );
     report.declaredElectron = pkg.devDependencies.electron;
-    // 允许 "^26.x" / "26.x" 两种写法
+    // 允许 "^27.x" / "27.x" 两种写法
     assert(
-        `package.json electron 为 26.x（实际 ${pkg.devDependencies.electron}）`,
-        /^\^?26\./.test(pkg.devDependencies.electron),
+        `package.json electron 为 ${declared.major}.x（实际 ${pkg.devDependencies.electron}）`,
+        new RegExp(`^\\^?${declared.major}\\.`).test(
+            pkg.devDependencies.electron,
+        ),
     );
     report.declaredBs3 = pkg.dependencies["better-sqlite3"];
     assert(
