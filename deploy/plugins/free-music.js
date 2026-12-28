@@ -66,6 +66,17 @@ function toText(value) {
     return String(value).trim();
 }
 
+/**
+ * 关键词里是否含中日韩文字（2026-12-28）。
+ *
+ * 本插件聚合的五个源都是国际免版权曲库，**没有中文曲目**。
+ * 含中文的关键词去搜它们只会命中「英文歌名里恰好含这些字符」的无关结果，
+ * 因此按语言分流：中文关键词直接不搜并给出说明（见 search）。
+ */
+function hasCjk(value) {
+    return /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(toText(value));
+}
+
 // 某些站点（如 FMA）的播放地址是 302 跳转，浏览器跨源跟随重定向会拖慢起播，
 // 预先解析出最终直链交给播放器
 const finalUrlCache = new Map();
@@ -152,8 +163,16 @@ async function searchJamendo(query, page) {
 }
 
 async function searchFma(query, page) {
+    /**
+     * 参数名必须是 `quicksearch`，不是 `q`（2026-12-28 实测修正）。
+     *
+     * 之前用 `?q=`：FMA 会**静默忽略**这个参数并返回首页默认列表 ——
+     * 实测「虫儿飞」与「let it go」两种查询返回的是**完全相同的 20 条**
+     * （第一条都是 `dfo` / Костa Т），表现为「搜索结果与关键词无关」。
+     * 换成 `quicksearch=` 后才会真正按关键词检索。
+     */
     const url =
-        'https://freemusicarchive.org/search/?q=' +
+        'https://freemusicarchive.org/search/?quicksearch=' +
         encodeURIComponent(query) +
         '&page=' +
         page;
@@ -326,12 +345,34 @@ module.exports = {
 
     async search(query, page, type) {
         if (type !== 'music') return { isEnd: true, data: [] };
-        if (!toText(query)) return { isEnd: true, data: [] };
+        const rawQuery = toText(query);
+        if (!rawQuery) return { isEnd: true, data: [] };
+
+        /**
+         * 中文关键词的处理（2026-12-28 实测修正）。
+         *
+         * 本插件聚合的五个源全是**国际免版权曲库**（Jamendo / FMA / ccMixter /
+         * Freesound / Mixkit），曲库里几乎没有中文曲目。用中文关键词去搜它们，
+         * 命中的是「曲库里英文歌名恰好含这些字符」的**无关结果** ——
+         * 用户看到的现象就是「搜索结果与关键词无关」。
+         *
+         * 这里的选择：**不返回误导性的结果**，改为明确告知。
+         * 中文歌曲请用酷狗 / QQ / 网易等中文平台插件搜索。
+         */
+        if (hasCjk(rawQuery)) {
+            console.warn(
+                '[免费音乐聚合] 关键词含中文，但本插件聚合的是国际免版权曲库（Jamendo / FMA / ' +
+                    'ccMixter / Freesound / Mixkit），这些曲库基本没有中文曲目，' +
+                    '强行搜索只会得到与关键词无关的英文结果，故本次不返回结果。' +
+                    '中文歌曲请改用酷狗 / QQ / 网易等中文平台插件。',
+            );
+            return { isEnd: true, data: [] };
+        }
 
         const currentPage = Math.max(1, Number(page) || 1);
 
         const settled = await Promise.allSettled(
-            SEARCHERS.map(([, fn]) => fn(query, currentPage)),
+            SEARCHERS.map(([, fn]) => fn(rawQuery, currentPage)),
         );
 
         const data = [];
