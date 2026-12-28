@@ -102,6 +102,32 @@ npm run deploy:portable            # 部署到 release/portable，可传目标�
   极易被误判成代码回归。启动前清掉即可：
   `env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS npm run verify:desktop`
 
+### ⭐ 完工判据（2026-12-28 用户约定，最高优先级）
+
+> **本项目每次功能更新，一定核验所有功能正常后才算完工。**
+
+「所有功能正常」不是「我改的那块能跑」，而是**全量核验通过**。判定如下：
+
+| 层 | 命令 | 通过标准 |
+| --- | --- | --- |
+| 静态 | `npx tsc --noEmit` · `npm test` · `npm run verify:conventions` · `npx eslint ./src --no-fix` | 0 错 / fail 0 且 cancelled 0 / 通过 / 0 error |
+| 产物 | `npm run package` → `npm run deploy:portable` | 产物与便携版逐字节一致；userData 完好 |
+| 真机 | `npm run verify:<x>`（`package.json` 现有 **44 个**验收脚本） | 全绿 |
+
+执行规则：
+
+1. **改动触及哪一层，就至少跑完那一层的全部脚本**，并回归受影响模块的既有脚本；
+2. 验收脚本报错时**先判「本次改动是否触及该链路」**再分回归 vs 环境
+   （本机智能分流代理会让 `verify:plugin-supply-chain` 的 https 源超时 —— 见 PITFALLS B72）；
+3. **不允许「跑一个就算过」** —— 只跑改动相关的脚本而跳过的，等于没验收；
+4. 验收脚本跑完**必须收尾**：`conn.ws.close()` + `H.killTree(child)`，
+   否则残留实例会让下次验收启动即挂起（PITFALLS B71）；
+5. 真机脚本**串行跑**，不要并行（共用调试端口，且批量并发会产生假阴性）；
+6. **没跑完核验就不算完工**，也就不能提交、发版或宣告「已完成」。
+
+> 这条约定是针对「判定逻辑散在 UI 层导致误伤」「改了 A 坏了 B」这类反复出现的事故定的：
+> 本项目已多次因只验证改动点而漏掉连带回归（见 `docs/architecture/feature-guardrails.md`）。
+
 ## Commit & PR conventions
 
 - 分支从 `master` 切出，不直接推 master
