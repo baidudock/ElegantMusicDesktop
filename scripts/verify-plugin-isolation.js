@@ -188,6 +188,15 @@ async function main() {
             !probeResult?.__error,
             probeResult?.__error ?? "",
         );
+        // 收紧：之前这里只判「没有 __error」，探针返回 {} 也会通过 ——
+        // 那次就漏掉了「插件自定义方法调不通」的问题。
+        assert(
+            "探针插件返回了实际内容（非空对象）",
+            probeResult &&
+                typeof probeResult === "object" &&
+                Object.keys(probeResult).length > 0,
+            `实际返回=${JSON.stringify(probeResult)}`,
+        );
 
         // 9. 核心断言：子进程内拿不到任何宿主对象
         assert(
