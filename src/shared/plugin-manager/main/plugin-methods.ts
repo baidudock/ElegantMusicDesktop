@@ -13,6 +13,27 @@ export default class PluginMethods implements IPlugin.IPluginInstanceMethods {
     constructor(plugin: Plugin) {
         this.plugin = plugin;
     }
+
+    /**
+     * 透传插件自定义方法（2026-12-28，D 阶段 M1 补齐）。
+     *
+     * 背景：M1 把插件代码迁到子进程后，**插件实例不再在主进程里**，
+     * 主进程只有 `PluginMethods` 这 20 个固定方法。
+     * 插件若自定义了额外方法（比如探针、第三方扩展），
+     * 主进程侧根本找不到对应实现 —— 表现为「方法调用返回 undefined」，
+     * 而不是「方法不存在」的明确错误。
+     *
+     * 这里补一条兜底：类上找不到的方法名，转发给插件实例。
+     * 子进程模式下实例方法已是转发代理（见 plugin.ts 的 applyRemoteMeta），
+     * 所以这条路径天然打通；legacy 模式下则是直接调用实例上的自定义方法。
+     */
+    public forwardCustomMethod(method: string, args: unknown[]) {
+        const fn = (this.plugin.instance as any)?.[method];
+        if (typeof fn !== "function") {
+            return undefined;
+        }
+        return fn.apply(this.plugin.instance, args ?? []);
+    }
     /** 搜索 */
     async search<T extends IMedia.SupportMediaType>(
         query: string,

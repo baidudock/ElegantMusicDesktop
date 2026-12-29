@@ -38,6 +38,15 @@ import {
     validateFrame,
     type IRpcHostRequestFrame,
 } from "./rpc-protocol.pure.ts";
+import {
+    DEFAULT_PLUGIN_PROCESS_LIMITS,
+    buildHeapExecArgv,
+    validateLimits,
+} from "./process-limits.pure.ts";
+import resourceMonitor, {
+    PLUGIN_SERVICE_PREFIX,
+    type IResourceViolation,
+} from "./resource-monitor.ts";
 
 /** 一个待处理的调用 */
 interface IPendingCall {
@@ -68,6 +77,8 @@ interface IPluginProcess {
     readyPromise: Promise<void> | null;
     readyResolve: (() => void) | null;
     readyReject: ((e: any) => void) | null;
+    /** 子进程 pid（spawn 后可得；资源监控按它匹配） */
+    pid: number | null;
     /** 子进程回传的插件元信息（platform / 方法列表） */
     remoteMeta: {
         platform?: string;
@@ -82,6 +93,19 @@ const MAX_RESTART = 1;
 
 export class PluginProcessManager {
     private processes = new Map<string, IPluginProcess>();
+
+    /** 资源监控是否已启动 */
+    private monitorStarted = false;
+
+    /**
+     * 正在启动中的子进程（hash → promise）。
+     *
+     * **并发去重**：安装流程与列表刷新流程可能同时对同一个插件调
+     * `ensureProcess`。没有这层去重时，两条路径会各自 fork 一个子进程 ——
+     * 实测同一插件起了 3 个（pid 14940 / 32400 / 32100），
+     * 白白多占内存，且限额监控要同时盯 3 个。
+     */
+    private starting = new Map<string, Promise<IPluginProcess>>();
 
     /** 崩溃记录（供 UI 展示与验收脚本断言） */
     public crashLog: Array<{
@@ -154,19 +178,42 @@ export class PluginProcessManager {
         platform: string;
         code: string;
     }): Promise<IPluginProcess> {
-        let proc = this.processes.get(input.hash);
+        const proc = this.processes.get(input.hash);
         if (proc && (proc.state === "running" || proc.state === "starting")) {
             if (proc.readyPromise) {
                 await proc.readyPromise;
             }
             return proc;
         }
+        // 并发去重：同一个 hash 已经在启动中就等它，不要再 fork 一个
+        const pending = this.starting.get(input.hash);
+        if (pending) {
+            return pending;
+        }
+        const task = this.startProcess(input);
+        this.starting.set(input.hash, task);
+        try {
+            return await task;
+        } finally {
+            this.starting.delete(input.hash);
+        }
+    }
+
+    /** 真正地启动一个子进程 */
+    private async startProcess(input: {
+        hash: string;
+        platform: string;
+        code: string;
+    }): Promise<IPluginProcess> {
+        let proc = this.processes.get(input.hash);
         // 崩溃过且已用完重启次数 -> 不再拉起
         if (proc && proc.state === "failed") {
             throw new Error(
                 `插件 ${input.platform} 的子进程已崩溃且无法恢复（已达重启上限）`,
             );
         }
+
+        this.startResourceMonitor();
 
         const codeFile = await this.materializeCode(input.hash, input.code);
         proc = {
@@ -182,11 +229,68 @@ export class PluginProcessManager {
             readyResolve: null,
             readyReject: null,
             remoteMeta: null,
+            pid: null,
         };
         this.processes.set(input.hash, proc);
         this.spawn(proc);
         await proc.readyPromise;
         return proc;
+    }
+
+    /**
+     * 启动资源监控（只启一次）。
+     *
+     * 监控在**主进程**做 —— 子进程内的定时器打断不了同步死循环
+     * （JS 单线程被占满时定时器没机会执行）。
+     */
+    private startResourceMonitor() {
+        if (this.monitorStarted) {
+            return;
+        }
+        this.monitorStarted = true;
+        resourceMonitor.start(
+            (violation: IResourceViolation) => {
+                this.killByViolation(violation);
+            },
+            DEFAULT_PLUGIN_PROCESS_LIMITS,
+            // pid → serviceName 映射（资源监控按 pid 匹配，最可靠）
+            () => {
+                const map = new Map<number, string>();
+                for (const p of this.processes.values()) {
+                    if (p.pid) {
+                        map.set(
+                            p.pid,
+                            `${PLUGIN_SERVICE_PREFIX}${p.hash.slice(0, 16)}`,
+                        );
+                    }
+                }
+                return map;
+            },
+        );
+    }
+
+    /**
+     * 因资源超限终止某个子进程。
+     *
+     * kill 之后走**既有的** exit 事件处理（记录崩溃 → 重启一次 → 再崩就停），
+     * 不为限额单独造恢复逻辑。
+     */
+    private killByViolation(violation: IResourceViolation) {
+        for (const proc of this.processes.values()) {
+            // 按 pid 精确匹配
+            if (proc.pid !== violation.pid) {
+                continue;
+            }
+            try {
+                proc.child?.kill();
+            } catch (e: any) {
+                logger.logError("[plugin][limits] 终止超限子进程失败", e, {
+                    platform: proc.platform,
+                    hash: proc.hash.slice(0, 12),
+                    pid: violation.pid,
+                });
+            }
+        }
     }
 
     /** fork 子进程 */
@@ -210,9 +314,32 @@ export class PluginProcessManager {
         proc.readyPromise = readyPromise;
 
         try {
+            // 资源限额（2026-12-28）：
+            //   - **堆上限**（硬上限）：走 execArgv --max-old-space-size，
+            //     V8 自己在堆满时抛 OOM —— 比等看门狗更早、更准；
+            //   - **RSS / CPU**（软上限）：由主进程侧的 resourceMonitor 采样
+            //     `app.getAppMetrics()`，超限直接 `child.kill()`，走下面的 exit
+            //     事件 → 既有崩溃重启路径。
+            //     子进程内看门狗救不了自己（同步死循环会连定时器一起占死）。
+            //
+            // Electron 的 utilityProcess.fork **没有** resourceLimits 参数
+            //（那是 Node child_process.fork 的能力），所以只能这样组合。
+            const limitsCheck = validateLimits(DEFAULT_PLUGIN_PROCESS_LIMITS);
+            if (!limitsCheck.ok) {
+                // 配置有问题时用默认值兜底 —— 绝不能因为配置错误就不给插件限额
+                logger.logError(
+                    "[plugin][process] 资源限额配置非法，回退到默认限额",
+                    new Error(limitsCheck.reason),
+                );
+            }
+            // serviceName 用 **hash** 而不是 platform ——
+            // 子进程模式下 platform 要等 ready 帧才知道，spawn 时是空串，
+            // 用 platform 会得到 `MusicFreePlugin-` 这种匹配不上的名字。
+            // hash 在 spawn 前已确定（由源码算出），稳定且唯一。
             const child = utilityProcess.fork(entry, [proc.codeFile, proc.hash], {
-                serviceName: `MusicFreePlugin-${proc.platform}`,
+                serviceName: `${PLUGIN_SERVICE_PREFIX}${proc.hash.slice(0, 16)}`,
                 stdio: "pipe",
+                execArgv: buildHeapExecArgv(DEFAULT_PLUGIN_PROCESS_LIMITS.maxHeapMB),
             });
             proc.child = child;
 
@@ -225,9 +352,12 @@ export class PluginProcessManager {
             });
 
             child.on("spawn", () => {
+                // 记录 pid —— 资源监控按 pid 匹配子进程
+                proc!.pid = child.pid ?? null;
                 logger.logInfo("[plugin][process] 子进程已启动", {
                     platform: proc!.platform,
                     hash: proc!.hash.slice(0, 12),
+                    pid: proc!.pid,
                 });
             });
         } catch (e: any) {
@@ -538,6 +668,13 @@ export class PluginProcessManager {
         state: PluginProcessState;
         restartCount: number;
         pendingCount: number;
+        /** 施加的限额（供验收脚本断言限额确实配上了） */
+        limits: {
+            maxHeapMB: number;
+            maxRssMB: number;
+            maxCpuCores: number;
+            networkTimeoutMs: number;
+        };
     }> {
         return [...this.processes.values()].map((p) => ({
             hash: p.hash,
@@ -545,6 +682,12 @@ export class PluginProcessManager {
             state: p.state,
             restartCount: p.restartCount,
             pendingCount: p.pending.size,
+            limits: {
+                maxHeapMB: DEFAULT_PLUGIN_PROCESS_LIMITS.maxHeapMB,
+                maxRssMB: DEFAULT_PLUGIN_PROCESS_LIMITS.maxRssMB,
+                maxCpuCores: DEFAULT_PLUGIN_PROCESS_LIMITS.maxCpuCores,
+                networkTimeoutMs: DEFAULT_PLUGIN_PROCESS_LIMITS.networkTimeoutMs,
+            },
         }));
     }
 }

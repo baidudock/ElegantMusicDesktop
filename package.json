@@ -39,6 +39,7 @@
         "verify:plugin-escape-audit": "node scripts/verify-plugin-escape-audit.js",
         "verify:plugin-capability": "node scripts/verify-plugin-capability.js",
         "verify:plugin-isolation": "node scripts/verify-plugin-isolation.js",
+        "verify:plugin-limits": "node scripts/verify-plugin-limits.js",
         "verify:aggregate-plugin": "node scripts/verify-aggregate-plugin.js",
         "verify:three-char-title": "node scripts/verify-three-char-title.js",
         "verify:sheet-double-click": "node scripts/verify-sheet-double-click.js",

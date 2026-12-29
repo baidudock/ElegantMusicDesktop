@@ -28,6 +28,7 @@ import {
 import type { IEscapeAuditResult } from "./escape-audit.pure.ts";
 import capabilityBroker from "./capability-broker.ts";
 import pluginProcessManager from "./plugin-process-manager.ts";
+import resourceMonitor from "./resource-monitor.ts";
 
 const axios = _axios.create({
     httpsAgent: new https.Agent({
@@ -163,6 +164,8 @@ class PluginManager {
             return {
                 processes: pluginProcessManager.getSnapshot(),
                 crashes: pluginProcessManager.crashLog,
+                // 资源限额违规记录（2026-12-28）：超限被终止的子进程
+                violations: resourceMonitor.getViolations(),
                 modes: this.plugins.map((p) => ({
                     name: p.name,
                     hash: p.hash,
@@ -275,7 +278,16 @@ class PluginManager {
         if (!plugin) {
             return null;
         }
-        const result = await plugin.methods[method]?.apply?.({ plugin }, args);
+        // 类上没有对应实现时，透传到插件实例（插件的自定义方法）。
+        // 子进程模式下实例方法已是转发代理，这条路径天然打通。
+        const standard = plugin.methods[method];
+        const result =
+            typeof standard === "function"
+                ? await standard.apply({ plugin }, args)
+                : await plugin.methods.forwardCustomMethod(
+                    method as string,
+                    (args ?? []) as unknown[],
+                );
         // 结果补救链（2026-12-28，D 阶段 M0 / Tier 3）。
         // 走正式注册通道，替代插件自己改写 ipcMain handler 的做法。
         // 没有任何插件注册过时，这条链是空转 —— 不改变既有行为。
@@ -305,6 +317,19 @@ class PluginManager {
         // 保存本次安装的执行边界审计结果（Plugin 构造时已写日志）；
         // 只告知、不阻断，保持既有安装流程与返回值不变。
         this.lastInstallAudit = plugin.escapeAudit;
+
+        // 子进程模式（D 阶段 M1）：先把插件在子进程里跑起来。
+        //
+        // 必须在这里做，**不能等到 loadAllPlugins** ——
+        // 新装的插件要立刻可用（UI 装完就用），而 loadAllPlugins 只在
+        // 插件列表刷新时跑。少了这一步，新装插件的 instance 是空壳，
+        // 方法全都不存在（表现为「装上了但调不通」）。
+        //
+        // 顺带解决了 platform 的时序问题：子进程模式下 platform 要等
+        // ready 帧才知道，而下面的准入判定要用它。
+        if (plugin.executionMode === "utility") {
+            await this.startRemotePlugin(plugin, funcCode);
+        }
 
         // 解析失败的插件直接拒掉 —— 不写盘、不进列表
         const rejection = decideInstallAcceptance(

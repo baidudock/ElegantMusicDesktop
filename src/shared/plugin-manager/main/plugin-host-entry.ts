@@ -39,6 +39,64 @@ import {
     type IRpcFrame,
     type IRpcHostRequestFrame,
 } from "./rpc-protocol.pure.ts";
+import {
+    DEFAULT_PLUGIN_PROCESS_LIMITS,
+    resolveRequestTimeout,
+} from "./process-limits.pure.ts";
+
+/**
+ * 子进程内的网络限额（2026-12-28）。
+ *
+ * 主进程的 legacy 分支设了 `axios.defaults.timeout = 15000`，子进程这边原本**没有** ——
+ * 插件发起一个永不返回的请求时，子进程里的 promise 永远 pending，
+ * 只能等主进程侧的 RPC 超时（30s）才收场。
+ *
+ * 这里统一设上默认超时，并且**不让插件取消它**：
+ * 插件可以设更短（更严格），但设 0 / Infinity 一律按宿主上限算 ——
+ * 取消超时等于给插件开了一条「无限挂起」的通道，那正是要堵的洞。
+ */
+const HOST_NETWORK_TIMEOUT_MS = DEFAULT_PLUGIN_PROCESS_LIMITS.networkTimeoutMs;
+axios.defaults.timeout = HOST_NETWORK_TIMEOUT_MS;
+
+/**
+ * 封死「插件取消超时」的两条路。
+ *
+ * 只设 `axios.defaults.timeout` 不够 —— axios 的 config 合并顺序是
+ * `defaults < instance.defaults < 请求级 config`，请求级 config 能盖掉一切。
+ * 只加拦截器也不够 —— **`axios.create()` 派生的实例不继承拦截器**
+ * （实测 `derived.interceptors.request.handlers.length === 0`），
+ * 而插件自建实例是常见写法（实测「免费音乐聚合」就用了 `axios.create()`）。
+ *
+ * 所以主防线是包装 `Axios.prototype.request` ——
+ * 所有实例（含派生）最终都走它，一次包装覆盖全部。
+ * 拦截器作为补充，处理「插件改了 defaults.timeout」的路径。
+ */
+const originalRequest = axios.Axios.prototype.request;
+axios.Axios.prototype.request = function patchedRequest(
+    this: any,
+    config?: any,
+) {
+    const cfg = config ?? {};
+    // 请求级 config.timeout 优先判定：0 / Infinity / NaN 都视为「试图取消」
+    if (cfg.timeout === 0 || !Number.isFinite(cfg.timeout)) {
+        cfg.timeout = HOST_NETWORK_TIMEOUT_MS;
+    } else {
+        cfg.timeout = resolveRequestTimeout(
+            cfg.timeout,
+            HOST_NETWORK_TIMEOUT_MS,
+        );
+    }
+    return originalRequest.call(this, cfg);
+} as typeof axios.Axios.prototype.request;
+
+// 补充防线：插件若在运行时改了 axios.defaults.timeout，拦截器再压一次
+axios.interceptors.request.use((config) => {
+    config.timeout = resolveRequestTimeout(
+        config.timeout,
+        HOST_NETWORK_TIMEOUT_MS,
+    );
+    return config;
+});
 
 /**
  * cookies 的子进程代理。
