@@ -277,6 +277,21 @@ Gitee 社区版有**两条彼此独立**的附件限制：
 npm run verify:gitee-quota
 ```
 
+**每日定时巡检**：`tools/gitee_quota/check.py` + `.github/workflows/gitee-quota-check.yml`，
+每天体检一次，余量不足时开 issue 告警（标签 `gitee-quota-alert`）。
+发行版同步前也会自动体检一次，把余量摆到日志里。
+
+```bash
+python tools/gitee_quota/check.py            # 人可读摘要
+python tools/gitee_quota/check.py --json     # 机器可读
+npm run verify:gitee-quota-check             # 巡检脚本单测（18 项）
+```
+
+退出码即健康度：0=ok / 1=tight（需处理）/ 2=full（必须处理）/ 3=巡检失败（不是配额问题）。
+
+> ⚠️ `schedule` 与 `workflow_dispatch` 都只认**默认分支**上的工作流文件 ——
+> 新工作流合并到 master 后才会每日自动跑。
+
 **处置办法**（配额无法提升，社区版硬限制）：
 
 1. 在 Gitee 页面删除不再需要的旧发行版附件，或直接删除整个旧发行版；

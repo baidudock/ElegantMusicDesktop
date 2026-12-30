@@ -123,6 +123,40 @@ python tools/sync_gitee_release.py --dry-run <tag>
 CI 上已实测：3 次运行全 success，配额统计 22.4 秒，无 429/5xx；
 本地压测 60 次连续请求全 200 —— **配额统计不会被限速**。
 
+### 定时巡检
+
+`.github/workflows/gitee-quota-check.yml` 每天体检一次
+（UTC 03:40 / 北京 11:40），余量不足时开 issue 告警
+（标签 `gitee-quota-alert`，同标签复用已有 issue 追加评论，不刷屏）。
+巡检脚本是 `tools/gitee_quota/check.py`：
+
+```bash
+python tools/gitee_quota/check.py            # 人可读摘要
+python tools/gitee_quota/check.py --json     # 机器可读
+```
+
+退出码即健康度，CI 直接看它决定要不要告警：
+
+| 退出码 | 状态 | 含义 |
+| --- | --- | --- |
+| 0 | ok | 余量充足，可正常发版 |
+| 1 | tight | 余量不足以发下一版，**需要处理** |
+| 2 | full | 配额已满，连最小附件都传不上去，**必须处理** |
+| 3 | error | 巡检本身失败（网络/鉴权），**不是**配额问题 |
+
+> **⚠️ 生效前提**：GitHub 的 `workflow_dispatch` 与 `schedule` 都只认
+> **默认分支（master）上**的工作流文件。特性分支上新加的工作流无法被
+> dispatch 触发（API 返回 404），schedule 也不会执行。
+> 所以 `gitee-quota-check.yml` **合并到 master 后**才会每日自动跑。
+>
+> 验证时可用「master 上的工作流 + 分支 ref」组合 ——
+> `gh api .../actions/workflows/sync-gitee-release.yml/dispatches -f ref=<分支>`
+> 会 checkout 分支代码，从而在 CI 环境里验证分支上的改动。
+
+发行版同步（`sync-gitee-release.yml`）里也已嵌入一次体检，
+在同步前把余量摆到日志里；余量不足时**不阻断同步**
+（同步脚本自己会预检并给出可执行指引），只是提前预警。
+
 ---
 
 ## 七、结论
