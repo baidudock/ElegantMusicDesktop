@@ -469,6 +469,46 @@ def rewrite_body(body: str, gh_repo: str, ge_repo: str) -> str:
 
 GITEE_MAX_ASSET = 100 * 1024 * 1024  # Gitee 单附件上限 100 MB
 
+# 已从 Gitee 移除的历史发行版。
+#
+# 背景：Gitee 单仓库附件总容量只有 1 GB，而每版三个附件约 150-159 MB，
+# 六个版本就把配额吃光。2026-12-30 按「C+A」方案清理，删除了 beta.23~27，
+# 只保留 beta.28（最新）与 beta.22（次新），腾出 765.6 MB。
+#
+# 这个清单必须声明在这里：发行版说明是**每次同步用 GitHub 原文重建**的，
+# 手工在 Gitee 页面加的段落会在下次同步时被覆盖掉。
+# 声明后由 build_removed_note() 每次重新生成，保证说明里的
+# 「旧版本请从 GitHub 下载」指引不会消失。
+GITEE_REMOVED_TAGS = [
+    "mf-v1.0.0-beta.23",
+    "mf-v1.0.0-beta.24",
+    "mf-v1.0.0-beta.25",
+    "mf-v1.0.0-beta.26",
+    "mf-v1.0.0-beta.27",
+]
+
+
+def build_removed_note(gh_repo: str, removed: list) -> str:
+    """已从本站移除的历史版本指引。
+
+    与 build_skip_note 的区别：那是「单个附件因单文件 100 MB 上限没传」，
+    这是「整个版本因仓库附件总配额被清理」。后者必须让用户知道
+    去哪里找那个版本。
+    """
+    if not removed:
+        return ""
+    lines = [
+        "> ⚠️ 历史版本已从本站移除：受 Gitee 仓库附件总容量（1 GB）限制，",
+        "> %s 的附件未能保留，请从 GitHub 下载："
+        % "、".join(t.replace("mf-v", "") for t in removed),
+        "",
+    ]
+    for tag in removed:
+        lines.append(f"> - [{tag}](https://github.com/{gh_repo}/releases/tag/{tag})")
+    lines.append("")
+    lines.append("> 本站仅保留最近版本的附件；完整发行版始终以 GitHub 为准。")
+    return "\n".join(lines)
+
 
 def build_skip_note(gh_repo: str, tag: str, skipped: list) -> str:
     """附件超限被跳过时，在发行版说明里补一段指路。"""
@@ -518,6 +558,11 @@ def sync_one(gh_repo, ge_repo, token, gh_token, rel, dry_run, workdir) -> bool:
     assets = rel.get("assets") or []
     skipped = [a.get("name") for a in assets if (a.get("size") or 0) > GITEE_MAX_ASSET]
     body = rewrite_body(rel.get("body") or "", gh_repo, ge_repo)
+    # 已从本站移除的历史版本指引：说明是每次用 GitHub 原文重建的，
+    # 必须在这里重新生成，否则手工加的段落会被下次同步覆盖掉。
+    removed_note = build_removed_note(gh_repo, GITEE_REMOVED_TAGS)
+    if removed_note:
+        body = (body + "\n\n" + removed_note).strip()
     note = build_skip_note(gh_repo, tag, skipped)
     if note:
         body = (body + "\n\n" + note).strip()
