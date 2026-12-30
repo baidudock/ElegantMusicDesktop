@@ -1,0 +1,151 @@
+name: Gitee 附件配额巡检
+
+# Gitee 社区版「单仓库附件总容量」只有 1 GB，而一次发版要传
+# payload + 离线安装器 + 在线安装器（约 158.6 MB）。
+# 历史上六个版本就把配额占满（995.3 MB / 97.2%），
+# 结果下一个版本连 payload.7z 都传不上去 —— 而且报错是
+# 「文件大小已超出仓库附件配额：1 GB」，看��像平台故障，
+# 实际是历史附件挤占。
+#
+# 这个工作流每天体检一次，在**发版之前**就把问题暴露出来。
+
+on:
+  schedule:
+    # 每天 UTC 03:40（北京 11:40）。避开整点，减少 GitHub 调度拥塞。
+    # GitHub 的 cron 实际触发有排队延迟（实测在 UTC 22:23–02:24 间浮动），
+    # 但**每天都触发** —— 这个延迟不影响本工作流的用途。
+    - cron: '40 3 * * *'
+  workflow_dispatch:
+    inputs:
+      reserve-mb:
+        description: '发版预留缓冲（MB）—— 一次发版三件套约 158.6 MB'
+        required: false
+        type: string
+        default: '160'
+
+permissions:
+  contents: read
+  issues: write # 余量不足时开 issue 告警
+
+concurrency:
+  # 巡检必须串行：上一轮没跑完就不要叠加
+  group: gitee-quota-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: 巡检附件配额
+    runs-on: ubuntu-latest
+    # 巡检只读，几个 API 调用就够；60 秒是给 Gitee 偶发 404 重试留的余量
+    timeout-minutes: 10
+    steps:
+      - name: 检出
+        uses: actions/checkout@v4
+
+      - name: 巡检 Gitee 附件配额
+        id: inspect
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_OWNER: ${{ vars.GITEE_OWNER || 'gastation' }}
+          GITEE_REPO: ${{ vars.GITEE_REPO_NAME || 'ElegantMusicDesktop' }}
+          QUOTA_RESERVE_MB: ${{ github.event.inputs.reserve-mb || '160' }}
+        run: |
+          set -uo pipefail
+
+          echo "发版预留缓冲: ${QUOTA_RESERVE_MB} MB"
+
+          # 退出码：0=ok 1=tight 2=full 3=巡检本身失败
+          # set +e 是为了不让非零退出直接中断步骤 —— 判定要交给后面的步骤
+          set +e
+          python3 tools/gitee_quota/check.py --json > /tmp/quota.json
+          code=$?
+          set -e
+
+          cat /tmp/quota.json
+
+          case "${code}" in
+            0)
+              echo "status=ok" >> "$GITHUB_OUTPUT"
+              echo "::notice::配额余量充足，可正常发版"
+              ;;
+            1)
+              echo "status=tight" >> "$GITHUB_OUTPUT"
+              echo "::warning::配额余量不足以发下一版，需要清理历史附件"
+              ;;
+            2)
+              echo "status=full" >> "$GITHUB_OUTPUT"
+              echo "::error::仓库附件配额已满，任何附件都传不上去了"
+              ;;
+            *)
+              echo "status=error" >> "$GITHUB_OUTPUT"
+              echo "::error::巡检本身失败（网络/鉴权），不是配额问题"
+              ;;
+          esac
+          echo "exit_code=${code}" >> "$GITHUB_OUTPUT"
+
+      - name: 余量不足时告警（开 issue）
+        if: steps.inspect.outputs.status == 'tight' || steps.inspect.outputs.status == 'full'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const report = JSON.parse(fs.readFileSync('/tmp/quota.json', 'utf-8'));
+            const status = report.status;
+            const title = status === 'full'
+              ? '【配额告警】Gitee 仓库附件配额已满'
+              : '【配额预警】Gitee 仓库附件配额不足以发下一版';
+
+            const body = [
+              `- 时间：${new Date().toISOString()}`,
+              `- 状态：\`${status}\``,
+              `- 已占用：${report.used_mb} MB / ${report.quota_mb} MB（${report.used_percent}%）`,
+              `- 可用上限：${report.remaining_mb} MB`,
+              `- 发版所需：${report.reserve_mb} MB`,
+              '',
+              '当前发行版：',
+              ...report.releases.map(r => `- \`${r.tag}\`：${r.assets} 个附件，${(r.bytes / 1048576).toFixed(1)} MB`),
+              '',
+              '可能原因：',
+              '1. 历史版本的附件一直没人回收（Gitee 按当前实际占用算配额，不留历史占用）',
+              '2. 某次发版的附件比预期大',
+              '',
+              '处置办法见 `docs/gitee-attachment-status.md` 的「历史版本回填空间」一节。',
+            ].join('\n');
+
+            const { owner, repo } = context.repo;
+            const labelName = 'gitee-quota-alert';
+
+            // 标签可能不存在 —— 带不存在的标签建 issue 会直接失败
+            try {
+              await github.rest.issues.getLabel({ owner, repo, name: labelName });
+            } catch {
+              await github.rest.issues.createLabel({
+                owner, repo, name: labelName,
+                color: 'd93f0b',
+                description: 'Gitee 附件配额不足告警',
+              });
+              core.info(`已创建标签 ${labelName}`);
+            }
+
+            // 同名 issue 已存在就追加评论，避免刷屏
+            const existing = await github.rest.issues.listForRepo({
+              owner, repo, state: 'open', labels: labelName,
+            });
+            if (existing.data.length > 0) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: existing.data[0].number, body,
+              });
+              core.info(`已在 issue #${existing.data[0].number} 下追加评论`);
+            } else {
+              const issue = await github.rest.issues.create({
+                owner, repo, title, body, labels: [labelName],
+              });
+              core.info(`已创建告警 issue #${issue.data.number}`);
+            }
+
+      - name: 巡检失败时告警
+        if: steps.inspect.outputs.status == 'error'
+        run: |
+          echo "::error::配额巡检失败 —— 这是巡检链路的问题（网络/鉴权），不是配额不足"
+          echo "请手动检查：GITEE_TOKEN secret 是否过期、Gitee API 是否可达"
+          exit 1
