@@ -6,6 +6,7 @@
 > 配套：预检实现在 `tools/gitee_quota/pure.py`（纯模块），
 > 集成在 `tools/sync_gitee_release.py`，
 > 流程说明见 [`release-pipeline.md` 第 7.5 节](./release-pipeline.md)。
+> **当前占用的简报见 [`gitee-attachment-status.md`](./gitee-attachment-status.md)**。
 >
 > **数据基准**：2026-12-30 23:50 执行 C+A 清理后的终态 ——
 > 配额占用 **309.4 MB / 1024 MB（30.2%）**，可用上限 **704.3 MB**。
