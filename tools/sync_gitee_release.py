@@ -32,6 +32,21 @@ GITEE_REPO         缺省取 GITHUB_REPOSITORY 的仓库名
 ------
 已存在同名发行版就复用，已存在同名附件就跳过上传；重复执行不会产生重复数据。
 Gitee 会自动为每个发行版附加 <tag>.zip / <tag>.tar.gz 源码包，这不算冲突。
+
+附件配额
+--------
+Gitee 社区版有两条彼此独立的限制：
+
+1. 单附件 100 MB —— 平台硬限制，超限就跳过并在说明里标注；
+2. 单仓库附件总容量 1 GB —— 仓库级配额，历史附件会把它占满。
+
+第 2 条曾表现为一句笼统的「文件大小已超出仓库附件配额：1 GB」，
+看不出是历史附件挤占。现在上传前会先做**配额预检**（统计仓库已用附件量），
+放不下时明确报「仓库附件配额不足，请先清理历史附件」并给出各项数值，
+同时把放不下的附件在发行版说明里标注去向。
+
+判定逻辑在零依赖纯模块 tools/gitee_quota/pure.py，单测：
+    npm run verify:gitee-quota
 """
 from __future__ import annotations
 
@@ -47,9 +62,24 @@ import urllib.parse
 import urllib.request
 import uuid
 
+# 配额判定逻辑放在零依赖纯模块里，便于穷举边界做单元测试
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gitee_quota.pure import (  # noqa: E402
+    GITEE_REPO_QUOTA,
+    classify,
+    describe_shortage,
+    format_mb,
+    remaining_quota,
+    split_affordable,
+)
+
 GITEE_API = "https://gitee.com/api/v5"
 GITHUB_API = "https://api.github.com"
 TIMEOUT = 600
+
+# 仓库附件配额占用缓存（一次同步只量一次）
+_QUOTA_USAGE_CACHE = None
+
 # 附件上传的 socket 超时单独放大：跨境链路上行很慢（实测美国 runner 到 Gitee 只有
 # 约 25 KB/s，2.4 MB 就要 97 秒），60 MB 级别的文件必然超过 600 秒的写超时。
 # 上传走的是 sendall()，超时作用于整个写入过程，不是每次分片。
@@ -175,8 +205,15 @@ def gitee_create_release(owner: str, repo: str, token: str, *, tag: str, name: s
 
 
 def gitee_update_release(owner: str, repo: str, token: str, release_id, *, name: str,
-                          body: str, prerelease: bool):
+                          body: str, prerelease: bool, tag: str = ""):
+    """更新发行版说明。
+
+    Gitee 的 PATCH 端点要求 tag_name 与 name 同时带上：
+    缺 tag_name 报 "tag_name is missing"，缺 name 报 "name is missing"。
+    """
     payload = {"name": name or "", "body": body or "", "prerelease": bool(prerelease)}
+    if tag:
+        payload["tag_name"] = tag
     return gitee_call("PATCH", f"/repos/{owner}/{repo}/releases/{release_id}", token,
                       payload=payload)
 
@@ -204,6 +241,46 @@ def gitee_asset_names(owner: str, repo: str, token: str, release_id) -> set:
             collect(rel)
             break
     return names
+
+
+def gitee_release_asset_details(owner: str, repo: str, token: str, release_id) -> list:
+    """取发行版下附件的完整信息（含 size）。
+
+    Gitee 的发行版详情里，assets 只有 name 与 browser_download_url，
+    没有 size —— 但 ``GET /releases/{id}/attach_files`` 会返回带 size 的完整列表。
+    配额统计必须靠这个端点，否则只能靠 HEAD 逐个探测（慢且脆）。
+    """
+    data = gitee_call("GET", f"/repos/{owner}/{repo}/releases/{release_id}/attach_files", token)
+    return data if isinstance(data, list) else []
+
+
+def gitee_repo_attachment_usage(owner: str, repo: str, token: str) -> int:
+    """统计仓库当前已占用的附件字节数。
+
+    口径：各发行版的 release 附件之和。
+    Gitee 自动附加的源码包（<tag>.zip / <tag>.tar.gz）不计入 —— 实测不占配额。
+
+    结果会在进程内缓存：一次同步要处理多个发行版，
+    但配额只需在开始时量一次（每轮多处理一个版本只增加它自己的体积）。
+    """
+    global _QUOTA_USAGE_CACHE
+    if _QUOTA_USAGE_CACHE is not None:
+        return _QUOTA_USAGE_CACHE
+    total = 0
+    for rel in gitee_release_list(owner, repo, token):
+        release_id = rel.get("id")
+        if not release_id:
+            continue
+        try:
+            assets = gitee_release_asset_details(owner, repo, token, release_id)
+        except ApiError:
+            # 单个发行版查不到不应让整次同步崩掉：按最保守口径继续
+            log(f"    ! 读取发行版 {rel.get('tag_name')} 的附件列表失败，配额统计可能偏低")
+            continue
+        for asset in assets:
+            total += int(asset.get("size") or 0)
+    _QUOTA_USAGE_CACHE = total
+    return total
 
 
 class MultipartBody:
@@ -408,12 +485,34 @@ def build_skip_note(gh_repo: str, tag: str, skipped: list) -> str:
     return "\n".join(lines)
 
 
+def build_quota_note(gh_repo: str, tag: str, skipped: list) -> str:
+    """附件因**仓库附件总配额**放不下时，在发行版说明里补一段指路。
+
+    与 build_skip_note 的区别：那是「单文件超过 100 MB」，
+    这是「仓库 1 GB 配额被历史附件占满」。措辞必须点明后者，
+    否则用户会以为是附件损坏或漏传。
+    """
+    if not skipped:
+        return ""
+    lines = [
+        "> ⚠️ 以下附件因 Gitee 仓库附件总配额（1 GB）已满而未能同步，请从 GitHub 下载：",
+        "",
+    ]
+    for name in skipped:
+        lines.append(f"> - [{name}](https://github.com/{gh_repo}/releases/download/{tag}/{name})")
+    lines.append("")
+    lines.append(f"> 完整发行版：https://github.com/{gh_repo}/releases/tag/{tag}")
+    return "\n".join(lines)
+
+
 # --------------------------------------------------------------------------
 
 def sync_one(gh_repo, ge_repo, token, gh_token, rel, dry_run, workdir) -> bool:
     tag = rel.get("tag_name")
     owner, repo = ge_repo.split("/", 1)
     log(f"--- {tag} ---")
+
+    global _QUOTA_USAGE_CACHE
 
     existing = gitee_find_release(owner, repo, token, tag)
     assets = rel.get("assets") or []
@@ -454,12 +553,14 @@ def sync_one(gh_repo, ge_repo, token, gh_token, rel, dry_run, workdir) -> bool:
             if not dry_run:
                 try:
                     gitee_update_release(owner, repo, token, release_id, name=name,
-                                         body=body, prerelease=prerelease)
+                                         body=body, prerelease=prerelease, tag=tag)
                 except ApiError as exc:
                     log(f"    ! 更新说明失败：{exc}")
 
     have = gitee_asset_names(owner, repo, token, release_id) if release_id else set()
-    ok = True
+
+    # 过滤出真正需要上传的附件（已存在的、超单文件上限的不算）
+    pending = []
     for asset in assets:
         asset_name = asset.get("name")
         if asset_name in have:
@@ -471,17 +572,56 @@ def sync_one(gh_repo, ge_repo, token, gh_token, rel, dry_run, workdir) -> bool:
             log(f"    ⚠️ 超过 Gitee 单附件 100 MB 上限，按设计跳过：{asset_name}"
                 f"（{size / 1024 / 1024:.1f} MB）")
             continue
+        pending.append({"name": asset_name, "size": size, "raw": asset})
+
+    # ---- 仓库附件配额预检 ----
+    # Gitee 社区版「单仓库附件总容量 1 G」，被历史附件占用后，
+    # 再传大文件会得到一句笼统的「文件大小已超出仓库附件配额：1 GB」，
+    # 看不出是「历史附件挤占」而非平台故障。这里提前判定并给出可执行指引。
+    quota_skipped = []
+    if pending:
+        try:
+            used = gitee_repo_attachment_usage(owner, repo, token)
+        except Exception as exc:  # noqa: BLE001
+            # 统计失败不应阻断同步：退化为「不预检」，让上传自己撞墙
+            log(f"    ! 配额统计失败，跳过预检：{exc}")
+            used = None
+
+        if used is not None:
+            needed = sum(a["size"] for a in pending)
+            status = classify(needed, used)
+            left = remaining_quota(used)
+            log(f"    · 仓库附件配额：已用 {format_mb(used)} / 上限 {format_mb(GITEE_REPO_QUOTA)}"
+                f"（剩余 {format_mb(left)}），本次需新增 {format_mb(needed)}")
+            if status == "short":
+                affordable, rejected = split_affordable(pending, used)
+                names = "、".join(a["name"] for a in rejected)
+                log(f"    ! {describe_shortage(needed, used)}")
+                log(f"    ! 将跳过以下附件（放不下）：{names}")
+                if affordable:
+                    keep = "、".join(a["name"] for a in affordable)
+                    log(f"    · 仍可上传（按体积从小到大贪心）：{keep}")
+                else:
+                    log("    · 本次没有任何附件能放下")
+                quota_skipped = rejected
+                pending = affordable
+            elif status == "tight":
+                log("    ⚠️ 剩余配额不足一个最小附件，下一个版本大概率会因配额失败，"
+                    "建议尽快清理历史附件")
+
+    ok = True
+    for asset in pending:
+        asset_name = asset["name"]
+        size = asset["size"]
         log(f"    + 待上传附件 {asset_name}（{size / 1024 / 1024:.1f} MB）")
         if dry_run:
             continue
-        if size > 100 * 1024 * 1024:
-            log(f"    ! 超过 Gitee 单附件 100 MB 上限，跳过：{asset_name}")
-            ok = False
-            continue
         local = os.path.join(workdir, asset_name)
+        uploaded = False
         try:
-            source = github_download_asset(gh_repo, asset, local, gh_token)
+            source = github_download_asset(gh_repo, asset["raw"], local, gh_token)
             gitee_upload_asset(owner, repo, token, release_id, local, asset_name)
+            uploaded = True
             log(f"      上传完成：{asset_name}（来源 {source}）")
         except Exception as exc:  # noqa: BLE001
             log(f"    ! 附件 {asset_name} 上传失败：{exc}")
@@ -489,6 +629,26 @@ def sync_one(gh_repo, ge_repo, token, gh_token, rel, dry_run, workdir) -> bool:
         finally:
             if os.path.exists(local):
                 os.remove(local)
+            if uploaded:
+                # 配额占用变了，同步更新缓存，供后续发行版预检使用
+                if _QUOTA_USAGE_CACHE is not None:
+                    _QUOTA_USAGE_CACHE += size
+
+    # 因配额放不下的附件，要在发行版说明里标注去向（否则用户会以为附件缺失）
+    if quota_skipped and release_id:
+        note = build_quota_note(gh_repo, tag, [a["name"] for a in quota_skipped])
+        if dry_run:
+            log("    [dry-run] 将在发行版说明里标注因配额未同步的附件")
+        else:
+            try:
+                gitee_update_release(owner, repo, token, release_id, name=name,
+                                     body=(body + "\n\n" + note).strip(),
+                                     prerelease=prerelease, tag=tag)
+                log("    · 已在发行版说明里标注因配额未同步的附件")
+            except ApiError as exc:
+                log(f"    ! 标注配额说明失败：{exc}")
+                ok = False
+
     return ok
 
 

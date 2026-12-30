@@ -24,6 +24,7 @@
         "verify:capture": "electron scripts/verify-visualization-capture.js",
         "verify:visualization-coupling": "node --experimental-strip-types scripts/visualization-audit/run.mjs",
         "verify:conventions": "node scripts/verify-conventions.js",
+        "verify:gitee-quota": "python tools/gitee_quota/pure.test.py",
         "verify:csp": "node --experimental-strip-types scripts/verify-csp-consistency.js",
         "verify:security": "node scripts/verify-security-hardening.js",
         "verify:ab-export": "node scripts/verify-ab-export.js",

@@ -176,3 +176,7 @@ src/main/native_modules/**/*.recipe
 # 真正在用的是 user-perference.ts（perference，19 处 import，git 已跟踪）。
 # 两个文件内容逐行相同；此副本无人引用，仅为避免误提交而排除。
 src/renderer/utils/user-preference.ts
+
+# Python 字节码缓存（tools/ 下的工具脚本与单测会产生）
+__pycache__/
+*.py[cod]
