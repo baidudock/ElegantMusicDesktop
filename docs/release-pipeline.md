@@ -249,6 +249,9 @@ GITEE_TOKEN=<token> node scripts/release.js gitee
 
 ### 阶段 7.5：Gitee 附件配额（两个不同的限制，容易混淆）
 
+> 完整实测数据与处置建议见 [`gitee-quota-verification.md`](./gitee-quota-verification.md)
+> —— 含 CI 实测的限速结论、压测数据、历史版本补齐的穷举证算。
+
 Gitee 社区版有**两条彼此独立**的附件限制：
 
 | 限制 | 上限 | 性质 | 超限表现 |
