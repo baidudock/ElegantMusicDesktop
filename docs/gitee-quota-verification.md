@@ -6,6 +6,11 @@
 > 配套：预检实现在 `tools/gitee_quota/pure.py`（纯模块），
 > 集成在 `tools/sync_gitee_release.py`，
 > 流程说明见 [`release-pipeline.md` 第 7.5 节](./release-pipeline.md)。
+>
+> **数据基准**：2026-12-30 09:39 复核 —— 配额占用 995.3 MB / 1024 MB，
+> 三次 CI 运行仍为 success，单测仍 41 项通过。
+> 配额占用会随发版变动，下次发版前请用
+> `python tools/sync_gitee_release.py --dry-run <tag>` 重新读一次。
 
 ---
 
