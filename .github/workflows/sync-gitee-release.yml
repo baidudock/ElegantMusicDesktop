@@ -103,6 +103,28 @@ jobs:
             echo "::notice::创建令牌 https://gitee.com/profile/personal_access_tokens （scope 选 projects）"
             exit 0
           fi
+
+          # ── 同步前先体检配额 ──────────────────────────────────
+          #
+          # Gitee 单仓库附件总容量只有 1 GB。历史上六个版本就占满了（995.3 MB / 97.2%），
+          # 结果下一个版本连 payload.7z 都传不上去，而报错是笼统的
+          # 「文件大小已超出仓库附件配额：1 GB」，看不出是历史附件挤占。
+          #
+          # 这里先跑一次只读巡检，把余量摆到日志里；余量不足时**不阻断同步**
+          # （同步脚本自己会做预检并给出可执行的处置指引），只是提前预警。
+          echo "::group::同步前配额体检"
+          set +e
+          python3 tools/gitee_quota/check.py
+          quota_code=$?
+          set -e
+          case "${quota_code}" in
+            0) echo "::notice::配额余量充足" ;;
+            1) echo "::warning::配额余量不足以发下一版 —— 见 docs/gitee-attachment-status.md" ;;
+            2) echo "::error::仓库附件配额已满，任何附件都传不上去了" ;;
+            *) echo "::warning::配额巡检失败（网络/鉴权），不是配额问题" ;;
+          esac
+          echo "::endgroup::"
+
           args=()
           if [ -n "${TAG_INPUT}" ]; then
             # 手动指定了 tag，就只同步它
