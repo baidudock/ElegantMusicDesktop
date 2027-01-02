@@ -280,6 +280,15 @@ export function validateFrame(raw: unknown): {
  *   - `ready === true`（无硬阻塞依赖）→ 子进程；
  *   - 有硬阻塞（`process.mainModule` / `electron` / `require-fs` 等）→ legacy。
  *
+ * 另有一维**宿主能力**判据（2026-12-31 补）：
+ *   - `hostSupportsUtilityProcess === false` → legacy。
+ *
+ * 为什么需要这一维：M1 落地时只看了插件自身，漏了宿主。
+ * 网页版服务端是**纯 Node 进程** —— `utilityProcess` 是 Electron 专属 API，
+ * 纯 Node 里根本不存在，`plugin-host.js` 入口也不在服务端产物里。
+ * 于是服务端把每个插件都判成 utility → 子进程永远起不来 →
+ * 插件停在 `platform: ""` 的空壳状态（线上 `/api/plugins` 元数据全空）。
+ *
  * 注意这里**故意不做「拦截 critical 就拒绝」** —— 那会让用户现用的
  * PlaylistOut 直接失效。真收口在 M2（先让它迁移，再删 legacy 分支）。
  */
@@ -290,7 +299,22 @@ export function decideExecutionMode(input: {
     ready: boolean;
     /** 硬阻塞依赖 */
     blockers: string[];
+    /**
+     * 宿主是否具备 utilityProcess 子进程能力。
+     *
+     * 省略时按 `true` 处理（保持既有调用方的语义）：
+     * 桌面端 Electron 有这个 API，网页版服务端没有。
+     */
+    hostSupportsUtilityProcess?: boolean;
 }): { mode: "utility" | "legacy"; reason: string } {
+    if (input.hostSupportsUtilityProcess === false) {
+        return {
+            mode: "legacy",
+            reason:
+                "宿主不具备 utilityProcess 子进程能力" +
+                "（如网页版服务端的纯 Node 进程），暂留主进程执行（legacy 分支）",
+        };
+    }
     if (input.ready && input.blockers.length === 0) {
         return {
             mode: "utility",

@@ -20,6 +20,7 @@ import {
     decideInstallAcceptance,
     decideRemoteInstallUrl,
     extractManifestPluginUrls,
+    findPluginByHashOrPlatform,
     isInstalledVersionNewer,
     isPluginScriptFile,
     resolveReusableHash,
@@ -264,16 +265,17 @@ class PluginManager {
         args,
     }: ICallPluginMethodParams<keyof IPlugin.IPluginInstanceMethods>,
     ) {
-        let plugin: Plugin;
+        let plugin: Plugin | undefined;
         if (hash === localPluginHash || platform === localPluginName) {
             plugin = localPlugin;
-        } else if (hash) {
-            plugin =
-                this.plugins.find((item) => item.hash === hash) ??
-                // hash 失效时兜底按平台名找，避免旧引用直接失效
-                this.plugins.find((item) => item.name === platform);
-        } else if (platform) {
-            plugin = this.plugins.find((item) => item.name === platform);
+        } else {
+            /**
+             * 按 hash → platform 名定位目标插件。
+             *
+             * 空 platform 不会命中空名插件（见 findPluginByHashOrPlatform）——
+             * 那是 D 阶段 M1 遗留的空壳插件，命中它等于「调用成功但什么都没做」。
+             */
+            plugin = findPluginByHashOrPlatform(this.plugins, hash, platform);
         }
         if (!plugin) {
             return null;
@@ -482,8 +484,16 @@ class PluginManager {
     /**
      * 拉起插件子进程并回填元信息（D 阶段 M1）。
      *
-     * 失败不抛 —— 子进程起不来时插件降级为「不可用」而不是让整个插件列表崩掉，
-     * 与 legacy 分支「解析失败保留旧实例」的容错思路一致。
+     * **失败不抛给调用方** —— 子进程起不来时插件会**回退到主进程执行**
+     * （legacy 分支），而不是让整个插件列表崩掉。
+     *
+     * 三种失败路径都会走回退：
+     *   1. 子进程入口找不到（`plugin-host.js` 缺失）→ fork 前就失败；
+     *   2. fork 本身失败；
+     *   3. 子进程起来了但 ready 帧没带回有效元信息（platform 为空）。
+     *
+     * 线上真实故障是第 1 种 + 第 3 种的组合：网页版服务端是纯 Node 进程，
+     * 既没有 `utilityProcess`，产物里也没有 `plugin-host.js` 入口。
      */
     private async startRemotePlugin(plugin: Plugin, funcCode: string) {
         try {
@@ -492,7 +502,11 @@ class PluginManager {
                 platform: plugin.name,
                 code: funcCode,
             });
-            plugin.applyRemoteMeta(meta);
+            const usable = plugin.applyRemoteMeta(meta);
+            if (!usable) {
+                // ready 帧没带回 platform —— 插件还是空壳，等于没起来
+                throw new Error("子进程未回传插件元信息（platform 为空）");
+            }
             // 能力登记要在元信息回填之后 —— 声明是从子进程带回来的。
             plugin.registerCapability();
             logger.logInfo("[plugin][process] 插件已在子进程就绪", {
@@ -501,10 +515,25 @@ class PluginManager {
                 methods: plugin.remoteMethods.length,
             });
         } catch (e: any) {
-            logger.logError("[plugin][process] 子进程启动失败，插件降级为不可用", e, {
-                name: plugin.name,
-                hash: plugin.hash.slice(0, 12),
-            });
+            logger.logError(
+                "[plugin][process] 子进程启动失败，回退到主进程执行（legacy）",
+                e,
+                {
+                    name: plugin.name,
+                    hash: plugin.hash.slice(0, 12),
+                },
+            );
+            const fallback = plugin.fallbackToLegacy(funcCode);
+            if (!fallback) {
+                logger.logError(
+                    "[plugin][process] 回退失败，插件不可用",
+                    new Error("插件既跑不进子进程，也无法在主进程求值"),
+                    {
+                        name: plugin.name,
+                        hash: plugin.hash.slice(0, 12),
+                    },
+                );
+            }
         }
     }
 

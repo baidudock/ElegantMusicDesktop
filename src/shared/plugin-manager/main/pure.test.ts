@@ -8,6 +8,7 @@ import {
     decideInstallAcceptance,
     decideRemoteInstallUrl,
     extractManifestPluginUrls,
+    findPluginByHashOrPlatform,
     isInstalledVersionNewer,
     isParsableVersion,
     isParseFailed,
@@ -322,5 +323,59 @@ describe("decideRemoteInstallUrl", () => {
             ok: false,
             reason: "not-remote-url",
         });
+    });
+});
+
+// ── 调用定位（findPluginByHashOrPlatform，2026-12-31 空名兜底修复）────
+describe("findPluginByHashOrPlatform", () => {
+    const plugins = [
+        { hash: "h1", name: "netease" },
+        { hash: "h2", name: "kugou" },
+        // D 阶段 M1 的空壳插件：子进程没起来时插件名就是空串
+        { hash: "h3", name: "" },
+    ];
+
+    it("hash 精确命中", () => {
+        assert.equal(
+            findPluginByHashOrPlatform(plugins, "h2", "随便")?.name,
+            "kugou",
+        );
+    });
+
+    it("hash 失效时按 platform 名兜底", () => {
+        assert.equal(
+            findPluginByHashOrPlatform(plugins, "已失效的hash", "netease")?.name,
+            "netease",
+        );
+    });
+
+    it("无 hash 时按 platform 名匹配", () => {
+        assert.equal(
+            findPluginByHashOrPlatform(plugins, "", "netease")?.name,
+            "netease",
+        );
+    });
+
+    it("空 platform 不得命中空名空壳插件（本次修复的核心）", () => {
+        // hash 失效 + platform 为空 —— 不能退化成「按空名找」而命中空壳
+        assert.equal(
+            findPluginByHashOrPlatform(plugins, "已失效的hash", ""),
+            undefined,
+        );
+        // 完全无参 —— 找不到
+        assert.equal(findPluginByHashOrPlatform(plugins, "", ""), undefined);
+        assert.equal(findPluginByHashOrPlatform(plugins), undefined);
+    });
+
+    it("hash 精确命中优先于 platform 兜底（哪怕 platform 为空）", () => {
+        // hash 是源码指纹，唯一且确定 —— 命中它没有任何歧义
+        assert.equal(findPluginByHashOrPlatform(plugins, "h1", "")?.hash, "h1");
+    });
+
+    it("platform 名匹配不受 hash 是否存在影响", () => {
+        assert.equal(
+            findPluginByHashOrPlatform(plugins, undefined, "kugou")?.hash,
+            "h2",
+        );
     });
 });

@@ -206,6 +206,37 @@ describe("decideExecutionMode", () => {
         });
         assert.equal(r.mode, "utility");
     });
+
+    it("宿主不支持 utilityProcess -> 走 legacy（网页版服务端场景）", () => {
+        const r = decideExecutionMode({
+            auditLevel: "clean",
+            ready: true,
+            blockers: [],
+            hostSupportsUtilityProcess: false,
+        });
+        assert.equal(r.mode, "legacy");
+        assert.match(r.reason, /utilityProcess/);
+    });
+
+    it("宿主不支持 utilityProcess 时，硬阻塞插件仍走 legacy", () => {
+        const r = decideExecutionMode({
+            auditLevel: "critical",
+            ready: false,
+            blockers: ["process.mainModule"],
+            hostSupportsUtilityProcess: false,
+        });
+        assert.equal(r.mode, "legacy");
+    });
+
+    it("宿主支持 utilityProcess 时不受该维度影响", () => {
+        const r = decideExecutionMode({
+            auditLevel: "clean",
+            ready: true,
+            blockers: [],
+            hostSupportsUtilityProcess: true,
+        });
+        assert.equal(r.mode, "utility");
+    });
 });
 
 describe("createIdAllocator", () => {

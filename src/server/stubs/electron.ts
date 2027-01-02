@@ -206,6 +206,20 @@ export const globalShortcut = {
     isRegistered: () => false,
 };
 
+/**
+ * `utilityProcess` 是 Electron 专属 API —— 服务端是纯 Node 进程，没有它。
+ *
+ * 这里显式导出为 `undefined`，而不是「不导出」：
+ *   - 不导出会让 webpack 在服务端构建时告警 "export 'utilityProcess' was not found"；
+ *   - 显式导出 undefined 后，`typeof utilityProcess?.fork === "function"`
+ *     判定为 false，插件管理器据此判定「宿主不具备子进程能力」→ 走 legacy 分支。
+ *
+ * 这正是 2026-12-31 修复的线上故障的判定依据：
+ * 服务端此前把每个插件都判成 utility 模式，子进程永远起不来，
+ * 插件停在 `platform: ""` 的空壳状态（`/api/plugins` 元数据全空）。
+ */
+export const utilityProcess: undefined = undefined;
+
 export const Menu = {
     buildFromTemplate: (template: unknown) => template,
     setApplicationMenu: (): void => undefined,

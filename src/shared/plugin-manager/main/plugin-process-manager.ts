@@ -295,6 +295,28 @@ export class PluginProcessManager {
 
     /** fork 子进程 */
     private spawn(proc: IPluginProcess) {
+        /**
+         * readyPromise 必须在解析入口**之前**创建。
+         *
+         * 顺序反了会静默吞掉启动失败：入口解析抛错时 `readyReject` 还是 null，
+         * 错误无处可去；随后 `proc.readyPromise` 保持 null，
+         * `await proc.readyPromise` 等于 `await null` —— 立刻 resolve，
+         * 调用方以为「子进程启动成功」，实际什么都没拿到。
+         *
+         * 线上症状就是这个：网页版服务端没有 `plugin-host.js` 入口，
+         * 每个插件的 `applyRemoteMeta({})` 收到空 meta，
+         * 插件停在 `platform: ""` 的空壳状态。
+         */
+        const readyPromise = new Promise<void>((resolve, reject) => {
+            proc.readyResolve = resolve;
+            proc.readyReject = reject;
+        });
+        proc.readyPromise = readyPromise;
+        // 兜底：重启路径（onExit → spawn）无人 await 这个 promise，
+        // 挂一个空 catch 免得 Node 报 unhandledRejection。
+        // 不影响 startProcess 里的 await —— 那里照样能收到异常。
+        readyPromise.catch(() => undefined);
+
         let entry: string;
         try {
             entry = this.resolveEntryPath();
@@ -306,12 +328,6 @@ export class PluginProcessManager {
             });
             return;
         }
-
-        const readyPromise = new Promise<void>((resolve, reject) => {
-            proc.readyResolve = resolve;
-            proc.readyReject = reject;
-        });
-        proc.readyPromise = readyPromise;
 
         try {
             // 资源限额（2026-12-28）：

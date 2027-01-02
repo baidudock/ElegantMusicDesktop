@@ -378,3 +378,47 @@ export function decideRemoteInstallUrl(url: string): {
     }
     return { ok: false, reason: "not-remote-url" };
 }
+
+/**
+ * 调用插件方法时，在插件列表里定位目标插件（2026-12-31 修空名兜底缺陷）。
+ *
+ * 规则（与修复前一致，只是补了「platform 必须非空」这一条）：
+ *   1. 有 hash → 先按 hash 精确匹配；
+ *   2. hash 失效（插件被重装、hash 变了）→ 兜底按 platform 名匹配；
+ *   3. 无 hash → 直接按 platform 名匹配；
+ *   4. 都没有 → 找不到。
+ *
+ * **为什么第 2 条必须要求 platform 非空**：
+ * 修复前写的是 `this.plugins.find((item) => item.name === platform)`，
+ * 而 `platform` 可能为空串 —— 此时会命中 `name === ""` 的**空壳插件**
+ * （D 阶段 M1 的子进程模式在元信息没回填时，插件名就是空串）。
+ * 结果是：调用被路由到一个什么都不会做的空壳上，
+ * 表现为「接口返回 null / 搜索不出歌」，而真正该被调用的插件没被命中。
+ *
+ * 那个空壳本身是 M1 的另一个缺陷（已修：起不来就回退 legacy），
+ * 但**这里也必须独立兜住** —— 空名匹配在任何情况下都是错的。
+ *
+ * @param plugins 插件列表
+ * @param hash 目标插件 hash（可为空）
+ * @param platform 目标插件名（可为空）
+ */
+export function findPluginByHashOrPlatform<
+    T extends { hash: string; name: string },
+>(plugins: readonly T[], hash?: string, platform?: string): T | undefined {
+    if (hash) {
+        const byHash = plugins.find((item) => item.hash === hash);
+        if (byHash) {
+            return byHash;
+        }
+        // hash 失效时兜底按平台名找，避免旧引用直接失效。
+        // 但 platform 必须非空 —— 空名会命中空壳插件。
+        if (platform) {
+            return plugins.find((item) => item.name === platform);
+        }
+        return undefined;
+    }
+    if (platform) {
+        return plugins.find((item) => item.name === platform);
+    }
+    return undefined;
+}
